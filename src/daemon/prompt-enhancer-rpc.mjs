@@ -7,7 +7,23 @@ import {
 import { formatJsonArgForEval, serializeJsonForEval } from './fs-atomic.mjs';
 import { REFRESH_DOCK_AI, refreshLlmCacheFromLegacy } from './prism-dock-rpc.mjs';
 
+const PROMPT_NOTES_ACTIONS = new Set(['notes-list', 'notes-upsert', 'notes-delete', 'notes-restore']);
+const ENHANCE_STREAM_FRAME_MS = 56;
 const isPlainObject = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
+
+async function broadcastExprToSessions(rpc, entry, executionContextId, checkCtx, resolveTrustedBroadcastContextId, sendFireAndForgetEval, expr) {
+  const tasks = [];
+  if (checkCtx()) {
+    tasks.push(sendFireAndForgetEval(entry.session, expr, executionContextId, 2000));
+  }
+  for (const other of rpc?.sessionRegistry?.sessions?.values?.() || []) {
+    if (!other || other === entry || other.promptEnhancerSkipped) continue;
+    const target = resolveTrustedBroadcastContextId(other);
+    if (!target.ok) continue;
+    tasks.push(sendFireAndForgetEval(other.session, expr, target.contextId, 2000));
+  }
+  if (tasks.length > 0) await Promise.allSettled(tasks);
+}
 
 export async function handlePromptEnhancerBinding(
   rpc,
@@ -61,7 +77,7 @@ export async function handlePromptEnhancerBinding(
     await sendFireAndForgetEval(entry.session, expr, executionContextId);
   };
 
-  if (!PROMPT_ENHANCER_ALLOWED_ACTIONS.has(action)) {
+  if (!PROMPT_ENHANCER_ALLOWED_ACTIONS.has(action) && !PROMPT_NOTES_ACTIONS.has(action)) {
     const errRes = { ok: false, error: `Unknown prompt enhancer action: ${action || 'empty'}` };
     if (checkCtx()) await sendResolve(errRes, true);
     return errRes;
@@ -80,10 +96,96 @@ export async function handlePromptEnhancerBinding(
   let svc = null;
   try {
     svc = await rpc?.channelOrchestrator?.ensurePromptEnhancerService?.();
-    result =
-      !svc || typeof svc.handleAction !== 'function'
-        ? { ok: false, error: 'prompt_enhancer_service_unavailable' }
-        : await svc.handleAction(action, actionPayload);
+    if (!svc || typeof svc.handleAction !== 'function') {
+      result = { ok: false, error: 'prompt_enhancer_service_unavailable' };
+    } else if (action === 'enhance' && actionPayload.stream === true) {
+      const nowFn = typeof rpc?._now === 'function' ? () => rpc._now() : () => Date.now();
+      const setTimeoutFn = typeof rpc?._setTimeout === 'function' ? (...a) => rpc._setTimeout(...a) : setTimeout;
+      const clearTimeoutFn = typeof rpc?._clearTimeout === 'function' ? (t) => rpc._clearTimeout(t) : clearTimeout;
+      const safeId = Number(reqId) | 0;
+      let lastSent = '';
+      let pendingText = null;
+      let sendingChunk = false;
+      let lastFrameAt = 0;
+      let frameTimer = null;
+      let streamDone = false;
+      let seq = 0;
+
+      const clearFrameTimer = () => {
+        if (frameTimer !== null) {
+          clearTimeoutFn(frameTimer);
+          frameTimer = null;
+        }
+      };
+      const scheduleFlushChunk = () => {
+        if (streamDone || sendingChunk || pendingText === null || !checkCtx()) return;
+        const elapsed = lastFrameAt > 0 ? nowFn() - lastFrameAt : ENHANCE_STREAM_FRAME_MS;
+        if (elapsed >= ENHANCE_STREAM_FRAME_MS) {
+          clearFrameTimer();
+          void flushChunk();
+          return;
+        }
+        if (frameTimer === null) {
+          frameTimer = setTimeoutFn(() => {
+            frameTimer = null;
+            if (!streamDone && pendingText !== null) void flushChunk();
+          }, ENHANCE_STREAM_FRAME_MS - elapsed);
+          frameTimer?.unref?.();
+        }
+      };
+      const flushChunk = async () => {
+        if (sendingChunk) return;
+        sendingChunk = true;
+        try {
+          while (pendingText !== null) {
+            if (streamDone || !checkCtx()) {
+              pendingText = null;
+              break;
+            }
+            const target = pendingText;
+            pendingText = null;
+            if (target === lastSent) continue;
+            const delta = lastSent.length > 0 && target.startsWith(lastSent) ? target.slice(lastSent.length) : target;
+            seq += 1;
+            const chunkPayload = {
+              requestId: String(actionPayload.requestId || ''),
+              delta,
+              text: target,
+              seq,
+              done: false,
+            };
+            const chunkExpr = `window.__agPrismPromptEnhancerChunk?.(${safeId}, ${serializeJsonForEval(chunkPayload)})`;
+            try {
+              await sendFireAndForgetEval(entry.session, chunkExpr, executionContextId, 0, { rethrow: true });
+              lastSent = target;
+              lastFrameAt = nowFn();
+            } catch {
+              lastSent = '';
+            }
+            if (pendingText !== null && !streamDone && nowFn() - lastFrameAt < ENHANCE_STREAM_FRAME_MS) break;
+          }
+        } finally {
+          sendingChunk = false;
+          if (!streamDone && pendingText !== null) scheduleFlushChunk();
+        }
+      };
+
+      try {
+        result = await svc.handleAction(action, actionPayload, {
+          onChunk: (chunk) => {
+            if (streamDone || !checkCtx()) return;
+            pendingText = String(chunk?.text ?? '');
+            scheduleFlushChunk();
+          },
+        });
+      } finally {
+        streamDone = true;
+        pendingText = null;
+        clearFrameTimer();
+      }
+    } else {
+      result = await svc.handleAction(action, actionPayload);
+    }
   } catch (err) {
     result = { ok: false, error: sanitizeSecretText(err?.message || err) };
   }
@@ -119,17 +221,29 @@ export async function handlePromptEnhancerBinding(
       ? `try { window.__agPrismPromptEnhancer?.applyConfig?.(${serializeJsonForEval(syncConfig)}); } catch {}`
       : 'try { window.__agPrismPromptEnhancer?.sync?.(); } catch {}';
     const syncExpr = `(() => { ${applyStmt} ${REFRESH_DOCK_AI} })()`;
-    const tasks = [];
-    if (checkCtx()) {
-      tasks.push(sendFireAndForgetEval(entry.session, syncExpr, executionContextId, 2000));
-    }
-    for (const other of rpc?.sessionRegistry?.sessions?.values?.() || []) {
-      if (!other || other === entry || other.promptEnhancerSkipped) continue;
-      const target = resolveTrustedBroadcastContextId(other);
-      if (!target.ok) continue;
-      tasks.push(sendFireAndForgetEval(other.session, syncExpr, target.contextId, 2000));
-    }
-    if (tasks.length > 0) await Promise.allSettled(tasks);
+    await broadcastExprToSessions(
+      rpc,
+      entry,
+      executionContextId,
+      checkCtx,
+      resolveTrustedBroadcastContextId,
+      sendFireAndForgetEval,
+      syncExpr
+    );
+  }
+
+  if ((action === 'notes-upsert' || action === 'notes-delete' || action === 'notes-restore') && result?.ok) {
+    const notesVer = Number.isSafeInteger(result.notesVersion) ? result.notesVersion : 0;
+    const notesExpr = `try { window.__agPrismPromptEnhancer?.applyNotes?.(${serializeJsonForEval(Array.isArray(result.notes) ? result.notes : [])}, ${notesVer}); } catch {}`;
+    await broadcastExprToSessions(
+      rpc,
+      entry,
+      executionContextId,
+      checkCtx,
+      resolveTrustedBroadcastContextId,
+      sendFireAndForgetEval,
+      notesExpr
+    );
   }
 
   return result;

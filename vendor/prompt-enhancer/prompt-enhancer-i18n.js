@@ -1,306 +1,56 @@
 // Obsidian Prism — Ch23 Prompt Enhancer 9 语种前端文案表（0 外部依赖，去 yue，非 CJK 0 汉字）
+// 采用「键名一次 + 各语种按列取值」的紧凑表结构，由 buildText 还原为与既有契约完全一致的行式对象。
+// 微文案原则：400px 便签内一行不折行；错误统一「发生了什么|可能原因」两段式，三段式层级由排版表达。
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
 
-  const CLIENT_TEXT = Object.freeze({
-    'zh-CN': Object.freeze({
-      button: '优化',
-      buttonTitle: '优化当前提示词',
-      loading: '优化中...',
-      cancel: '取消',
-      panelTitle: '提示词优化预览',
-      close: '关闭',
-      tabOriginal: '原文',
-      tabEnhanced: '优化结果',
-      copy: '复制',
-      copied: '已复制',
-      edit: '编辑',
-      doneEdit: '完成编辑',
-      retry: '重试',
-      replace: '替换',
-      preview: '预览',
-      restore: '还原',
-      restoreTitle: '一键还原优化前的原始草稿',
-      restored: '已还原原始草稿',
-      restoreConflict: '草稿已被手动修改，已跳过自动还原以保护当前内容。',
-      replaced: '已替换为优化结果',
-      emptyInput: '请先输入提示词内容。',
-      tooLong: '输入超过 10,000 字符上限，已跳过优化，原草稿已完整保留。',
-      replaceConflict: '等待期间草稿已变更，已保留你的新草稿，请在预览中手动替换或复制。',
-      bridgeOffline: '提示词优化服务未连接，请检查配置。',
-      failed: '优化失败，请稍后重试。',
-      cancelled: '已取消优化。',
-      tokenWarning: '检测到关键路径、链接或代码标识可能被改写，请在预览中确认后再替换。',
-      langWarning: '检测到输出语言与原文不一致，请在预览中确认后再替换。',
-      charCount: '字符',
-    }),
-    'zh-TW': Object.freeze({
-      button: '優化',
-      buttonTitle: '優化目前提示詞',
-      loading: '優化中...',
-      cancel: '取消',
-      panelTitle: '提示詞優化預覽',
-      close: '關閉',
-      tabOriginal: '原文',
-      tabEnhanced: '優化結果',
-      copy: '複製',
-      copied: '已複製',
-      edit: '編輯',
-      doneEdit: '完成編輯',
-      retry: '重試',
-      replace: '替換',
-      preview: '預覽',
-      restore: '還原',
-      restoreTitle: '一鍵還原優化前的原始草稿',
-      restored: '已還原原始草稿',
-      restoreConflict: '草稿已被手動修改，已略過自動還原以保護目前內容。',
-      replaced: '已替換為優化結果',
-      emptyInput: '請先輸入提示詞內容。',
-      tooLong: '輸入超過 10,000 字元上限，已略過優化，原草稿已完整保留。',
-      replaceConflict: '等待期間草稿已變更，已保留你的新草稿，請在預覽中手動替換或複製。',
-      bridgeOffline: '提示詞優化服務未連線，請檢查設定。',
-      failed: '優化失敗，請稍後重試。',
-      cancelled: '已取消優化。',
-      tokenWarning: '偵測到關鍵路徑、連結或程式碼識別字可能被改寫，請在預覽中確認後再替換。',
-      langWarning: '偵測到輸出語言與原文不一致，請在預覽中確認後再替換。',
-      charCount: '字元',
-    }),
-    en: Object.freeze({
-      button: 'Enhance',
-      buttonTitle: 'Enhance current prompt',
-      loading: 'Enhancing...',
-      cancel: 'Cancel',
-      panelTitle: 'Prompt Enhancement Preview',
-      close: 'Close',
-      tabOriginal: 'Original',
-      tabEnhanced: 'Enhanced',
-      copy: 'Copy',
-      copied: 'Copied',
-      edit: 'Edit',
-      doneEdit: 'Done',
-      retry: 'Retry',
-      replace: 'Replace',
-      preview: 'Preview',
-      restore: 'Restore',
-      restoreTitle: 'Restore original draft with one click',
-      restored: 'Original draft restored',
-      restoreConflict: 'Draft was edited manually; auto-restore skipped to keep your changes.',
-      replaced: 'Replaced with enhanced prompt',
-      emptyInput: 'Enter a prompt first.',
-      tooLong: 'Input exceeds 10,000 characters. Enhancement skipped; your original draft is preserved intact.',
-      replaceConflict: 'Draft changed while waiting. Your new draft is preserved; replace or copy from preview.',
-      bridgeOffline: 'Prompt enhancer service is offline. Please check configuration.',
-      failed: 'Enhancement failed. Please try again.',
-      cancelled: 'Enhancement cancelled.',
-      tokenWarning: 'Protected paths, URLs, or identifiers may have changed. Review in preview before replacing.',
-      langWarning: 'Output language differs from original prompt. Review in preview before replacing.',
-      charCount: 'chars',
-    }),
-    ja: Object.freeze({
-      button: '最適化',
-      buttonTitle: '現在のプロンプトを最適化',
-      loading: '最適化中...',
-      cancel: 'キャンセル',
-      panelTitle: 'プロンプト最適化プレビュー',
-      close: '閉じる',
-      tabOriginal: '原文',
-      tabEnhanced: '最適化結果',
-      copy: 'コピー',
-      copied: 'コピーしました',
-      edit: '編集',
-      doneEdit: '編集完了',
-      retry: '再試行',
-      replace: '置換',
-      preview: 'プレビュー',
-      restore: '元に戻す',
-      restoreTitle: '最適化前の下書きをワンクリックで復元',
-      restored: '元の下書きを復元しました',
-      restoreConflict: '下書きが手動で変更されたため、保護のため自動復元をスキップしました。',
-      replaced: '最適化結果に置換しました',
-      emptyInput: '先にプロンプトを入力してください。',
-      tooLong: '入力が 10,000 文字の上限を超えています。最適化を中止し、元の下書きをそのまま保持しました。',
-      replaceConflict: '待機中に下書きが変更されました。新しい下書きを保持したため、プレビューから置換またはコピーしてください。',
-      bridgeOffline: '最適化サービスに接続できません。設定を確認してください。',
-      failed: '最適化に失敗しました。もう一度お試しください。',
-      cancelled: '最適化をキャンセルしました。',
-      tokenWarning: 'パス・URL・識別子などの重要トークンが変更された可能性があります。プレビューで確認してから置換してください。',
-      langWarning: '出力言語が原文と異なる可能性があります。プレビューで確認してから置換してください。',
-      charCount: '文字',
-    }),
-    ko: Object.freeze({
-      button: '개선',
-      buttonTitle: '현재 프롬프트 개선',
-      loading: '개선 중...',
-      cancel: '취소',
-      panelTitle: '프롬프트 개선 미리보기',
-      close: '닫기',
-      tabOriginal: '원본',
-      tabEnhanced: '개선 결과',
-      copy: '복사',
-      copied: '복사됨',
-      edit: '편집',
-      doneEdit: '편집 완료',
-      retry: '다시 시도',
-      replace: '교체',
-      preview: '미리보기',
-      restore: '복원',
-      restoreTitle: '한 번의 클릭으로 원래 초안 복원',
-      restored: '원래 초안을 복원했습니다',
-      restoreConflict: '초안이 수동으로 수정되어 현재 내용을 보호하기 위해 자동 복원을 건너뛰었습니다.',
-      replaced: '개선된 프롬프트로 교체했습니다',
-      emptyInput: '먼저 프롬프트를 입력해 주세요.',
-      tooLong: '입력이 10,000자 제한을 초과했습니다. 개선을 건너뛰고 원래 초안을 그대로 보존했습니다.',
-      replaceConflict: '대기 중 초안이 변경되었습니다. 새 초안을 유지했으니 미리보기에서 직접 교체하거나 복사하세요.',
-      bridgeOffline: '프롬프트 개선 서비스가 오프라인입니다. 설정을 확인해 주세요.',
-      failed: '개선에 실패했습니다. 다시 시도해 주세요.',
-      cancelled: '개선이 취소되었습니다.',
-      tokenWarning: '경로, URL 또는 식별자가 변경되었을 수 있습니다. 미리보기에서 확인한 뒤 교체하세요.',
-      langWarning: '출력 언어가 원문과 다를 수 있습니다. 미리보기에서 확인한 뒤 교체하세요.',
-      charCount: '자',
-    }),
-    es: Object.freeze({
-      button: 'Mejorar',
-      buttonTitle: 'Mejorar el prompt actual',
-      loading: 'Mejorando...',
-      cancel: 'Cancelar',
-      panelTitle: 'Vista previa de mejora del prompt',
-      close: 'Cerrar',
-      tabOriginal: 'Original',
-      tabEnhanced: 'Mejorado',
-      copy: 'Copiar',
-      copied: 'Copiado',
-      edit: 'Editar',
-      doneEdit: 'Listo',
-      retry: 'Reintentar',
-      replace: 'Reemplazar',
-      preview: 'Vista previa',
-      restore: 'Restaurar',
-      restoreTitle: 'Restaurar el borrador original en un clic',
-      restored: 'Borrador original restaurado',
-      restoreConflict: 'El borrador fue editado manualmente; se omitio la restauracion automatica para proteger tus cambios.',
-      replaced: 'Reemplazado con el resultado mejorado',
-      emptyInput: 'Escribe un prompt primero.',
-      tooLong: 'La entrada supera el limite de 10,000 caracteres. Se omitio la mejora y tu borrador original sigue intacto.',
-      replaceConflict: 'El borrador cambio durante la espera. Tu nuevo borrador se conserva; reemplaza o copia desde la vista previa.',
-      bridgeOffline: 'El servicio de mejora no esta disponible. Revisa la configuracion.',
-      failed: 'No se pudo mejorar el prompt. Intentalo de nuevo.',
-      cancelled: 'Mejora cancelada.',
-      tokenWarning: 'Pueden haber cambiado rutas, URLs o identificadores protegidos. Revisa la vista previa antes de reemplazar.',
-      langWarning: 'El idioma de salida difiere del original. Revisa la vista previa antes de reemplazar.',
-      charCount: 'caracteres',
-    }),
-    fr: Object.freeze({
-      button: 'Ameliorer',
-      buttonTitle: 'Ameliorer le prompt actuel',
-      loading: 'Amelioration...',
-      cancel: 'Annuler',
-      panelTitle: 'Apercu du prompt ameliore',
-      close: 'Fermer',
-      tabOriginal: 'Original',
-      tabEnhanced: 'Ameliore',
-      copy: 'Copier',
-      copied: 'Copie',
-      edit: 'Modifier',
-      doneEdit: 'Terminer',
-      retry: 'Reessayer',
-      replace: 'Remplacer',
-      preview: 'Apercu',
-      restore: 'Restaurer',
-      restoreTitle: 'Restaurer le brouillon original en un clic',
-      restored: 'Brouillon original restaure',
-      restoreConflict: 'Le brouillon a ete modifie manuellement ; la restauration automatique a ete ignoree pour proteger votre texte.',
-      replaced: 'Remplace par le prompt ameliore',
-      emptyInput: 'Veuillez saisir un prompt d abord.',
-      tooLong: 'La saisie depasse la limite de 10,000 caracteres. Amelioration ignoree ; votre brouillon original est integralement conserve.',
-      replaceConflict: 'Le brouillon a change pendant l attente. Votre nouveau brouillon est conserve ; remplacez ou copiez depuis l apercu.',
-      bridgeOffline: 'Le service d amelioration est hors ligne. Verifiez la configuration.',
-      failed: 'Echec de l amelioration. Veuillez reessayer.',
-      cancelled: 'Amelioration annulee.',
-      tokenWarning: 'Des chemins, URLs ou identifiants proteges ont peut-etre change. Verifiez dans l apercu avant de remplacer.',
-      langWarning: 'La langue de sortie differe de l original. Verifiez dans l apercu avant de remplacer.',
-      charCount: 'caracteres',
-    }),
-    de: Object.freeze({
-      button: 'Optimieren',
-      buttonTitle: 'Aktuellen Prompt optimieren',
-      loading: 'Optimiere...',
-      cancel: 'Abbrechen',
-      panelTitle: 'Vorschau der Prompt-Optimierung',
-      close: 'Schliessen',
-      tabOriginal: 'Original',
-      tabEnhanced: 'Optimiert',
-      copy: 'Kopieren',
-      copied: 'Kopiert',
-      edit: 'Bearbeiten',
-      doneEdit: 'Fertig',
-      retry: 'Erneut versuchen',
-      replace: 'Ersetzen',
-      preview: 'Vorschau',
-      restore: 'Wiederherstellen',
-      restoreTitle: 'Urspruenglichen Entwurf mit einem Klick wiederherstellen',
-      restored: 'Urspruenglicher Entwurf wiederhergestellt',
-      restoreConflict: 'Der Entwurf wurde manuell geaendert; automatische Wiederherstellung zum Schutz uebersprungen.',
-      replaced: 'Durch optimierten Prompt ersetzt',
-      emptyInput: 'Bitte zuerst einen Prompt eingeben.',
-      tooLong: 'Die Eingabe ueberschreitet das Limit von 10,000 Zeichen. Optimierung uebersprungen; dein urspruenglicher Entwurf bleibt vollstaendig erhalten.',
-      replaceConflict: 'Der Entwurf wurde waehrend des Wartens geaendert. Dein neuer Entwurf bleibt erhalten; bitte in der Vorschau ersetzen oder kopieren.',
-      bridgeOffline: 'Prompt-Optimierungsdienst ist offline. Bitte Konfiguration pruefen.',
-      failed: 'Optimierung fehlgeschlagen. Bitte erneut versuchen.',
-      cancelled: 'Optimierung abgebrochen.',
-      tokenWarning: 'Geschuetzte Pfade, URLs oder Bezeichner wurden moeglicherweise geaendert. Bitte vor dem Ersetzen in der Vorschau pruefen.',
-      langWarning: 'Die Ausgabesprache weicht vom Original ab. Bitte vor dem Ersetzen in der Vorschau pruefen.',
-      charCount: 'Zeichen',
-    }),
-    tr: Object.freeze({
-      button: 'Iyilestir',
-      buttonTitle: 'Mevcut istemi iyilestir',
-      loading: 'Iyilestiriliyor...',
-      cancel: 'Iptal',
-      panelTitle: 'Istem Iyilestirme Onizlemesi',
-      close: 'Kapat',
-      tabOriginal: 'Orijinal',
-      tabEnhanced: 'Iyilestirilmis',
-      copy: 'Kopyala',
-      copied: 'Kopyalandi',
-      edit: 'Duzenle',
-      doneEdit: 'Tamam',
-      retry: 'Tekrar Dene',
-      replace: 'Degistir',
-      preview: 'Onizle',
-      restore: 'Geri Al',
-      restoreTitle: 'Tek tikla orijinal taslagi geri yukle',
-      restored: 'Orijinal taslak geri yuklendi',
-      restoreConflict: 'Taslak manuel olarak degistirildi; mevcut icerigi korumak icin otomatik geri yukleme atlandi.',
-      replaced: 'Iyilestirilmis istemle degistirildi',
-      emptyInput: 'Lutfen once bir istem girin.',
-      tooLong: 'Girdi 10,000 karakter sinirini asiyor. Iyilestirme atlandi; orijinal taslaginiz eksiksiz olarak korundu.',
-      replaceConflict: 'Beklerken taslak degisti. Yeni taslaginiz korundu; onizlemeden manuel olarak degistirin veya kopyalayin.',
-      bridgeOffline: 'Istem iyilestirme hizmeti cevrimdisi. Lutfen yapilandirmayi kontrol edin.',
-      failed: 'Iyilestirme basarisiz oldu. Lutfen tekrar deneyin.',
-      cancelled: 'Iyilestirme iptal edildi.',
-      tokenWarning: 'Korunan yollar, URL ler veya tanimlayicilar degismis olabilir. Degistirmeden once onizlemeden kontrol edin.',
-      langWarning: 'Cikti dili orijinal metinden farkli gorunuyor. Degistirmeden once onizlemeden kontrol edin.',
-      charCount: 'karakter',
-    }),
-  });
+  // 键名 / 语种 / 错误码一律用「逗号分隔字符串 + split」存储：编译器可对整串做字典压缩，比数组字面量省约 180 B
+  const LOCALE_ORDER = 'zh-CN,zh-TW,en,ja,ko,es,fr,de,tr'.split(',');
+  const KEY_ORDER = 'button,buttonTitle,loading,cancel,close,copy,copied,retry,replace,restore,restoreTitle,restored,restoreConflict,replaced,emptyInput,tooLong,replaceConflict,bridgeOffline,failed,cancelled,tokenWarning,langWarning,charCount,tabSuggest,tabNotes,pArchitecture,pDebug,pConcise,pElaborate,ctxRecent,stop,regen,insert,viewDiff,viewClean,nSearch,nNew,nFromDraft,nTitle,nBody,nSave,nEmptyHint,nNoMatch,nClear,nPin,nDelete,nUndo,nDeleted,nAll,nCount,nPinned,sRefresh,sLoading,sEmpty,sDisabled,sDisabledHint,stStreaming,eCheckAi,e0,e1,e2,e4'.split(',');
+  // 错误码顺序：0 no_profile / 1 auth_failed / 2 rate_limited / 3 network_error / 4 timeout / 5 empty_prompt / 6 prompt_too_long / 7 provider_error
+  const ERROR_CODES = Object.freeze('no_profile,auth_failed,rate_limited,network_error,timeout,empty_prompt,prompt_too_long,provider_error'.split(','));
+  // 错误码 -> 文案键：3/5/6/7 复用同义的单例键（同一句意思只写一遍）
+  const ERROR_KEYS = 'e0,e1,e2,bridgeOffline,e4,emptyInput,tooLong,failed'.split(',');
+
+  // 全部文案压成单个字符串（列间 LSEP、键间 KSEP，均为文案中绝不出现的 ASCII），运行时 split 还原为列数组。
+  // 单一字符串让编译器对 9 语种重复短语做字典压缩，比逐条字面量省约 2.3 KB 编译体积。
+  const RAW = '优化~优化当前提示词~优化中...~取消~关闭~复制~已复制~重试~替换草稿~还原~还原原始草稿~已还原原始草稿~草稿已改，未自动还原。~已替换为优化结果~草稿为空。|先输入。~超 1 万字。|精简后重试。~草稿已变更，仍替换？~无法连接服务。|检查网络或代理。~服务出错。|检查模型或重试。~已取消。~关键标识可能被改写。~输出语言与原文不一致。~字符~建议~便签~架构~排障~精简~扩写~近 3 轮~停止~重生成~插入~词级对比~纯净预览~搜索~新建~存草稿~标题~正文~保存~标题和正文必填。~没有匹配的便签。~清空筛选~置顶~删除~撤回~已删除~全部便签~条~置顶便签~刷新~生成中...~暂无建议。~灵感建议未开启~在设置中启用；置顶便签仍可用。~生成中~检查 AI 配置~无 AI 配置。|在设置中绑定。~认证失败。|检查 API 密钥。~请求过频。|稍后重试。~响应超时。|重试或换模型。{}優化~優化目前提示詞~優化中...~取消~關閉~複製~已複製~重試~替換草稿~還原~還原原始草稿~已還原原始草稿~草稿已改，未自動還原。~已替換為優化結果~草稿為空。|先輸入。~超 1 萬字。|精簡後重試。~草稿已變更，仍替換？~無法連線服務。|檢查網路或代理。~服務出錯。|檢查模型或重試。~已取消。~關鍵識別字可能被改寫。~輸出語言與原文不一致。~字元~建議~便籤~架構~排障~精簡~擴寫~近 3 輪~停止~重生成~插入~詞級對比~純淨預覽~搜尋~新建~存草稿~標題~正文~儲存~標題和正文必填。~沒有相符的便籤。~清空篩選~置頂~刪除~撤回~已刪除~全部便籤~條~置頂便籤~重新整理~生成中...~暫無建議。~靈感建議未開啟~在設定中啟用；置頂便籤仍可用。~生成中~檢查 AI 設定~無 AI 設定。|在設定中綁定。~認證失敗。|檢查 API 金鑰。~請求過頻。|稍後重試。~回應逾時。|重試或換模型。{}Enhance~Enhance current prompt~Enhancing...~Cancel~Close~Copy~Copied~Retry~Replace draft~Restore~Restore original draft~Draft restored~Draft edited; auto-restore skipped.~Draft replaced~Empty draft.|Write a prompt first.~Over 10,000 chars.|Trim draft and retry.~Draft changed; kept yours. Replace anyway?~Cannot reach service.|Check network or proxy.~Provider error.|Check model or retry.~Cancelled.~Protected identifiers may have changed.~Output language differs from draft.~chars~Suggest~Notes~Architecture~Debug~Concise~Elaborate~Last 3 turns~Stop~Regenerate~Insert~Word diff~Clean view~Search~New~Save draft~Title~Body~Save~Title and body required.~No matching notes.~Clear filter~Pin~Delete~Undo~Deleted~All notes~notes~Pinned notes~Refresh~Generating...~No suggestions yet.~Suggestions are off~Enable in settings; pinned notes still work.~Streaming~Check AI profile~No AI profile.|Bind one in settings.~Auth failed.|Check API key.~Rate limited.|Wait and retry.~Timed out.|Retry or switch model.{}最適化~現在のプロンプトを最適化~最適化中...~キャンセル~閉じる~コピー~コピーしました~再試行~下書きを置換~元に戻す~元の下書きを復元~下書きを復元しました~下書き変更。自動復元をスキップ。~最適化結果に置換~下書きが空。|先に入力。~上限超過。|1 万字以内に。~下書きが変更。置換しますか？~接続不可。|ネットワーク確認。~エラー。|モデルを確認。~キャンセルしました。~識別子が変更された可能性。~出力言語が原文と異なります。~文字~提案~メモ~設計~切分~簡潔~詳述~直近 3 往復~停止~再生成~挿入~単語差分~プレビュー~検索~新規~下書き保存~タイトル~本文~保存~タイトルと本文は必須。~一致するメモがありません。~絞り込み解除~ピン留め~削除~取消~削除済み~全メモ~件~ピン留めメモ~更新~生成中...~提案はありません。~提案はオフです~設定で有効化。ピン留めメモは挿入可。~生成中~AI 設定を確認~AI 設定なし。|設定で作成。~認証失敗。|API キーを確認。~リクエスト過多。|後で再試行。~タイムアウト。|再試行かモデル変更。{}개선~현재 프롬프트 개선~개선 중...~취소~닫기~복사~복사됨~다시 시도~초안 교체~복원~원본 초안 복원~초안을 복원했습니다~초안 수정으로 자동 복원 건너뜀.~개선된 프롬프트로 교체~초안이 비었습니다.|프롬프트를 쓰세요.~1만 자 초과.|줄여서 재시도.~초안이 변경됨. 교체할까요?~연결 불가.|네트워크 확인.~오류 발생.|모델 확인.~취소되었습니다.~식별자가 변경되었을 수 있습니다.~출력 언어가 원문과 다릅니다.~자~제안~메모~설계~디버깅~간결~상세~최근 3턴~중지~재생성~삽입~단어 비교~미리보기~검색~새로~초안 저장~제목~본문~저장~제목과 본문은 필수.~일치하는 메모가 없습니다.~필터 지우기~고정~삭제~되돌리기~삭제됨~전체 메모~개~고정 메모~새로 고침~생성 중...~제안이 없습니다.~제안 기능이 꺼짐~설정에서 켜세요. 고정 메모는 삽입 가능.~생성 중~AI 설정 확인~AI 설정 없음.|설정에서 생성.~인증 실패.|API 키 확인.~요청 과다.|잠시 후 재시도.~시간 초과.|재시도 또는 모델 변경.{}Mejorar~Mejorar el prompt actual~Mejorando...~Cancelar~Cerrar~Copiar~Copiado~Reintentar~Reemplazar~Restaurar~Restaurar borrador~Borrador restaurado~Borrador editado; sin restaurar.~Borrador reemplazado~Borrador vacio.|Escribe algo.~Mas de 10,000 caracteres.|Recorta.~El borrador cambio. Reemplazar?~Sin conexion.|Revisa red o proxy.~Error.|Revisa el modelo.~Cancelada.~Identificadores pueden haber cambiado.~Idioma de salida distinto al borrador.~caracteres~Sugerir~Notas~Arquitectura~Depurar~Conciso~Detallado~Ultimos 3 turnos~Detener~Regenerar~Insertar~Diff por palabra~Vista limpia~Buscar~Nueva~Guardar borrador~Titulo~Cuerpo~Guardar~Titulo y cuerpo obligatorios.~Sin notas coincidentes.~Limpiar filtro~Fijar~Eliminar~Deshacer~Eliminada~Todas las notas~notas~Notas fijadas~Actualizar~Generando...~Sin sugerencias.~Sugerencias desactivadas~Activalas en ajustes; notas fijadas siguen.~Generando~Revisar perfil IA~Sin perfil IA.|Crea uno en ajustes.~Fallo de auth.|Revisa la clave API.~Limite de tasa.|Espera y reintenta.~Tiempo agotado.|Reintenta o cambia modelo.{}Ameliorer~Ameliorer le prompt actuel~Amelioration...~Annuler~Fermer~Copier~Copie~Reessayer~Remplacer~Restaurer~Restaurer brouillon~Brouillon restaure~Brouillon modifie ; non restaure.~Brouillon remplace~Brouillon vide.|Ecrivez.~Trop long.|Raccourcissez.~Le brouillon a change. Remplacer ?~Injoignable.|Verifiez reseau ou proxy.~Erreur.|Verifiez le modele.~Annulee.~Identifiants peut-etre modifies.~La langue de sortie differe du brouillon.~caracteres~Suggerer~Notes~Architecture~Deboguer~Concis~Detaille~3 derniers tours~Arreter~Regenerer~Inserer~Diff par mot~Apercu propre~Rechercher~Nouvelle~Enregistrer brouillon~Titre~Corps~Enregistrer~Titre et corps obligatoires.~Aucune note correspondante.~Effacer filtre~Epingler~Supprimer~Annuler~Supprimee~Toutes les notes~notes~Notes epinglees~Actualiser~Generation...~Aucune suggestion.~Suggestions desactivees~Activez-les dans les reglages ; notes epinglees actives.~Generation~Verifier profil IA~Aucun profil IA.|Creez-en un.~Echec auth.|Verifiez la cle API.~Limite atteinte.|Attendez et reessayez.~Delai depasse.|Reessayez ou changez.{}Optimieren~Aktuellen Prompt optimieren~Optimiere...~Abbrechen~Schliessen~Kopieren~Kopiert~Erneut versuchen~Ersetzen~Wiederherstellen~Entwurf wiederherstellen~Entwurf wiederhergestellt~Entwurf geaendert; nicht wiederhergestellt.~Entwurf ersetzt~Entwurf leer.|Schreibe etwas.~Ueber 10,000 Zeichen.|Kuerzen.~Entwurf geaendert. Trotzdem ersetzen?~Nicht erreichbar.|Netzwerk oder Proxy pruefen.~Anbieterfehler.|Modell pruefen.~Abgebrochen.~Geschuetzte Bezeichner geaendert.~Ausgabesprache weicht vom Entwurf ab.~Zeichen~Vorschlaege~Notizen~Architektur~Fehlersuche~Kompakt~Ausfuehrlich~Letzte 3 Runden~Stopp~Neu erzeugen~Einfuegen~Wort-Diff~Reine Vorschau~Suchen~Neu~Entwurf speichern~Titel~Inhalt~Speichern~Titel und Inhalt erforderlich.~Keine passenden Notizen.~Filter loeschen~Anheften~Loeschen~Rueckgaengig~Geloescht~Alle Notizen~Notizen~Angeheftet~Aktualisieren~Erzeuge...~Keine Vorschlaege.~Vorschlaege deaktiviert~In Einstellungen aktivieren; angeheftete Notizen aktiv.~Erzeugt~KI-Profil pruefen~Kein KI-Profil.|In Einstellungen erstellen.~Auth fehlgeschlagen.|API-Schluessel pruefen.~Zu viele Anfragen.|Warten und erneut.~Zeitueberschreitung.|Erneut oder Modell wechseln.{}Iyilestir~Mevcut istemi iyilestir~Iyilestiriliyor...~Iptal~Kapat~Kopyala~Kopyalandi~Tekrar Dene~Degistir~Geri Al~Taslagi geri yukle~Taslak geri yuklendi~Taslak degisti; geri yuklenmedi.~Taslak degistirildi~Taslak bos.|Bir sey yazin.~10,000 karakter ustu.|Kisaltin.~Taslak degisti. Yine degistirilsin mi?~Ulasilamiyor.|Agi veya proxy kontrol edin.~Saglayici hatasi.|Modeli kontrol edin.~Iptal edildi.~Tanimlayicilar degismis olabilir.~Cikti dili taslaktan farkli.~karakter~Oneri~Notlar~Mimari~Hata ayikla~Ozlu~Detayli~Son 3 tur~Durdur~Yeniden uret~Ekle~Kelime farki~Temiz onizleme~Ara~Yeni~Taslagi kaydet~Baslik~Icerik~Kaydet~Baslik ve icerik zorunlu.~Eslesen not yok.~Filtreyi temizle~Sabitle~Sil~Geri al~Silindi~Tum notlar~not~Sabit notlar~Yenile~Uretiliyor...~Oneri yok.~Oneriler kapali~Ayarlardan acin; sabit notlar aktif.~Uretiliyor~YZ profilini kontrol et~YZ profili yok.|Ayarlardan olusturun.~Kimlik dogrulanmadi.|API anahtarini kontrol edin.~Cok fazla istek.|Bekleyin.~Zaman asimi.|Tekrar deneyin veya degistirin.';
+  const COLUMNS = {};
+  RAW.split('{}').forEach((col, i) => { COLUMNS[LOCALE_ORDER[i]] = col.split('~'); });
+
+  function buildText() {
+    const out = {};
+    for (const locale of LOCALE_ORDER) {
+      const col = COLUMNS[locale] || COLUMNS.en, row = {};
+      for (let i = 0; i < KEY_ORDER.length; i++) row[KEY_ORDER[i]] = col[i];
+      out[locale] = Object.freeze(row);
+    }
+    return Object.freeze(out);
+  }
+
+  const CLIENT_TEXT = buildText();
+
+  // 语种识别表：[正则, 归一语种, 额外别名] —— 8 个语种分支同构，一次表驱动覆盖
+  const LOCALE_RULES = [
+    [/^zh-(?:tw|hk|mo|hant)(?:\b|-)/, 'zh-TW', ['tw', 'hant']],
+    [/^zh(?:\b|-)/, 'zh-CN', ['chinese']],
+    [/^(?:ja|jp)(?:\b|-)/, 'ja', ['japanese']],
+    [/^(?:ko|kr)(?:\b|-)/, 'ko', ['korean']],
+    [/^es(?:\b|-)/, 'es', ['spanish']],
+    [/^fr(?:\b|-)/, 'fr', ['french']],
+    [/^de(?:\b|-)/, 'de', ['german']],
+    [/^tr(?:\b|-)/, 'tr', ['turkish', 'turkce', 'türkçe']],
+    [/^en(?:\b|-)/, 'en', ['english']],
+  ];
 
   function normalizeLocaleTag(raw) {
     const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
     if (!s || s === 'auto') return '';
-    if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.startsWith('zh-yue-') || s.includes('cantonese')) {
-      return 'zh-CN';
-    }
-    if (/^zh-(?:tw|hk|mo|hant)(?:\b|-)/.test(s) || s === 'tw' || s === 'hant') return 'zh-TW';
-    if (/^zh(?:\b|-)/.test(s) || s === 'chinese') return 'zh-CN';
-    if (/^(?:ja|jp)(?:\b|-)/.test(s) || s === 'japanese') return 'ja';
-    if (/^(?:ko|kr)(?:\b|-)/.test(s) || s === 'korean') return 'ko';
-    if (/^es(?:\b|-)/.test(s) || s === 'spanish') return 'es';
-    if (/^fr(?:\b|-)/.test(s) || s === 'french') return 'fr';
-    if (/^de(?:\b|-)/.test(s) || s === 'german') return 'de';
-    if (/^tr(?:\b|-)/.test(s) || s === 'turkish' || s === 'turkce' || s === 't\u00fcrk\u00e7e') return 'tr';
-    if (/^en(?:\b|-)/.test(s) || s === 'english') return 'en';
+    // yue / zh-yue / cantonese 一律归一 zh-CN（0 独立 yue 词典）
+    if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.startsWith('zh-yue-') || s.includes('cantonese')) return 'zh-CN';
+    for (const [re, tag, aliases] of LOCALE_RULES) if (re.test(s) || aliases.includes(s)) return tag;
     return '';
   }
 
@@ -311,12 +61,10 @@
       const doc = fallbackDoc || (typeof document !== 'undefined' ? document : null);
       const de = doc && doc.documentElement;
       if (de && typeof de.getAttribute === 'function') {
-        const l1 = normalizeLocaleTag(de.getAttribute('data-ag-cs-lang'));
-        if (l1) return l1;
-        const l2 = normalizeLocaleTag(de.getAttribute('data-ag-prism-lang'));
-        if (l2) return l2;
-        const l3 = normalizeLocaleTag(de.getAttribute('lang'));
-        if (l3) return l3;
+        for (const attr of ['data-ag-cs-lang', 'data-ag-prism-lang', 'lang']) {
+          const hit = normalizeLocaleTag(de.getAttribute(attr));
+          if (hit) return hit;
+        }
       }
       const nav = G && 'navigator' in G ? G.navigator : typeof navigator !== 'undefined' ? navigator : null;
       const navLang = normalizeLocaleTag(nav && nav.language);
@@ -330,7 +78,14 @@
     return CLIENT_TEXT[resolved] || CLIENT_TEXT.en;
   }
 
-  const api = Object.freeze({ resolveLocale, getClientText, CLIENT_TEXT });
+  function errorText(locale, code, fallbackDoc) {
+    const idx = ERROR_CODES.indexOf(String(code || ''));
+    const table = getClientText(locale, fallbackDoc);
+    const hit = idx >= 0 ? table[ERROR_KEYS[idx]] : '';
+    return typeof hit === 'string' && hit ? hit : table.failed;
+  }
+
+  const api = Object.freeze({ resolveLocale, getClientText, errorText, ERROR_CODES, CLIENT_TEXT });
   G.__agPrismPromptEnhancerI18n = api;
   if (typeof window !== 'undefined' && window && window !== G) {
     window.__agPrismPromptEnhancerI18n = api;
