@@ -14,6 +14,8 @@ const ROOT_DIR = path.resolve(__dirname, '..');
 
 const compat = require(path.join(ROOT_DIR, 'src', 'compat', 'third-party-compat.cjs'));
 const guard = require(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'));
+const hostSelectors = require(path.join(ROOT_DIR, 'src', 'compat', 'host-selectors.cjs'));
+const { preprocessPartToUnits } = require(path.join(ROOT_DIR, 'src', 'compiler', 'part-preprocess.cjs'));
 const schema = require(path.join(ROOT_DIR, 'src', 'config', 'schema.cjs'));
 const syncManifest = require(path.join(ROOT_DIR, 'src', 'utils', 'sync-manifest.cjs'));
 const inlineFallback = require(path.join(ROOT_DIR, 'vendor', 'pulse-dashboard', 'inline-fallback.js'));
@@ -411,7 +413,9 @@ test('telemetryModule="off" never hides external #ag-pulse-status-bar, restores 
 
   const tdScript = teardowns.TELEMETRY_REMOVE_EXPRESSION;
   const btSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'builders-telemetry.cjs'), 'utf8');
-  assert.ok(btSrc.includes('data-ag-prism-orig-disp') && btSrc.includes('#ag-pulse-status-bar,[data-ag-pulse-bar="true"]'), 'builders-telemetry cl() must cleanly strip Prism leftovers and restore orig-disp on external bars');
+  const restoreHelperSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'external-telemetry-restore.cjs'), 'utf8');
+  assert.ok(btSrc.includes("require('./external-telemetry-restore.cjs')"), 'builders-telemetry must consume shared external-telemetry-restore helper');
+  assert.ok(restoreHelperSrc.includes('data-ag-prism-orig-disp') && restoreHelperSrc.includes('#ag-pulse-status-bar,[data-ag-pulse-bar="true"]'), 'external-telemetry-restore must cleanly strip Prism leftovers and restore orig-disp on external bars');
   vm.runInNewContext(`(function(window, document, globalThis){ ${tdScript} })(window, document, globalThis);`, {
     window: tdEnv.win,
     document: tdEnv.doc,
@@ -523,7 +527,8 @@ test('Stage 3 & Stage 4: data-agi18n-ignore, B-tier settings-button guard, C-tie
   chuanbanEl.id = 'ag-live-metrics-pill';
   doc.body.appendChild(chuanbanEl);
 
-  const guardSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
+  const guardRaw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
+  const guardSrc = preprocessPartToUnits('src/runtime/third-party-guard.js', guardRaw)[0].src;
   const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
   doc.styleSheets = [];
   doc.getElementsByTagName = (t) => doc.querySelectorAll(t);
@@ -696,7 +701,8 @@ test('P1 #2: atomic compatSeeded guard in channel-orchestrator, main-UI anchor +
   win.localStorage.setItem('ag-claude-style:config', JSON.stringify({ compatSeeded: true }));
   let wireResult = { ok: false };
   win.__agPrismSetting = () => Promise.resolve(wireResult);
-  const guardSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
+  const guardRaw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
+  const guardSrc = preprocessPartToUnits('src/runtime/third-party-guard.js', guardRaw)[0].src;
   const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
   const sb = {
     window: win, document: doc, localStorage: win.localStorage, navigator: win.navigator, location: win.location,
@@ -831,7 +837,8 @@ test('P1 #4 & #5: idle voice-start-button positive tagging, style.css L422 overf
   doc.documentElement.appendChild(doc.head);
   doc.styleSheets = [];
   doc.getElementsByTagName = (t) => doc.querySelectorAll(t);
-  const guardSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
+  const guardRaw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
+  const guardSrc = preprocessPartToUnits('src/runtime/third-party-guard.js', guardRaw)[0].src;
   const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
   const sb = {
     window: win, document: doc, localStorage: win.localStorage, navigator: win.navigator, location: win.location,
@@ -1099,5 +1106,215 @@ test('Audit A1-A5 & B1-B3: teardown bridge preservation, executionContextCreated
   const compatCjs = require(path.join(ROOT_DIR, 'src', 'compat', 'third-party-compat.cjs'));
   assert.equal(compatCjs.isAcePanelOnly({ __AGY_ZHCN_PANEL_ONLY__: true }), true);
   assert.equal(guard.isAcePanelOnly({ __AGY_ZHCN_PANEL_ONLY__: true }), true);
+});
+
+test('Audit fixes: __agPrismT2OwnIg lifecycle, lazy getComputedStyle, syncPopupOverlayMirrors skip, zh-TW typo, SSOT providers & selector parity', () => {
+  // 1) BUG 1: win.__agPrismT2OwnIg overwrite on remount, safe owner-checked destroy, and teardown.cjs cleanup
+  const { doc, win } = createCompatEnv();
+  const rtSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-runtime.js'), 'utf8');
+  const runHostI18nFactory = () => {
+    const sb = {
+      window: win, document: doc, require: undefined,
+      MutationObserver: function () { return { observe() {}, disconnect() {}, takeRecords() { return []; } }; },
+      requestAnimationFrame: () => 0, cancelAnimationFrame: () => {},
+      setTimeout, clearTimeout, WeakMap, WeakSet, Map, Set, Array, Object, RegExp, Date, Math, String, Number, Boolean,
+    };
+    sb.globalThis = sb;
+    vm.runInNewContext(rtSrc, sb, { filename: 'host-i18n-runtime.js' });
+    return sb.__agPrismHostI18nFactory;
+  };
+  const staleOwnIg = new WeakSet();
+  win.__agPrismT2OwnIg = staleOwnIg;
+  const f1 = runHostI18nFactory();
+  const inst1 = f1.mountHostI18n({ root: win, doc, mode: 'off' });
+  const ws1 = win.__agPrismT2OwnIg;
+  assert.ok(ws1 instanceof WeakSet && ws1 !== staleOwnIg, 'mountHostI18n must overwrite stale win.__agPrismT2OwnIg');
+
+  // Detach __agPrismHostI18n ref to simulate overlapping remount, then verify inst2 overwrites ws1 and inst1.destroy() does not clobber ws2
+  win.__agPrismHostI18n = null;
+  const f2 = runHostI18nFactory();
+  const inst2 = f2.mountHostI18n({ root: win, doc, mode: 'off' });
+  const ws2 = win.__agPrismT2OwnIg;
+  assert.ok(ws2 instanceof WeakSet && ws2 !== ws1, 'second mount must overwrite win.__agPrismT2OwnIg with new WeakSet');
+  inst1.destroy();
+  assert.equal(win.__agPrismT2OwnIg, ws2, 'stale instance destroy() must NOT delete newer win.__agPrismT2OwnIg');
+  inst2.destroy();
+  assert.equal(win.__agPrismT2OwnIg, undefined, 'active instance destroy() must delete win.__agPrismT2OwnIg');
+
+  const teardownSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'teardown.cjs'), 'utf8');
+  assert.ok(teardownSrc.includes("'__agPrismT2OwnIg'"), 'teardown.cjs must clean __agPrismT2OwnIg');
+  const tdEnv = createCompatEnv();
+  tdEnv.win.__agPrismT2OwnIg = new WeakSet();
+  vm.runInNewContext(`(function(window, document, globalThis){ ${teardownMain.REMOVE_EXPRESSION} })(window, document, globalThis);`, {
+    window: tdEnv.win, document: tdEnv.doc, globalThis: tdEnv.win, setTimeout, clearTimeout,
+  });
+  assert.equal(tdEnv.win.__agPrismT2OwnIg, undefined);
+
+  // 2) PERF 2: animated-icons lazily evaluates getComputedStyle ONLY for settings-button / open-settings-button when cheap checks pass
+  const animIcons = require(path.join(ROOT_DIR, 'animated-icons.js'));
+  let gcsCalls = 0;
+  const perfDoc = createCompatEnv().doc;
+  const perfWin = {
+    getComputedStyle(el) {
+      gcsCalls += 1;
+      return { display: el.getAttribute('data-mock-disp') || 'flex' };
+    },
+  };
+  const iconCtl = animIcons.createHostIconController({ doc: perfDoc, win: perfWin });
+  const copyBtn = perfDoc.createElement('button');
+  copyBtn.setAttribute('aria-label', 'Copy');
+  const copySvg = perfDoc.createElement('svg');
+  copySvg.classList.add('lucide-copy');
+  copyBtn.appendChild(copySvg);
+  assert.equal(iconCtl.detectHostIconTarget(copyBtn), 'copy-check');
+  assert.equal(gcsCalls, 0, 'non-settings button must perform 0 getComputedStyle calls');
+
+  const hiddenAttrSettings = perfDoc.createElement('button');
+  hiddenAttrSettings.setAttribute('data-testid', 'settings-button');
+  hiddenAttrSettings.setAttribute('aria-hidden', 'true');
+  assert.equal(iconCtl.detectHostIconTarget(hiddenAttrSettings), '');
+  assert.equal(gcsCalls, 0, 'aria-hidden settings button must short-circuit before getComputedStyle');
+
+  const computedHiddenSettings = perfDoc.createElement('button');
+  computedHiddenSettings.setAttribute('data-testid', 'open-settings-button');
+  computedHiddenSettings.setAttribute('data-mock-disp', 'none');
+  assert.equal(iconCtl.detectHostIconTarget(computedHiddenSettings), '');
+  assert.equal(gcsCalls, 1, 'visible-attr settings button evaluates getComputedStyle lazily once');
+
+  // 3) PERF 2: ui-runtime syncPopupOverlayMirrors skips already tagged data-ag-ext-plugin="1" nodes without calling isForeignPluginNode
+  const { doc: ovDoc, win: ovWin } = createCompatEnv();
+  ovDoc.title = 'Antigravity';
+  ovDoc.head = ovDoc.createElement('head');
+  ovDoc.documentElement.appendChild(ovDoc.head);
+  ovDoc.styleSheets = [];
+  ovDoc.getElementsByTagName = (t) => ovDoc.querySelectorAll(t);
+  const taggedMenu = ovDoc.createElement('div');
+  taggedMenu.setAttribute('role', 'menu');
+  taggedMenu.setAttribute('data-ag-ext-plugin', '1');
+  ovDoc.body.appendChild(taggedMenu);
+  const untaggedDialog = ovDoc.createElement('div');
+  untaggedDialog.setAttribute('role', 'dialog');
+  ovDoc.body.appendChild(untaggedDialog);
+  const isForeignCalls = [];
+  ovWin.__agPrismThirdPartyGuard = {
+    isForeignPluginNode(el) {
+      isForeignCalls.push(el);
+      return false;
+    },
+    isForeignMutation: () => false,
+    stampForeignMutation() {},
+    detectExternalPlugins: () => ({ ctx: [], i18n: [], omni: [], coexistB: [], mutex: [], heavyThemes: [] }),
+    syncThirdPartyMutex: () => ({ ctx: [], i18n: [], omni: [], coexistB: [], mutex: [], heavyThemes: [] }),
+    clearThirdPartyMutex() {},
+    scheduleCompatSeedProbe: () => false,
+    cancelCompatSeedProbe() {},
+    tagNativeFooterRight() {},
+    getThirdPartyDiagnostics: () => ({ ctx: [], i18n: [], omni: [], coexistB: [], mutex: [], heavyThemes: [] }),
+  };
+  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  const ovSb = {
+    window: ovWin, document: ovDoc, localStorage: ovWin.localStorage, navigator: ovWin.navigator, location: ovWin.location,
+    performance: { now: () => 1 },
+    MutationObserver: function () { return { observe() {}, disconnect() {}, takeRecords() { return []; } }; },
+    requestAnimationFrame: () => 0, cancelAnimationFrame: () => {}, getComputedStyle: ovWin.getComputedStyle,
+    setTimeout, clearTimeout, setInterval: () => 0, clearInterval: () => {},
+    HTMLStyleElement: function () {}, Element: function () {}, Node: function () {}, CSS: { escape: (s) => String(s) },
+  };
+  ovSb.globalThis = ovSb; ovWin.window = ovWin; ovWin.document = ovDoc;
+  ovSb.module = { exports: {} };
+  vm.runInNewContext(uiSrc, ovSb, { filename: 'ui-runtime.js' });
+  const uiFactory = ovSb.module.exports || ovSb.__agCsUiMain || ovWin.__agCsUiMain;
+  uiFactory({ features: {}, language: 'en' });
+  try {
+    assert.equal(isForeignCalls.includes(taggedMenu), false, 'syncPopupOverlayMirrors must skip nodes already tagged data-ag-ext-plugin="1"');
+    assert.equal(isForeignCalls.includes(untaggedDialog), true, 'untagged dialog still checks isForeignPluginNode');
+  } finally {
+    ovWin.__agPrism?.destroy?.();
+  }
+
+  // 4) TYPO: dock-i18n-v2-cjk.js zh-TW fixed
+  const dockCjk = require(path.join(ROOT_DIR, 'vendor', 'prism-dock', 'dock-i18n-v2-cjk.js'));
+  assert.equal(dockCjk.packs['zh-TW'].appBatterySaver, '離電自動省電');
+  assert.equal(fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prism-dock', 'dock-i18n-v2-cjk.js'), 'utf8').includes('離電自動省電力'), false);
+
+  // 5) SSOT: third-party-compat.cjs <-> compiled third-party-guard.js 33-provider parity + Ch1 compiled bundle zero fallback leak
+  const ssotTable = compat.buildGuardProvidersTable();
+  const expectedProviders = [
+    ...compat.CTX_PROVIDERS.map((e) => ['ctx', e]),
+    ...compat.I18N_PROVIDERS.map((e) => ['i18n', e]),
+    ...compat.COEXIST_B_PROVIDERS.map((e) => ['coexistB', e]),
+    ...compat.MUTEX_C_PROVIDERS.map((e) => ['mutex', e]),
+  ];
+  assert.equal(ssotTable.length, 33);
+  assert.equal(ssotTable.length, expectedProviders.length);
+  for (let i = 0; i < expectedProviders.length; i++) {
+    const [grp, e] = expectedProviders[i];
+    const row = ssotTable[i];
+    assert.equal(row[0], grp);
+    assert.equal(row[1], e.id);
+    assert.deepEqual(row[2], e.selectors);
+    assert.deepEqual(row[3], e.styleIds);
+    assert.deepEqual(row[4], e.globals);
+    const opts = row[5] || {};
+    if (e.hostGlobal) assert.equal(opts.hostGlobal, e.hostGlobal);
+    if (e.category && e.category !== grp) assert.equal(opts.category, e.category);
+    else assert.equal(opts.category, undefined);
+    if (e.isRtl) assert.equal(opts.isRtl, true);
+    if (e.isHeavyTheme) assert.equal(opts.isHeavyTheme, true);
+    if (e.severity) assert.equal(opts.severity, e.severity);
+  }
+
+  const guardRaw = fs.readFileSync(path.join(ROOT_DIR, 'src', 'runtime', 'third-party-guard.js'), 'utf8');
+  const compiledGuard = preprocessPartToUnits('src/runtime/third-party-guard.js', guardRaw)[0].src;
+  assert.equal(compiledGuard.includes('third-party-compat.cjs'), false, 'compiled guard must strip Node require fallback');
+  assert.equal(compiledGuard.includes('__agPrismCompatProviders'), false, 'compiled guard must inline static table');
+  const cdp = require(path.join(ROOT_DIR, 'cdp.js'));
+  const ch1Auto = cdp.buildInjectExpression({ ...cdp.DEFAULT_CONFIG, language: 'auto' }, { noDiskCache: true });
+  assert.equal(ch1Auto.includes('third-party-compat.cjs'), false, 'Ch1 must not contain compat require');
+  assert.equal(ch1Auto.includes('__agPrismCompatProviders'), false, 'Ch1 must not contain runtime providers fallback');
+
+  // Verify compiled guard detects every single one of the 33 providers identically to SSOT
+  const compiledSb = { ...createCompatEnv(), setTimeout, clearTimeout };
+  compiledSb.window = compiledSb.win;
+  compiledSb.document = compiledSb.doc;
+  compiledSb.globalThis = compiledSb;
+  vm.runInNewContext(compiledGuard, compiledSb, { filename: 'third-party-guard.compiled.js' });
+  const compiledApi = compiledSb.__agPrismThirdPartyGuard;
+  for (const [grp, entry] of expectedProviders) {
+    const pEnv = createCompatEnv();
+    if (entry.globals.length) pEnv.win[entry.globals[0]] = true;
+    else if (entry.styleIds.length) {
+      const s = pEnv.doc.createElement('style');
+      s.id = entry.styleIds[0];
+      pEnv.doc.body.appendChild(s);
+    } else if (entry.selectors.length) {
+      const sel = entry.selectors[0];
+      if (sel.startsWith('#')) {
+        const el = pEnv.doc.createElement('div');
+        el.id = sel.slice(1);
+        pEnv.doc.body.appendChild(el);
+      } else if (sel.startsWith('[')) {
+        const m = sel.match(/^\[([^\]=]+)(?:="([^"]*)")?\]$/);
+        const el = pEnv.doc.createElement('div');
+        el.setAttribute(m[1], m[2] ?? '1');
+        pEnv.doc.body.appendChild(el);
+      }
+    }
+    const ssotOut = compat.detectExternalPlugins(pEnv.doc, pEnv.win)[grp];
+    const guardOut = compiledApi.detectExternalPlugins(pEnv.doc, pEnv.win)[grp];
+    assert.ok(ssotOut.some((x) => x.id === entry.id), `SSOT must detect ${entry.id}`);
+    assert.ok(guardOut.some((x) => x.id === entry.id), `compiled guard must detect ${entry.id}`);
+  }
+
+  // 6) Host selectors parity: third-party-guard.js 4 fixed selector groups strictly match HOST_INTERACTION_SELECTORS
+  const hSel = hostSelectors.HOST_INTERACTION_SELECTORS;
+  const nativeRightMatch = guardRaw.match(/const NATIVE_RIGHT_SEL\s*=\s*'([^']+)'/);
+  const mainAnchorMatch = guardRaw.match(/const MAIN_ANCHOR_SEL\s*=\s*'([^']+)'/);
+  const extSubMatch = guardRaw.match(/const EXT_SUB_SEL\s*=\s*'([^']+)'/);
+  const msgSubtreeMatch = guardRaw.match(/m\.target\?\.closest\?\.\('([^']+)'\)/);
+  assert.equal(nativeRightMatch?.[1], hSel.nativeFooterRightButtons);
+  assert.equal(mainAnchorMatch?.[1], hSel.thirdPartyMainAnchors);
+  assert.equal(extSubMatch?.[1], hSel.externalPluginSubtreeMirrors);
+  assert.equal(msgSubtreeMatch?.[1], hSel.conversationMessageSubtrees);
 });
 

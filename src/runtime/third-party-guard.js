@@ -7,41 +7,13 @@
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function (G) {
   'use strict';
 
-  const PROVIDERS = [
-    ['ctx', 'antigravity-pulse', ['#ag-pulse-status-bar', '[data-ag-pulse-bar="true"]', '[data-pulse-widget="true"]'], [], ['__agPulseRuntimeBridge', '__agPulseRuntimeOwner', '__agPulseDispose'], { hostGlobal: 'agPulseHost' }],
-    ['ctx', 'antigravity-context-viewer', ['#ag-context-meter', '#ag-om-main-capsule-host', '#ag-context-meter-radial-host', '#ag-context-meter-modal-host', '#ag-session-status-pill-host', '[data-testid="ag-autoguard-fallback-trigger"]'], ['ag-topbar-host-fix', 'ag-composer-glow-styles'], ['__AGContextMeter', '__AGContextMeterCore', '__AGContextMeterLive']],
-    ['ctx', 'antigravity-usage-monitor', ['#ag-usage-monitor-capsule', '#ag-usage-monitor-portal', '[data-composer-push="1"]'], [], ['__AGUsageMonitorOverlay', '__AGUsageMonitorBridge']],
-    ['ctx', 'agy-capsule', ['#agy-capsule-host', '[data-agy-capsule-main]', '[data-agy-capsule-subagent]', '[data-agy-input-pet]', '[data-deck-model-bubble]'], [], ['__agyCapsuleDeck', '__agyCapsulePresentation']],
-    ['ctx', 'context-window-monitor', ['#acm-cdp-composer-host', '#acm-cdp-topbar-host'], [], ['__ACM_CDP_OVERLAY_V1__', '__ACM_BRIDGE__']],
-    ['ctx', 'agy-telemetry', ['[data-agy-telemetry-bar]', '#agy-telemetry-popover'], ['agy-telemetry-style'], ['__agy_telemetry_dispose']],
-    ['ctx', 'agy-quota-badge', ['[data-agy-quota-badge]', '[data-agy-quota-tooltip]'], [], ['__agy_quota_badge_dispose']],
-    ['i18n', 'antigravity-langpack', ['#agi18n-language-row', '#agi18n-language-popover'], [], ['__AGI18N_RUNTIME__', '__AGI18N_BOOT__']],
-    ['i18n', 'antigravity-yijianhanhua', [], [], ['__AGY_ZH_ACTIVE__']],
-    ['i18n', 'antigravity2-cn', ['[data-ag-icon-fallback]'], [], ['__agCnRuntimeStart']],
-    ['i18n', 'antigravity-desktop-zhcn', ['[data-agy-zhcn-pack-panel="1"]'], [], ['__AGY_ZHCN__']],
-    ['i18n', 'antigravity-cn-community', [], [], ['__antigravityZhPatchInstalled']],
-    ['i18n', 'antigravity-hans', ['[data-agy-hans-ui]', '[data-agy-hans-titlebar]', '#agy-hans-tooltip'], [], []],
-    ['i18n', 'antigravity-zh-legacy', ['#antigravity-translation-audit'], [], ['__AGY_I18N_DATA__']],
-    ['i18n', 'easyag-i18n', [], [], ['__easyagI18n']],
-    ['i18n', 'gravitybox-i18n', ['[data-gravitybox-loc]'], [], ['__GRAVITYBOX_ENGINE_V1__']],
-    ['i18n', 'antigravity-proxy-i18n', [], [], ['__AGP_I18N_ENGINE__']],
-    ['i18n', 'antigravity-rtl', ['#rtl-topbar-wrapper', '#rtl-dropdown-panel'], ['rtl-widget-style'], ['__antigravityRtlCore'], { isRtl: true }],
-    ['coexistB', 'agy-powertools', ['[data-agy-powertools-root]', '[data-agy-management-page]', '[data-testid="agy-powertools-page"]', '[data-agy-sidebar-drawers]', '[data-testid="agy-context-ring-trigger"]', '[data-testid="agy-speed-stats-trigger"]', '[data-testid="agy-context-popup"]', '[data-testid="agy-subagent-popover"]', '[data-testid="agy-stats-popup"]'], [], ['__agyPowertools', '__agyNativeAdapter']],
-    ['coexistB', 'antigravity-observer', ['#gemini-neko-stats-bar', '#gemini-neko-pet-root', '#gemini-neko-observer-modal', '#gemini-neko-daily-modal'], ['gemini-neko-hud-style'], ['__GEMINI_NEKO_PRELOAD_HUD__', '__GEMINI_NEKO_MAIN_BRIDGE__']],
-    ['coexistB', 'easy-antigravity', ['#easyag-context-monitor'], [], ['__easyagContext', '__easyagMountGeneration']],
-    ['mutex', 'agy-claude-style', ['#ag-claude-style-theme-vars'], ['ag-claude-style-theme-vars'], ['__agCsOpenControlRoom', '__agCsThemeEngine'], { severity: 'warn' }],
-    ['mutex', 'office-viewer', ['#ag-office-container-v6', '#ag-office-container-v5'], [], ['__ag_office_dispose'], { category: 'omni', severity: 'warn' }],
-    ['mutex', 'antigravity-proxy', ['#agp-load-toast'], [], ['__agpSummary', '__agpOptimizer'], { severity: 'info' }],
-    ['mutex', 'gravitybox', ['[data-gravitybox-protect]', '[data-gravitybox-ui]', '.__gravitybox_hud_host__'], ['__gravitybox_micro_patch__'], ['__GRAVITYBOX_BOOT__', '__GRAVITYBOX_HUD_V1__'], { severity: 'warn' }],
-    ['mutex', 'atom', ['#atom-mascot', '#atom-lab'], [], ['__atom'], { category: 'mascot', severity: 'info' }],
-    ['mutex', 'chuanban', ['#ag-live-metrics-pill', '#ag-titlebar-quota-pill', '#ag-sidebar-quota-wrap', '#ag-theme-bridge-vars', 'html[data-ag-preset]'], [], ['__ag_patch_version'], { isHeavyTheme: true, severity: 'high' }],
-    ['mutex', 'codex-theme', ['#ag-codex-theme', '#ag-activity-view', '#ag-settings-nav-btn'], [], ['__AG_CODEX_CTX__'], { isHeavyTheme: true, severity: 'high' }],
-    ['mutex', 'agy-monitor', ['#agy-monitor-native-hud', '#agy-monitor-native-hud-portal', '#agy-monitor-overview-card', '#agy-monitor-cdp-theme'], [], ['__agyMonitorNativeHud'], { isHeavyTheme: true, severity: 'high' }],
-    ['mutex', 'agy-beautify', ['#agy-beautify-capsule-host', '#agy-beautify-model-host', '#agy-beautify-sidebar-dock', '#agy-beautify-wallpaper-layer', '#agy-beautify-util-style'], [], ['__agyBeautifyRuntime'], { isHeavyTheme: true, severity: 'high' }],
-    ['mutex', 'gemineko-hive', ['#gemineko-cdp-composer-dock', '#gemineko-dock-minibar', '#gemineko-telemetry-deck-trigger', '#gemineko-model-selector-pop', '#gemineko-home-stage', '[data-gemineko-own]', '#gemineko-cdp-style-v3'], [], ['__GEMINEKO_THEME_API__'], { isHeavyTheme: true, severity: 'high' }],
-    ['mutex', 'bettergravity', ['html[data-bettergravity]', '[data-bettergravity-menu]', '[data-bettergravity-button]'], [], ['__betterGravityHooks'], { isHeavyTheme: true, severity: 'high' }],
-    ['mutex', 'agy-max', ['[data-agy-max-aux-host]', 'html[data-agy-composer-restyle]'], [], ['__agyModuleBus'], { isHeavyTheme: true, severity: 'high' }],
-  ];
+  const PROVIDERS = /* @ssot:providers-start */ (
+    typeof G !== 'undefined' && G && Array.isArray(G.__agPrismCompatProviders)
+      ? G.__agPrismCompatProviders
+      : (typeof module === 'object' && typeof require === 'function'
+        ? require('../compat/third-party-compat.cjs').buildGuardProvidersTable()
+        : [])
+  ) /* @ssot:providers-end */;
 
   const FOREIGN_IDS = new Set(['agy-theme-switcher', 'agy-theme-menu', 'antigravity-quota-widget']);
   const FOREIGN_TESTIDS = new Set();

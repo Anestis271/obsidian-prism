@@ -3,6 +3,10 @@
 
 const { STYLE_ID, LEGACY_STYLE_ID } = require('../config/schema.cjs');
 const channelTeardowns = require('./channel-teardowns.cjs');
+const {
+  buildExternalPulseShadowCleanupSnippet,
+  buildHiddenExternalRestoreSnippet,
+} = require('./external-telemetry-restore.cjs');
 
 // 与 src/platform/install-manifest.cjs 中 PURGE_DATA_FILES 保持完全一致
 const PURGE_DATA_FILES = Object.freeze([
@@ -60,7 +64,7 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
     '__agPrismRimCanvas', '__agPrismConvAura', '__agPrismSmoothCaret', '__agPrismSvgUtil', '__agPrismRipple', '__agRippleForce2D',
     '__agMotionEngine', '__agAnimatedIcons', '__agCsRippleCore', '__agCsUsageCore', '__agCsI18nCore',
     '__agPrismDomBus', '__agPrismPerfCaps', '__agPrismReducedMotion', '__agPrismApplyIgnoreReducedMotion',
-    '__agPrismReducedMotionGuard', '__agPrismBatteryPowerGuard', '__agPrismFontCustomizer', '__agPrismStrictInputFocus', '__agPrismThirdPartyGuard', '__agPrismCompatSeededDone', '__agPrismI18nExtBeta4',
+    '__agPrismReducedMotionGuard', '__agPrismBatteryPowerGuard', '__agPrismFontCustomizer', '__agPrismStrictInputFocus', '__agPrismThirdPartyGuard', '__agPrismCompatSeededDone', '__agPrismI18nExtBeta4', '__agPrismT2OwnIg',
     '__agPrismSettingsExtBeta4', '__agPrismRippleWorker', '__agPrismThemeToggle', '__agPrismToggleTheme',
   ]) {
     try { delete window[k]; } catch {}
@@ -239,62 +243,12 @@ ${Object.values(channelTeardowns.CHANNEL_TEARDOWN_MAP).map((expr) => `  try { ${
     }
   });
   // Only remove Prism-owned fallback nodes & styles; NEVER touch external Pulse or external Effort Slider instances!
-  document.querySelectorAll('[data-ag-prism-fallback="1"]').forEach((n) => n.remove());
   const extActive = Boolean(typeof window !== 'undefined' && window && (window.__agPulseDispose || (window.agPulseHost && !window.agPulseHost.__prismFallback)));
   if (typeof window !== 'undefined' && window && !extActive && window.__agPulseInlineInstalled === true) {
     window.__agPulseInlineInstalled = false;
   }
-  document.querySelectorAll?.('#ag-pulse-status-bar,[data-ag-pulse-bar="true"]')?.forEach?.((host) => {
-    host?.shadowRoot?.querySelectorAll?.('style[data-pv-static="1"],style[data-pt="1"],style[data-ag-cs-pulse-style="1"],[data-ag-cs-pulse-injected="1"]')?.forEach?.((n) => n.remove());
-    host?.shadowRoot?.querySelectorAll?.('[data-pv-mf="1"]')?.forEach?.((n) => { n.removeAttribute?.('data-pv-mf'); if (n.hidden) n.hidden = false; });
-  });
-  document.querySelectorAll('[data-ag-prism-hidden="1"]').forEach((hiddenExtPulse) => {
-    hiddenExtPulse.removeAttribute('data-ag-prism-hidden');
-    const os = hiddenExtPulse.getAttribute?.('data-ag-prism-orig-st');
-    const od = hiddenExtPulse.getAttribute?.('data-ag-prism-orig-disp');
-    const op = hiddenExtPulse.getAttribute?.('data-ag-prism-orig-pos');
-    const st = hiddenExtPulse.style;
-    if (st) {
-      if (typeof st.removeProperty === 'function') {
-        ['display', 'position', 'left', 'top', 'width', 'height', 'opacity', 'pointer-events', 'visibility', 'overflow'].forEach((p) =>
-          st.removeProperty(p)
-        );
-      } else {
-        st.display = '';
-        st.position = '';
-        st.left = '';
-        st.top = '';
-        st.width = '';
-        st.height = '';
-        st.opacity = '';
-        st.pointerEvents = '';
-        st.visibility = '';
-        st.overflow = '';
-      }
-      let restored = false;
-      if (os) {
-        try {
-          const arr = JSON.parse(os);
-          if (Array.isArray(arr)) {
-            restored = true;
-            arr.forEach((item) => {
-              if (!Array.isArray(item) || !item[0]) return;
-              const p = String(item[0]), v = String(item[1] ?? ''), pri = String(item[2] || '');
-              if (typeof st.setProperty === 'function') st.setProperty(p, v, pri);
-              else st[p.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
-            });
-          }
-        } catch {}
-      }
-      if (!restored) {
-        if (od) { if (typeof st.setProperty === 'function') st.setProperty('display', od, ''); else st.display = od; }
-        if (op) { if (typeof st.setProperty === 'function') st.setProperty('position', op, ''); else st.position = op; }
-      }
-    }
-    if (os !== null && os !== undefined) hiddenExtPulse.removeAttribute?.('data-ag-prism-orig-st');
-    if (od !== null && od !== undefined) hiddenExtPulse.removeAttribute?.('data-ag-prism-orig-disp');
-    if (op !== null && op !== undefined) hiddenExtPulse.removeAttribute?.('data-ag-prism-orig-pos');
-  });
+  ${buildExternalPulseShadowCleanupSnippet({ includePrismHostAttrs: false, fallbackSelector: '[data-ag-prism-fallback="1"]', wrapTry: false })}
+  ${buildHiddenExternalRestoreSnippet({ camelFallback: true, wrapTry: false })}
   try {
     if (typeof CSS !== 'undefined' && CSS && CSS.highlights && typeof CSS.highlights.delete === 'function') {
       ['ag-stream-f0', 'ag-stream-f1', 'ag-stream-f2', 'ag-stream-f3', 'ag-stream-f4'].forEach((k) => CSS.highlights.delete(k));

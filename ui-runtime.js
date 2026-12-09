@@ -1146,7 +1146,7 @@ else if (anyOff) invRim();
 };
 const syncPopupOverlayMirrors = () => {
 const isExt = getTpGuard()?.isForeignPluginNode;
-if (isExt) for (const n of qaD('[role="menu"],div[role="dialog"],.ces-ag-effort-row')) if (isExt(n)) setAttrIfChanged(n, 'data-ag-ext-plugin', '1');
+if (isExt) for (const n of qaD('[role="menu"],div[role="dialog"],.ces-ag-effort-row')) if (ga(n, 'data-ag-ext-plugin') !== '1' && isExt(n)) sa(n, 'data-ag-ext-plugin', '1');
 const ovs = qaD(S_OVL);
 if (!ovs?.length) return;
 let touched = false;

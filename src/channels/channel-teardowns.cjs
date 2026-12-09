@@ -15,6 +15,10 @@ const PROMPT_ENHANCER_REMOVE_EXPRESSION = RAW_PROMPT_ENHANCER_REMOVE_EXPRESSION.
   "document.querySelectorAll?.('[data-ag-prism-pe-owned=\"1\"],[data-testid^=\"prism-prompt-enhancer-\"]')?.forEach?.((n) => { if (n?.getAttribute?.('data-ag-prism-pe-owned') === '1' || String(n?.getAttribute?.('data-testid') || '').startsWith('prism-prompt-enhancer-')) n.remove?.(); });"
 );
 const { MASCOT_BOND_REMOVE_EXPRESSION } = require('./builders-mascot-bond.cjs');
+const {
+  buildExternalPulseShadowCleanupSnippet,
+  buildHiddenExternalRestoreSnippet,
+} = require('./external-telemetry-restore.cjs');
 
 const OMNI_REMOVE_EXPRESSION = `(() => {
   try { window.__agPrismOmni?.destroy?.(); } catch {}
@@ -551,55 +555,8 @@ const TELEMETRY_REMOVE_EXPRESSION = `(() => {
   try { (window.__agPrism || window.__agClaudeStyle)?.detachTelemetry?.(); } catch {}
   try { (window.__agCsPulseBridgeInst || globalThis.__agCsPulseBridgeInst)?.destroy?.(); } catch {}
   try { (window.__agPrismTelemetry || globalThis.__agPrismTelemetry)?.destroy?.(); } catch {}
-  try {
-    document.querySelectorAll?.('#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],[data-ag-prism-fallback="1"],#ag-pulse-status-bar,[data-ag-pulse-bar="true"]')?.forEach?.((host) => {
-      if (host?.id !== 'ag-pulse-status-bar' && host?.getAttribute?.('data-ag-pulse-bar') !== 'true') {
-        host?.removeAttribute?.('data-t');
-        host?.removeAttribute?.('data-wide');
-      }
-      host?.shadowRoot?.querySelectorAll?.('style[data-pv-static="1"],style[data-pt="1"],style[data-ag-cs-pulse-style="1"],[data-ag-cs-pulse-injected="1"]')?.forEach?.((n) => n.remove());
-      host?.shadowRoot?.querySelectorAll?.('[data-pv-mf="1"]')?.forEach?.((n) => { n.removeAttribute?.('data-pv-mf'); if (n.hidden) n.hidden = false; });
-    });
-  } catch {}
-  try { document.querySelectorAll?.('[data-ag-prism-fallback="1"],style[data-pv-static="1"]')?.forEach?.((n) => n.remove()); } catch {}
-  try {
-    document.querySelectorAll?.('[data-ag-prism-hidden="1"]')?.forEach?.((el) => {
-      el.removeAttribute('data-ag-prism-hidden');
-      const os = el.getAttribute?.('data-ag-prism-orig-st');
-      const od = el.getAttribute?.('data-ag-prism-orig-disp');
-      const op = el.getAttribute?.('data-ag-prism-orig-pos');
-      const st = el.style;
-      if (st) {
-        if (typeof st.removeProperty === 'function') {
-          ['display','position','left','top','width','height','opacity','pointer-events','visibility','overflow'].forEach((p) => st.removeProperty(p));
-        } else {
-          st.display = st.position = st.left = st.top = st.width = st.height = st.opacity = st.pointerEvents = st.visibility = st.overflow = '';
-        }
-        let restored = false;
-        if (os) {
-          try {
-            const arr = JSON.parse(os);
-            if (Array.isArray(arr)) {
-              restored = true;
-              arr.forEach((item) => {
-                if (!Array.isArray(item) || !item[0]) return;
-                const p = String(item[0]), v = String(item[1] ?? ''), pri = String(item[2] || '');
-                if (typeof st.setProperty === 'function') st.setProperty(p, v, pri);
-                else st[p.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
-              });
-            }
-          } catch {}
-        }
-        if (!restored) {
-          if (od) { if (typeof st.setProperty === 'function') st.setProperty('display', od, ''); else st.display = od; }
-          if (op) { if (typeof st.setProperty === 'function') st.setProperty('position', op, ''); else st.position = op; }
-        }
-      }
-      if (os !== null && os !== undefined) el.removeAttribute?.('data-ag-prism-orig-st');
-      if (od !== null && od !== undefined) el.removeAttribute?.('data-ag-prism-orig-disp');
-      if (op !== null && op !== undefined) el.removeAttribute?.('data-ag-prism-orig-pos');
-    });
-  } catch {}
+  ${buildExternalPulseShadowCleanupSnippet({ includePrismHostAttrs: true, fallbackSelector: '[data-ag-prism-fallback="1"],style[data-pv-static="1"]', wrapTry: true })}
+  ${buildHiddenExternalRestoreSnippet({ camelFallback: true, wrapTry: true })}
   for (const k of ['__agPrismTelemetry','__agVialCore','__agPrismCapsuleSkin','__agCsSideQuestionCid','__agPrismSqStoreRef','__agCsPulseVialBridge','__agCsPulseBridgeInst','__agPrismMetricsBridge','__agCsPulseCardLayout','__agCsTelemetrySpeedCard']) {
     try { delete window[k]; } catch {}
     try { delete globalThis[k]; } catch {}

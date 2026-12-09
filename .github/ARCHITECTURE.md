@@ -140,16 +140,16 @@
 obsidian-prism/
 ├── AGENTS.md                        # AI 代理现行实战合同（四态真交付 / 300Hz 红线 / 6 项交卷核验表）
 ├── .github/                         # ARCHITECTURE.md / CONTRIBUTING.md / SECURITY.md / CI Workflows
-├── docs/                            # adr/ (ADR-001~009) / CODE_SIGNING_POLICY.md / CONTRIBUTORS.md / host-compat/
+├── docs/                            # adr/ (ADR-001~009) / CODE_SIGNING_POLICY.md / CONTRIBUTORS.md / THIRD_PARTY_COMPAT.md / host-compat/
 ├── package.json / plugin.json       # 版本唯一真相源、零运行期依赖声明与插件清单
 ├── cdp.js / inject.js / remove.js   # 薄 Facade 与 CLI 注入/移除入口
 ├── style.css / ui-runtime.js / ...  # 根目录 25 个存量前端运行期模块（白名单冻结）
 ├── src/
 │   ├── config/ & utils/             # L0 (.cjs)：schema.cjs / store.cjs / fs-safe.cjs / sync-manifest.cjs + 5 个国际化 .cjs 模块（install-summary-i18n.cjs / service-locale.cjs / service-messages-*.cjs）
-│   ├── cdp/ & compat/               # L1 (.cjs)：CDP 传输层与宿主 DOM 选择器收口表 host-selectors.cjs
+│   ├── cdp/ & compat/               # L1 (.cjs)：CDP 传输层、宿主 DOM 选择器表 host-selectors.cjs 与第三方兼容真相源 third-party-compat.cjs
 │   ├── compiler/ & channels/        # L1 (.cjs)：LZSS/CSS/GLSL 编译器、分块缓存与唯一 CHANNEL_REGISTRY
 │   ├── security/                    # L1 (.mjs)：net-guard.mjs (SSRF/回环防线) / win-picker.mjs
-│   ├── runtime/                     # L1 (.js) ：浏览器按需辅助与 OffscreenCanvas ripple-worker / tr 语种包
+│   ├── runtime/                     # L1 (.js) ：浏览器按需辅助、第三方隔离守卫 third-party-guard.js、OffscreenCanvas ripple-worker / tr 语种包
 │   ├── platform/                    # L2 (.cjs)：install-manifest.cjs (四阶段原子升级) / repo-sync.cjs / process-probe.cjs / win-lnk.cjs 等
 │   └── daemon/                      # L3 (.mjs)：显式组合守护子系统与 session-fsm.mjs 状态机（详见 src/daemon/）
 ├── sidecars/daemon/                 # L3：原生 Sidecar 守护入口、归档器、更新器、脱敏规则与内存守卫

@@ -8,12 +8,12 @@
  *   Re-architected for Obsidian Prism (GPL-3.0-only) as a Zero-ASAR pure CDP on-demand channel.
  */
 (function (root, factory) {
-  if (typeof module === 'object' && module.exports) {
-    module.exports = factory(root);
-  } else {
-    var api = factory(root);
-    if (root) root.__agPrismHostI18nFactory = api;
- }
+if (typeof module === 'object' && module.exports) {
+module.exports = factory(root);
+} else {
+var api = factory(root);
+if (root) root.__agPrismHostI18nFactory = api;
+}
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this, function (root) {
 'use strict';
 var hasOwn = Object.prototype.hasOwnProperty;
@@ -1437,24 +1437,15 @@ if (!el || el.nodeType !== 1) return false;
 var tag = tagOf(el);
 if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
 var role = getAttr(el, 'role');
-if (role && SMALL_HOVER_ROLES[role]) {
-return true;
-}
-if (
-getChildElementCount(el) <= 4 &&
-(hasAttr(el, 'title') || hasAttr(el, 'aria-label') || hasAttr(el, 'data-tooltip'))
-) {
-return true;
-}
+if (role && SMALL_HOVER_ROLES[role]) return true;
+if (getChildElementCount(el) <= 4 && (hasAttr(el, 'title') || hasAttr(el, 'aria-label') || hasAttr(el, 'data-tooltip'))) return true;
 return false;
 }
 function isSmallHoverControl(el) {
 if (!el || el.nodeType !== 1) return false;
 if (isSmallHoverControlSelf(el)) return true;
 var p = el.parentElement;
-if (p && p.nodeType === 1 && getAttr(p, 'role') !== 'dialog' && isSmallHoverControlSelf(p)) {
-return true;
-}
+if (p && p.nodeType === 1 && getAttr(p, 'role') !== 'dialog' && isSmallHoverControlSelf(p)) return true;
 return false;
 }
 function mountHostI18n(options) {
@@ -1476,9 +1467,7 @@ var cancelRafFn = isFn(opts.cancelRafFn) ? opts.cancelRafFn : (win && isFn(win.c
 var customMutationObserver = opts.MutationObserver || null, inputDict = opts.dict || { exact: {}, patterns: [] };
 var customReversePatterns = opts.reversePatterns || null, customReverseOverrides = opts.reverseExactOverrides || null, customReverseCrossRules = opts.reverseCrossNodeRules || null;
 var seedExact = Object.create(null);
-if (inputDict.exact && typeof inputDict.exact === 'object') {
-for (var sk in inputDict.exact) if (hasOwn.call(inputDict.exact, sk)) seedExact[sk] = inputDict.exact[sk];
-}
+if (inputDict.exact && typeof inputDict.exact === 'object') for (var sk in inputDict.exact) if (hasOwn.call(inputDict.exact, sk)) seedExact[sk] = inputDict.exact[sk];
 var internalDictSeed = { exact: seedExact, patterns: Array.isArray(inputDict.patterns) ? inputDict.patterns.slice() : [], rules: Array.isArray(inputDict.rules) ? inputDict.rules.slice() : [] };
 inputDict = options = opts = null;
 var forwardEngine = null, reverseEngine = null, activeEngine = null, translateSingleUnit = null, translatedValues = Object.create(null), _acnr = [];
@@ -1495,7 +1484,7 @@ var state = { active: false, mode: mode, locale: locale, status: 'off', reason: 
 var TIER2_SKIP_ATTRS = [['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1'], ['data-agi18n-ignore', 'true']];
 var textSnapshots = new WeakMap(), textUntranslatedCache = new WeakMap(), attrSnapshots = new WeakMap(), _auc = new WeakMap();
 var _ecs = new WeakMap(), attrConflictStates = new WeakMap(), _t2ss = new WeakMap(), _opre = new WeakMap();
-if (win && _t2OwnIg && !win.__agPrismT2OwnIg) try { win.__agPrismT2OwnIg = _t2OwnIg; } catch (e) {}
+if (win && _t2OwnIg) try { win.__agPrismT2OwnIg = _t2OwnIg; } catch (e) {}
 var exemptElements=new WeakSet(),exemptNodes=new WeakSet(),processedAlerts=new WeakSet(),_xa=new WeakMap();
 var _mTx = _cwnt(), _mAt = _cwnt(), _t2M = _cwnt(), _blkT = _cwnt(), _ancE = _cwnt();
 var tier1State = null, offRetryTimers = new Set(), inOffRetryPass = false;
@@ -3303,41 +3292,22 @@ win.addEventListener('focus', focusHandler);
 function boot(targetMode) {
 mode = targetMode === 'on' || targetMode === 'off' ? targetMode : 'auto';
 state.mode = mode;
-if (locale === 'tr' && doc && doc.documentElement) { try { doc.documentElement.setAttribute('lang', 'tr'); } catch (e) {} }
+if (locale === 'tr' && doc && doc.documentElement) try { doc.documentElement.setAttribute('lang', 'tr'); } catch (e) {}
 selectEngineForMode(mode);
-state.destroyed = false;
-state.yielded = false;
-state.reason = null;
-state.detectedProvider = null;
+state.destroyed = state.yielded = false; state.reason = state.detectedProvider = null;
 bootAt = nowFn();
-_pwb = false;
-_isd = false;
+_pwb = _isd = _mwp = _hd = _dpa = _pffs = _psrs = _pcvr = inOffRetryPass = false;
 hibernating = Boolean(isDocHidden() || ((isWinBlurAttrSet() || isPeriodicPickerOpen()) && !canDrainVisibleBlur()));
-_mwp = _hd = false;
-_dpa = false;
-_pffs = false;
-_psrs = false;
-_pcvr = false;
-inOffRetryPass = false;
-_den.clear();
-_gcr.length = 0;
+_den.clear(); _gcr.length = 0;
 if (mode === 'off') {
 var l1Pre = detectLayer1External(win, doc);
 if (l1Pre.hit) state.detectedProvider = l1Pre.provider || null;
-_at1s();
-state.active = true;
-state.status = 'off-enforced';
-setRootStatusAttr('off-enforced');
+_at1s(); state.active = true; state.status = 'off-enforced'; setRootStatusAttr('off-enforced');
 if (doc) {
 if (doc.readyState === 'loading' && isFn(doc.addEventListener)) {
-domReadyHandler = function () {
-if (!state.active || state.destroyed || state.mode !== 'off') return;
-_alo();
-};
+domReadyHandler = function () { if (!state.active || state.destroyed || state.mode !== 'off') return; _alo(); };
 doc.addEventListener('DOMContentLoaded', domReadyHandler, { once: true });
-} else {
-_alo();
-}
+} else _alo();
 }
 return;
 }
@@ -3358,17 +3328,12 @@ domReadyHandler = function () {
 if (!state.active || state.destroyed) return;
 if (state.mode === 'auto') {
 var recheck = detectExternalLocalization(win, doc, { locale: locale });
-if (recheck.detected) {
-yieldAndRollback(recheck.reason || 'external-ui-zh', recheck.provider);
-return;
-}
+if (recheck.detected) { yieldAndRollback(recheck.reason || 'external-ui-zh', recheck.provider); return; }
 }
 _alo();
 };
 doc.addEventListener('DOMContentLoaded', domReadyHandler, { once: true });
-} else {
-_alo();
-}
+} else _alo();
 }
 }
 boot(mode);
@@ -3384,57 +3349,32 @@ restoredCount: isOffMode ? modUnits : 0, blockedCount: isOffMode ? _blkT.countAc
 },
 destroy: function () {
 teardownRuntime('off', 'destroyed', false, null, true);
-if (locale === 'tr' && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === 'tr') {
-try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
-}
+if (win && win.__agPrismT2OwnIg === _t2OwnIg) try { delete win.__agPrismT2OwnIg; } catch (e) { win.__agPrismT2OwnIg = null; }
+if (locale === 'tr' && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === 'tr') try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
 },
 setMode: function (nextMode, forceReboot) {
 var norm = nextMode === 'on' || nextMode === 'off' ? nextMode : 'auto';
-if (
-!forceReboot &&
-!state.destroyed &&
-norm === state.mode &&
-((norm === 'off' && state.active && (state.status === 'off-enforced' || state.status === 'off-blocked')) ||
-(norm !== 'off' && state.active && state.status === 'active'))
-) {
-return instance.getStatus();
-}
+if (!forceReboot && !state.destroyed && norm === state.mode && ((norm === 'off' && state.active && (state.status === 'off-enforced' || state.status === 'off-blocked')) || (norm !== 'off' && state.active && state.status === 'active'))) return instance.getStatus();
 teardownRuntime('off', 'mode-switch', false, null, false);
 boot(norm);
 return instance.getStatus();
 },
 scan: function () {
 if (state.active && !state.destroyed) {
-if (!isPaused() && hibernating) {
-_wHib();
-} else if (!isPaused()) {
-_sfs();
-} else if (!(doc && doc.hidden === true)) {
-_sfs();
-_dObs(true);
-}
+if (!isPaused() && hibernating) _wHib();
+else if (!isPaused()) _sfs();
+else if (!(doc && doc.hidden === true)) { _sfs(); _dObs(true); }
 }
 return instance.getStatus();
 },
 };
-if (win) {
-win.__agPrismHostI18n = instance;
-}
+if (win) win.__agPrismHostI18n = instance;
 return instance;
 }
 return {
-createHostI18nEngine: createHostI18nEngine,
-mountHostI18n: mountHostI18n,
-detectExternalLocalization: detectExternalLocalization,
-detectLayer1External: detectLayer1External,
-detectLayer2ChromeZh: detectLayer2ChromeZh,
-isPrismOwnedElement: isPrismOwnedElement,
-isExternalOwnedElement: isExternalOwnedElement,
-isModelSelectorElement: isModelSelectorElement,
-isUserContentBoundary: isUserContentBoundary,
-isIgnoredBoundary: isIgnoredBoundary,
-measureSafeBoundaryDepth: measureSafeBoundaryDepth,
-isStepPlainTextAllowed: isStepPlainTextAllowed,
+createHostI18nEngine: createHostI18nEngine, mountHostI18n: mountHostI18n, detectExternalLocalization: detectExternalLocalization, detectLayer1External: detectLayer1External,
+detectLayer2ChromeZh: detectLayer2ChromeZh, isPrismOwnedElement: isPrismOwnedElement, isExternalOwnedElement: isExternalOwnedElement, isModelSelectorElement: isModelSelectorElement,
+isUserContentBoundary: isUserContentBoundary, isIgnoredBoundary: isIgnoredBoundary, measureSafeBoundaryDepth: measureSafeBoundaryDepth, isStepPlainTextAllowed: isStepPlainTextAllowed,
 looksLikeStepPathOrCmd: looksLikeStepPathOrCmd,
 };
 });

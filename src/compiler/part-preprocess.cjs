@@ -12,6 +12,7 @@ const {
 const { minifyCss, serializeJsValue } = require('./css-pack.cjs');
 const { minifyGlsl } = require('./glsl-minifier.cjs');
 const { JS_KEYWORDS, tokenizeJs } = require('./js-tokenizer.cjs');
+const { buildGuardProvidersTable } = require('../compat/third-party-compat.cjs');
 const {
   serializeTokens,
   decodeSimpleJsString,
@@ -379,6 +380,19 @@ function preprocessPartToUnits(partName, rawSource, rootDir = path.resolve(__dir
         { key: partName, src: glslCleaned, prefix: '' },
       ];
     }
+  }
+  if (partName === 'src/runtime/third-party-guard.js') {
+    const toJs = (v) =>
+      Array.isArray(v)
+        ? `[${v.map(toJs).join(',')}]`
+        : v && typeof v === 'object'
+          ? `{${Object.entries(v).map(([k, val]) => `${k}:${toJs(val)}`).join(',')}}`
+          : JSON.stringify(v);
+    const ssotReplaced = glslCleaned.replace(
+      /\/\*\s*@ssot:providers-start\s*\*\/[\s\S]*?\/\*\s*@ssot:providers-end\s*\*\//,
+      () => toJs(buildGuardProvidersTable())
+    );
+    return [{ key: partName, src: ssotReplaced, prefix: '' }];
   }
   return [{ key: partName, src: glslCleaned, prefix: '' }];
 }

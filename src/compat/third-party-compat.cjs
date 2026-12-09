@@ -190,6 +190,31 @@ function summarizeProvider(entry) {
   };
 }
 
+// 供编译器向 src/runtime/third-party-guard.js 静态注入的紧凑 33 条元组表 [grp, id, sels, sids, globs, opts?]（100% 源自上方唯一真相源）
+function buildGuardProvidersTable() {
+  const groups = [
+    ['ctx', CTX_PROVIDERS],
+    ['i18n', I18N_PROVIDERS],
+    ['coexistB', COEXIST_B_PROVIDERS],
+    ['mutex', MUTEX_C_PROVIDERS],
+  ];
+  const rows = [];
+  for (const [grp, list] of groups) {
+    for (const entry of list) {
+      const opts = {};
+      if (entry.hostGlobal) opts.hostGlobal = entry.hostGlobal;
+      if (entry.category && entry.category !== grp) opts.category = entry.category;
+      if (entry.isRtl) opts.isRtl = true;
+      if (entry.isHeavyTheme) opts.isHeavyTheme = true;
+      if (entry.severity) opts.severity = entry.severity;
+      const row = [grp, entry.id, [...entry.selectors], [...entry.styleIds], [...entry.globals]];
+      if (Object.keys(opts).length > 0) row.push(opts);
+      rows.push(row);
+    }
+  }
+  return rows;
+}
+
 function detectExternalPlugins(doc, win) {
   const out = { ctx: [], i18n: [], omni: [], coexistB: [], mutex: [], heavyThemes: [] };
   try {
@@ -212,6 +237,7 @@ module.exports = {
   I18N_PROVIDERS,
   COEXIST_B_PROVIDERS,
   MUTEX_C_PROVIDERS,
+  buildGuardProvidersTable,
   isAcePanelOnly,
   detectExternalPlugins,
 };

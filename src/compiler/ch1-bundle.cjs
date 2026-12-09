@@ -108,6 +108,9 @@ function createCh1Compiler({
       if (partName === 'vendor/effort-slider/slider-coexist.js') {
         const upPath = path.join(rootDir, 'vendor', 'effort-slider', 'upstream-client.js');
         if (fs.existsSync(upPath)) sig += '|' + getFileSig(upPath);
+      } else if (partName === 'src/runtime/third-party-guard.js') {
+        const compatPath = path.join(rootDir, 'src', 'compat', 'third-party-compat.cjs');
+        if (fs.existsSync(compatPath)) sig += '|' + getFileSig(compatPath);
       }
       sigParts.push(`${partName}:${sig}`);
       partMeta.push({ partName, fullPath, sig });
@@ -297,6 +300,8 @@ function createCh1Compiler({
         const wrapperMin = minifySingleSource(rawSource);
         return `globalThis.__agCodexEffortSliderDisableAutoBoot=!0;if(typeof window!=="undefined")window.__agCodexEffortSliderDisableAutoBoot=!0;\n${upstreamMin}\n${wrapperMin}`;
       }
+    } else if (normName === 'src/runtime/third-party-guard.js') {
+      prepped = preprocessPartToUnits(normName, prepped, rootDir)[0].src;
     }
     const singleOpts = CH1_NO_MEMBER_PROP_POOL_PARTS.has(normName) ? { allowMemberProps: false } : null;
     return minifySingleSource(prepped, singleOpts);

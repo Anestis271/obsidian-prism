@@ -35,8 +35,7 @@ const {
 function listSelfFingerprintFiles(rootDir) {
   const files = [{ rel: 'cdp.js', fullPath: path.join(rootDir, 'cdp.js'), optional: false }];
   const fixedSrc = [
-    'src/utils/fs-safe.cjs',
-    'src/config/schema.cjs',
+    'src/utils/fs-safe.cjs', 'src/config/schema.cjs', 'src/compat/third-party-compat.cjs',
   ];
   for (const rel of fixedSrc) {
     files.push({ rel, fullPath: path.join(rootDir, ...rel.split('/')), optional: true });

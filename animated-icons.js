@@ -339,13 +339,13 @@
 
       if (/\blucide-copy\b/.test(svgCls) || (okTxt && /\bcopy\b|复制|複製|コピー/.test(shortMeta))) return 'copy-check';
       if (!cl(btn, '[data-side-panel-body]') && (/\blucide-panel-left\b/.test(svgCls) || (okTxt && /(?:toggle|open|close|show|hide)\s+(?:the\s+)?(?:side\s*panel|sidebar)|切换侧边栏|切換側邊欄|折叠侧边栏|展开侧边栏|サイドバー/.test(labelMeta)))) return 'panel-left';
-      const role = ga(btn, 'role');
-      const de = getDoc()?.documentElement, W = getWin();
-      let hiddenByExt = false;
-      try { hiddenByExt = !!(W?.getComputedStyle?.(btn)?.display === 'none'); } catch {}
-      const settingsHiddenByExt = (tid === 'settings-button' || tid === 'open-settings-button') && (ha(de, 'data-agy-account-switcher') || btn.hidden || ha(btn, 'hidden') || ga(btn, 'aria-hidden') === 'true' || gp(btn, 'display') === 'none' || hiddenByExt);
-      if (settingsHiddenByExt) return '';
-      if (tid === 'settings-button' || tid === 'open-settings-button' || /\blucide-settings\b/.test(svgCls) || (okTxt && (/^(?:open\s+)?settings$|^(?:打开)?设置$|^設定$/.test(rawLbl) || (!rawLbl && /^(?:open[-_\s]?)?settings(?:\b|[-_])/.test(tip))) && role !== 'menuitem' && role !== 'tab')) return 'settings-gear';
+      const role = ga(btn, 'role'), isSettingsBtn = tid === 'settings-button' || tid === 'open-settings-button';
+      if (isSettingsBtn) {
+        const de = getDoc()?.documentElement, W = getWin();
+        if (ha(de, 'data-agy-account-switcher') || btn.hidden || ha(btn, 'hidden') || ga(btn, 'aria-hidden') === 'true' || gp(btn, 'display') === 'none') return '';
+        try { if (W?.getComputedStyle?.(btn)?.display === 'none') return ''; } catch {}
+      }
+      if (isSettingsBtn || /\blucide-settings\b/.test(svgCls) || (okTxt && (/^(?:open\s+)?settings$|^(?:打开)?设置$|^設定$/.test(rawLbl) || (!rawLbl && /^(?:open[-_\s]?)?settings(?:\b|[-_])/.test(tip))) && role !== 'menuitem' && role !== 'tab')) return 'settings-gear';
       if (!cl(btn, '.agy-composer-footer') && cl(btn, `${ibSel},${ccSel}`) && !/\blucide-(?:x|trash|minus|circle-x)\b/.test(svgCls) && !/\b(?:remove|delete|close|clear|dismiss)\b|移除|删除|刪除|关闭|關閉/.test(shortMeta) && (/^(?:attachment|add-context|composer-plus|input-add)-button$/.test(tid) || /\blucide-plus\b/.test(svgCls) || (okTxt && /\battach|\badd\b|upload|context|附件|添加/.test(shortMeta)))) return 'plus-spin';
       return '';
     };
