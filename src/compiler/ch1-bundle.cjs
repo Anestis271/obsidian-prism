@@ -54,12 +54,21 @@ function createCh1Compiler({
     return Boolean(_unifiedBundleCache.bundleCode);
   }
 
+  function getCssSig() {
+    const tPath = path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css');
+    const styleSig = getFileSig(path.join(rootDir, 'style.css'));
+    const tokSig = fs.existsSync(tPath) ? getFileSig(tPath) : '';
+    return tokSig ? `${tokSig}|${styleSig}` : styleSig;
+  }
+
   function readCss() {
     const p = path.join(rootDir, 'style.css');
-    const sig = getFileSig(p);
+    const tPath = path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css');
+    const sig = getCssSig();
     if (_cssCache.sig !== sig) {
       if (stats) stats.cssMinifyRuns += 1;
-      const minCss = minifyCss(fs.readFileSync(p, 'utf8'));
+      const rawTokens = fs.existsSync(tPath) ? `${fs.readFileSync(tPath, 'utf8')}\n` : '';
+      const minCss = minifyCss(`${rawTokens}${fs.readFileSync(p, 'utf8')}`);
       _cssCache = { sig, minCss, flatMinCss: '', packedExpr: '' };
     }
     return _cssCache.minCss;
@@ -348,6 +357,7 @@ function createCh1Compiler({
   return {
     clearMemCaches,
     hasCompiledUnifiedBundle,
+    getCssSig,
     readCss,
     readPackedCssExpr,
     getEffectiveBundlePartNames,

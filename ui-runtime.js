@@ -595,11 +595,11 @@ onComposerRimUpdate: (info) => safe(() => msRig?.setRimLight?.(info)),
 
 const smoothCaretCtl = mkCtl(smoothCaretMod?.createSmoothCaretController, { isEnabled: isCaretOn }, {});
 
-const A_IC = 'data-ag-cs-icon-injected';
+const A_IC = 'data-ag-cs-icon-injected', cloneSvg = (k, s) => modelGlyphCtl.cloneCachedSvgElement?.(k, s);
 const hostIcons = mkCtl(animatedIcons?.createHostIconController, {
   doc: D, win: W, getAnimatedIcons: () => gMod('__agAnimatedIcons'), getTpGuard,
   isMotionStandardOrUltra, isThoughtIsolatedNode, perfStats,
-  cloneCachedSvgElement: (k, s) => modelGlyphCtl.cloneCachedSvgElement?.(k, s),
+  cloneCachedSvgElement: cloneSvg,
   enqueueDeferredIcons: (items) => scCtl.enqueueDeferredIcons?.(items),
   ignoredDialogSel: '#' + SETTINGS_SEC_ID + ',#ag-prism-periodic-picker-root,' + S_DLG,
   effortBarSel: _ts('orchestrator-effort-bar'), inputBoxSel: S_IB, composerCardSel: S_CC,
@@ -609,7 +609,7 @@ const applySingleHostIcon = (btn, iconName, origSvg, size, eqSig) => hostIcons.a
 const scCtl = mkCtl(streamChoreoMod?.createStreamChoreographyController, {
 motionEngine, isComposerRestyleEnabled: isCompOn,
 isMotionStandardOrUltra, isMotionUltra, isConvRunning, isThoughtIsolatedNode, isThoughtMutationRecord, isManagedThoughtPanel,
-cloneCachedSvgElement: (k, s) => modelGlyphCtl.cloneCachedSvgElement?.(k, s),
+cloneCachedSvgElement: cloneSvg,
 buildBrandMarkSvg: (b, sz, tr, m) => modelGlyphCtl.buildBrandMarkSvg(b, sz, tr, m),
 applySingleHostIcon, rippleCtl, convAuraCtl, notifyMascot, onComposerGeomChange: (r) => notifyComposerGeomDirty(r),
 }, {
@@ -748,6 +748,7 @@ safe(() => prismRimCtl.invalidateGeometry?.(why));
 safe(() => smoothCaretCtl.invalidateLayout?.());
 safe(() => smoothCaretCtl.queue?.(false, false, false, true));
 safe(() => wp('SnowEnhancer')?.invalidateRects?.());
+const syncSnowState = () => safe(() => { const s = wp('SnowEnhancer'); s?.syncState?.(); });
 if (isFn(W?.dispatchEvent)) safe(() => W.dispatchEvent(typeof CustomEvent === 'function' ? new CustomEvent('ag-prism-composer-geom-dirty', { detail: { reason: why } }) : { type: 'ag-prism-composer-geom-dirty', detail: { reason: why } }));
 };
 if (typeof queueMicrotask === 'function') queueMicrotask(flush); else Promise.resolve().then(flush);
@@ -1017,6 +1018,7 @@ let actPane = null, activeConvView = null, lastNotifiedPaneCard = null, lastNoti
 const lastModelByCard = new WeakMap();
 const isLmCard = (c) => !isDis(c) && !cl(c, S_SUB) && !c.hidden && c.style?.display !== 'none';
 const isLiveMainConv = (v) => isLmCard(v) && !cl(v, S_HM) && !qs(v, S_HM);
+const pruneDeadConv = () => { if (!activeConvView || isLiveMainConv(activeConvView)) return; activeConvView = null; };
 const isTkInScope = (e, sc) => !cl(e, S_SUB) && !(sc && cl(e, S_CV) && cl(e, S_CV) !== sc);
 const findCardForTarget = (t) => {
 if (!t?.closest) return null;
@@ -1071,14 +1073,14 @@ if (nv) activeConvView = nv;
 notifyActivePaneModules(actPane, activeConvView); if (sched) { dirtyFlags.c = true; scheduleSync(); } return true;
 };
 const resolveActivePrimaryCard = (cards) => {
-if (!cards?.length) { actPane = null; if (activeConvView && !isLiveMainConv(activeConvView)) activeConvView = null; return null; }
+if (!cards?.length) { actPane = null; pruneDeadConv(); return null; }
 if (actPane && incS(cards, actPane) && isLmCard(actPane)) return actPane;
 const hop = getMascotHop(), ac = findCardForTarget(D.activeElement);
 const acOk = ac && incS(cards, ac) && canHopFocus(D.activeElement, ac, null, cards);
 const pick = (acOk ? ac : null) || cards.find((c) => !cl(c, S_SUB) && !hop?.isSidePanelElement?.(c)) || cards.find((c) => !cl(c, S_SUB)) || cards[0] || null;
 actPane = pick && !cl(pick, S_SUB) ? pick : null;
 const cv = findConvForTarget(actPane, actPane);
-if (cv) activeConvView = cv; else if (activeConvView && !isLiveMainConv(activeConvView)) activeConvView = null;
+if (cv) activeConvView = cv; else pruneDeadConv();
 return pick;
 };
 
@@ -1324,8 +1326,9 @@ const requestSettingsChannelIfDialogOpen = () => reqCh('request-settings-panel',
       const ft = bar[K_PE];
       if (!ft || !clHas(ft, 'agy-composer-footer') || calibratedPulseFooters.has(ft) || (rc(ft)?.width || 0) < 420) continue;
       calibratedPulseFooters.add(ft);
-      const pr = ga(ft, 'role'); sa(ft, 'role', 'banner'); W.dispatchEvent?.(new Event('resize'));
-      const t = ST(() => { pulseHealTimers.delete(t); if (destroyed) return; pr ? sa(ft, 'role', pr) : ra(ft, 'role'); W.dispatchEvent?.(new Event('resize')); }, 220);
+      const fireResize = () => W.dispatchEvent?.(new Event('resize'));
+      const pr = ga(ft, 'role'); sa(ft, 'role', 'banner'); fireResize();
+      const t = ST(() => { pulseHealTimers.delete(t); if (destroyed) return; pr ? sa(ft, 'role', pr) : ra(ft, 'role'); fireResize(); }, 220);
       pulseHealTimers.add(t);
     }
   };
@@ -1988,7 +1991,7 @@ return cv;
     if (ha(h, BLUR_ATTR)) {
       runGuardedMut(() => { ra(h, BLUR_ATTR); syncEffBlurCss(h); });
       syncRigPwr();
-      safe(() => wp('SnowEnhancer')?.syncState?.());
+      syncSnowState();
       safe(() => { convAuraCtl.wake?.(false); convAuraCtl.sync?.(true); getTel()?.refresh?.(); });
     }
   });
@@ -2009,7 +2012,7 @@ return cv;
       blurTm = ST(() => safe(() => {
         blurTm = 0;
         const h = de();
-        if (!destroyed && !hasFoc() && ga(h, BLUR_ATTR) !== '1') { runGuardedMut(() => { sa(h, BLUR_ATTR, '1'); syncEffBlurCss(h); }); syncRigPwr(); safe(() => wp('SnowEnhancer')?.syncState?.()); }
+        if (!destroyed && !hasFoc() && ga(h, BLUR_ATTR) !== '1') { runGuardedMut(() => { sa(h, BLUR_ATTR, '1'); syncEffBlurCss(h); }); syncRigPwr(); syncSnowState(); }
       }), 1200);
     });
   }
@@ -2029,7 +2032,7 @@ return cv;
     if (destroyed) return;
     const h = de();
     runGuardedMut(() => { tA(h, 'data-ag-cs-doc-hidden', !!D.hidden); if (D.hidden) setAttrIfChanged(h, 'data-ag-cs-blur-p', '1'); else syncEffBlurCss(h); });
-    safe(() => wp('SnowEnhancer')?.syncState?.());
+    syncSnowState();
     if (D.hidden) return cPoll();
     if (hasFoc()) clearWinBlur();
     checkThemeAndHomeHealth();
@@ -2333,7 +2336,7 @@ if (destroyed || D.hidden || internalDomMutating || !ms?.length) return;
 for (const m of ms) {
 const t = m?.target;
 if (m && ((m.type === 'attributes' && m.attributeName === K_CID && !isOwnPluginNode(t)) || (m.type === 'childList' && (!t || (!cl(t, S_CV) && !cl(t, S_IB))) && (hasRouteHit(m.addedNodes) || hasRouteHit(m.removedNodes))))) {
-if (activeConvView && !isLiveMainConv(activeConvView)) activeConvView = null;
+pruneDeadConv();
 if (actPane && !isLmCard(actPane)) actPane = null;
 return onRouteNav();
 }

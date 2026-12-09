@@ -433,9 +433,15 @@ test('Bundle source hash and channel cache automatically invalidate on 1-byte ed
       fs.mkdirSync(path.dirname(dst), { recursive: true });
       fs.copyFileSync(path.join(ROOT, part), dst);
     }
-    const omniRel = path.join('vendor', 'omni-viewer', 'omni-client.js');
-    fs.mkdirSync(path.dirname(path.join(tmpDir, omniRel)), { recursive: true });
-    fs.copyFileSync(path.join(ROOT, omniRel), path.join(tmpDir, omniRel));
+    for (const omniRel of [
+      path.join('vendor', 'omni-viewer', 'omni-url-path.js'),
+      path.join('vendor', 'omni-viewer', 'omni-aux-overlay.js'),
+      path.join('vendor', 'omni-viewer', 'omni-client.js'),
+    ]) {
+      const dst = path.join(tmpDir, omniRel);
+      fs.mkdirSync(path.dirname(dst), { recursive: true });
+      fs.copyFileSync(path.join(ROOT, omniRel), dst);
+    }
 
     const loadIso = () => {
       for (const k of Object.keys(require.cache)) {

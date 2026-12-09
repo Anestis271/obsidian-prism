@@ -226,7 +226,7 @@ test('perf guard 4: host-workbench-enhancer pruneUnsubs clears WeakSet so detach
 });
 
 test('perf guard 5: thought-client CRLF + inner ```foo code lines keep O(1) incremental checkpoint identical to full parse', () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   const patchedSrc = clientSrc.replace(
     '__memCache: memCache,',
     '__benchRender: renderIncrementalStreamDom, __benchSplit: splitMarkdownBlocks, __memCache: memCache,'
@@ -401,7 +401,7 @@ test('perf guard 8: stream-choreography slices bulk syncWorkedForAutoUnfold clic
 });
 
 test('perf guard 9: thought-client api.sync(cfg) is idempotent on repeated identical config calls', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const src = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   let qsaCount = 0;
   let timerCount = 0;
   const fakeDoc = {

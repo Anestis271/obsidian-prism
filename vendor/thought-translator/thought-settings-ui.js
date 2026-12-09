@@ -722,6 +722,30 @@
       void runDiagnostics();
     });
 
+    const mkBtnGrp = (testId) => {
+      const g = mkEl('div', 'inline-flex items-center rounded-lg border border-border bg-secondary/20 p-0.5 gap-0.5 select-none min-h-8');
+      g.setAttribute('role', 'group');
+      if (testId) g.setAttribute('data-testid', testId);
+      return g;
+    };
+    const syncBtnMap = (map, activeId, getLabel, pack) => {
+      for (const [id, b] of map.entries()) {
+        const on = activeId === id;
+        b.setAttribute('aria-pressed', String(on));
+        setToggleAttr(b, 'data-pressed', on);
+        b.textContent = getLabel(id, pack);
+      }
+    };
+    const mkInput = (testId, ph, mono, type = 'text') => {
+      const el = doc.createElement('input');
+      el.type = type;
+      el.className = 'ag-cs-thought-input';
+      if (mono) el.setAttribute('data-mono', '1');
+      el.setAttribute('data-testid', testId);
+      if (ph) el.placeholder = ph;
+      return el;
+    };
+
     // 0) Reading View Bar: kept in DOM for standalone/test usage; auto-hidden when parent settings-panel already renders thoughtView row
     const viewBar = mkEl('div', 'ag-cs-thought-bar');
     const hasParentViewRow =
@@ -730,12 +754,7 @@
 
     const viewLbl = mkEl('span', 'ag-cs-thought-label');
     viewLbl.textContent = ui.thoughtViewLabel || ui.thoughtViewTitle || initialPack.viewLabel;
-    const viewGrp = mkEl(
-      'div',
-      'inline-flex items-center rounded-lg border border-border bg-secondary/20 p-0.5 gap-0.5 select-none min-h-8'
-    );
-    viewGrp.setAttribute('role', 'group');
-    viewGrp.setAttribute('data-testid', 'thought-view-mode-group');
+    const viewGrp = mkBtnGrp('thought-view-mode-group');
 
     const getViewLabel = (vid, pack) => {
       if (vid === 'bilingual') {
@@ -745,24 +764,10 @@
     };
 
     const viewBtns = new Map();
-
-    const syncViewModeUi = () => {
-      guard(() => {
-        const pack = getPack();
-        for (const [vid, btn] of viewBtns.entries()) {
-          const on = state.viewMode === vid;
-          btn.setAttribute('aria-pressed', String(on));
-          setToggleAttr(btn, 'data-pressed', on);
-          btn.textContent = getViewLabel(vid, pack);
-        }
-      });
-    };
+    const syncViewModeUi = () => guard(() => syncBtnMap(viewBtns, state.viewMode, getViewLabel, getPack()));
 
     for (const vid of ['immersive', 'bilingual']) {
-      const vb = doc.createElement('button');
-      vb.type = 'button';
-      vb.className = btnClass;
-      vb.textContent = getViewLabel(vid, initialPack);
+      const vb = mkBtn(btnClass, null, getViewLabel(vid, initialPack));
       vb.setAttribute('data-thought-view', vid);
       vb.addEventListener('click', (ev) => {
         if (ev && typeof ev.stopPropagation === 'function') ev.stopPropagation();
@@ -784,94 +789,52 @@
     viewBar.appendChild(viewGrp);
     sharedMountSlot.appendChild(viewBar);
 
-    // 0b) Optional "Exploring" Tool Execution Summaries Batch Translation Toggle (default false)
-    const toolSumWrap = mkEl('div', 'ag-cs-thought-field');
-    toolSumWrap.setAttribute('data-testid', 'thought-tool-summaries-row');
-    const toolSumBar = mkEl('div', 'ag-cs-thought-bar');
-    const toolSumLbl = mkEl('span', 'ag-cs-thought-label');
-    toolSumLbl.textContent = ui.thoughtToolSumLabel || initialPack.toolSumLabel;
-    const toolSumBtn = mkBtn('ag-cs-thought-btn', 'thought-tool-summaries-toggle', initialPack.toolSumOff);
-    toolSumBtn.setAttribute('role', 'switch');
-    toolSumBtn.setAttribute('aria-checked', 'false');
-    const toolSumDesc = mkEl('p', 'ag-cs-thought-hint');
-    toolSumDesc.setAttribute('data-testid', 'thought-tool-summaries-desc');
-    toolSumDesc.textContent = ui.thoughtToolSumDesc || initialPack.toolSumDesc;
-
-    const syncToolSumUi = () => {
-      const pack = getPack();
-      const on = Boolean(state.translateToolSummaries);
-      guard(() => {
-        toolSumLbl.textContent = ui.thoughtToolSumLabel || pack.toolSumLabel;
-        toolSumDesc.textContent = ui.thoughtToolSumDesc || pack.toolSumDesc;
-        toolSumBtn.setAttribute('aria-checked', String(on));
-        setToggleAttr(toolSumBtn, 'data-pressed', on);
-        if (on) toolSumBtn.setAttribute('data-primary', '1');
-        else toolSumBtn.removeAttribute('data-primary');
-        toolSumBtn.textContent = on ? pack.toolSumOn : pack.toolSumOff;
+    const makeSwitchRow = (wrapId, toggleId, descId, noTr, lblKey, packLblKey, descKey, packDescKey, stateKey, dirtyKey, apiMethod, saveKey) => {
+      const wrap = mkEl('div', 'ag-cs-thought-field');
+      wrap.setAttribute('data-testid', wrapId);
+      if (noTr) applyNoTranslateAttrs(wrap);
+      const bar = mkEl('div', 'ag-cs-thought-bar');
+      const lbl = mkEl('span', 'ag-cs-thought-label');
+      lbl.textContent = ui[lblKey] || initialPack[packLblKey];
+      const btn = mkBtn('ag-cs-thought-btn', toggleId, initialPack.toolSumOff);
+      btn.setAttribute('role', 'switch');
+      btn.setAttribute('aria-checked', 'false');
+      const desc = mkEl('p', 'ag-cs-thought-hint');
+      desc.setAttribute('data-testid', descId);
+      desc.textContent = ui[descKey] || initialPack[packDescKey];
+      const sync = () => {
+        const pack = getPack(), on = Boolean(state[stateKey]);
+        guard(() => {
+          lbl.textContent = ui[lblKey] || pack[packLblKey];
+          desc.textContent = ui[descKey] || pack[packDescKey];
+          btn.setAttribute('aria-checked', String(on));
+          setToggleAttr(btn, 'data-pressed', on);
+          if (on) btn.setAttribute('data-primary', '1');
+          else btn.removeAttribute('data-primary');
+          btn.textContent = on ? pack.toolSumOn : pack.toolSumOff;
+        });
+      };
+      btn.addEventListener('click', (ev) => {
+        ev?.stopPropagation?.();
+        const next = !state[stateKey];
+        state[stateKey] = next;
+        state[dirtyKey] = true;
+        sync();
+        const api = resolveThoughtApi();
+        api?.[apiMethod]?.(next, { persistDaemon: false });
+        if (api && typeof api.saveConfig === 'function' && !state.busy) void api.saveConfig({ [saveKey]: next }).catch(() => {});
       });
+      bar.appendChild(lbl);
+      bar.appendChild(btn);
+      wrap.appendChild(bar);
+      wrap.appendChild(desc);
+      sharedMountSlot.appendChild(wrap);
+      return sync;
     };
 
-    toolSumBtn.addEventListener('click', (ev) => {
-      ev?.stopPropagation?.();
-      const next = !state.translateToolSummaries;
-      state.translateToolSummaries = next;
-      state.dirtyToolSum = true;
-      syncToolSumUi();
-      const api = resolveThoughtApi();
-      api?.setTranslateToolSummaries?.(next, { persistDaemon: false });
-      if (api && typeof api.saveConfig === 'function' && !state.busy) void api.saveConfig({ translateToolSummaries: next }).catch(() => {});
-    });
-
-    toolSumBar.appendChild(toolSumLbl);
-    toolSumBar.appendChild(toolSumBtn);
-    toolSumWrap.appendChild(toolSumBar);
-    toolSumWrap.appendChild(toolSumDesc);
-    sharedMountSlot.appendChild(toolSumWrap);
-
-    // 0b2) Optional Conversation Titles Render-Layer Auto-Translation Toggle (default false)
-    const titlesWrap = mkEl('div', 'ag-cs-thought-field');
-    titlesWrap.setAttribute('data-testid', 'thought-titles-row');
-    applyNoTranslateAttrs(titlesWrap);
-    const titlesBar = mkEl('div', 'ag-cs-thought-bar');
-    const titlesLbl = mkEl('span', 'ag-cs-thought-label');
-    titlesLbl.textContent = ui.thoughtTitlesLabel || initialPack.titlesLabel;
-    const titlesBtn = mkBtn('ag-cs-thought-btn', 'thought-titles-toggle', initialPack.toolSumOff);
-    titlesBtn.setAttribute('role', 'switch');
-    titlesBtn.setAttribute('aria-checked', 'false');
-    const titlesDesc = mkEl('p', 'ag-cs-thought-hint');
-    titlesDesc.setAttribute('data-testid', 'thought-titles-desc');
-    titlesDesc.textContent = ui.thoughtTitlesDesc || initialPack.titlesDesc;
-
-    const syncTitlesUi = () => {
-      const pack = getPack();
-      const on = Boolean(state.translateTitles);
-      guard(() => {
-        titlesLbl.textContent = ui.thoughtTitlesLabel || pack.titlesLabel;
-        titlesDesc.textContent = ui.thoughtTitlesDesc || pack.titlesDesc;
-        titlesBtn.setAttribute('aria-checked', String(on));
-        setToggleAttr(titlesBtn, 'data-pressed', on);
-        if (on) titlesBtn.setAttribute('data-primary', '1');
-        else titlesBtn.removeAttribute('data-primary');
-        titlesBtn.textContent = on ? pack.toolSumOn : pack.toolSumOff;
-      });
-    };
-
-    titlesBtn.addEventListener('click', (ev) => {
-      ev?.stopPropagation?.();
-      const next = !state.translateTitles;
-      state.translateTitles = next;
-      state.dirtyTitles = true;
-      syncTitlesUi();
-      const api = resolveThoughtApi();
-      api?.setTranslateTitles?.(next, { persistDaemon: false });
-      if (api && typeof api.saveConfig === 'function' && !state.busy) void api.saveConfig({ translateTitles: next }).catch(() => {});
-    });
-
-    titlesBar.appendChild(titlesLbl);
-    titlesBar.appendChild(titlesBtn);
-    titlesWrap.appendChild(titlesBar);
-    titlesWrap.appendChild(titlesDesc);
-    sharedMountSlot.appendChild(titlesWrap);
+    // 0b & 0b2) Tool Execution Summaries + Conversation Titles Batch Translation Toggles (default false)
+    const syncToolSumUi = makeSwitchRow('thought-tool-summaries-row', 'thought-tool-summaries-toggle', 'thought-tool-summaries-desc', false, 'thoughtToolSumLabel', 'toolSumLabel', 'thoughtToolSumDesc', 'toolSumDesc', 'translateToolSummaries', 'dirtyToolSum', 'setTranslateToolSummaries', 'translateToolSummaries');
+    const syncTitlesUi = makeSwitchRow('thought-titles-row', 'thought-titles-toggle', 'thought-titles-desc', true, 'thoughtTitlesLabel', 'titlesLabel', 'thoughtTitlesDesc', 'titlesDesc', 'translateTitles', 'dirtyTitles', 'setTranslateTitles', 'translateTitles');
 
     // 0c) Custom Proxy URL Setting (HTTP / HTTPS / SOCKS5 / SOCKS5H + Auto / Custom / Direct mode + live validation)
     const proxyWrap = mkEl('div', 'ag-cs-thought-field');
@@ -879,20 +842,13 @@
     const proxyHeaderBar = mkEl('div', 'ag-cs-thought-bar');
     const proxyLbl = mkEl('span', 'ag-cs-thought-label');
     proxyLbl.textContent = ui.thoughtProxyLabel || initialPack.proxyLabel;
-    const proxyModeGrp = mkEl('div', 'inline-flex items-center rounded-lg border border-border bg-secondary/20 p-0.5 gap-0.5 select-none min-h-8');
-    proxyModeGrp.setAttribute('role', 'group');
-    proxyModeGrp.setAttribute('data-testid', 'thought-proxy-mode-group');
+    const proxyModeGrp = mkBtnGrp('thought-proxy-mode-group');
 
     const proxyModeBtns = new Map();
     const getProxyModeLabel = (mid, pack) => (mid === 'custom' ? pack.proxyModeCustom : mid === 'direct' ? pack.proxyModeDirect : pack.proxyModeAuto);
 
     const proxyInputRow = mkEl('div', 'ag-cs-thought-input-row');
-    const proxyInput = doc.createElement('input');
-    proxyInput.type = 'text';
-    proxyInput.className = 'ag-cs-thought-input';
-    proxyInput.setAttribute('data-mono', '1');
-    proxyInput.setAttribute('data-testid', 'thought-custom-proxy-url');
-    proxyInput.placeholder = 'http://127.0.0.1:7890 | socks5://127.0.0.1:1080';
+    const proxyInput = mkInput('thought-custom-proxy-url', 'http://127.0.0.1:7890 | socks5://127.0.0.1:1080', true);
 
     const clearProxyBtn = mkBtn('ag-cs-thought-btn', 'thought-clear-proxy-btn', initialPack.proxyClearBtn);
     setVis(clearProxyBtn, false);
@@ -908,12 +864,7 @@
       guard(() => {
         proxyLbl.textContent = ui.thoughtProxyLabel || pack.proxyLabel;
         clearProxyBtn.textContent = pack.proxyClearBtn;
-        for (const [mid, btn] of proxyModeBtns.entries()) {
-          const on = state.proxyMode === mid;
-          btn.setAttribute('aria-pressed', String(on));
-          setToggleAttr(btn, 'data-pressed', on);
-          btn.textContent = getProxyModeLabel(mid, pack);
-        }
+        syncBtnMap(proxyModeBtns, state.proxyMode, getProxyModeLabel, pack);
         if (proxyInput.value !== state.customProxyUrl) proxyInput.value = state.customProxyUrl;
         const isDirect = state.proxyMode === 'direct';
         proxyInput.disabled = isDirect;
@@ -980,11 +931,7 @@
     const styleBar = mkEl('div', 'ag-cs-thought-bar');
     const styleLbl = mkEl('span', 'ag-cs-thought-label');
     styleLbl.textContent = ui.thoughtStyleLabel || initialPack.styleLabel;
-    const styleGrp = mkEl(
-      'div',
-      'inline-flex items-center rounded-lg border border-border bg-secondary/20 p-0.5 gap-0.5 select-none min-h-8'
-    );
-    styleGrp.setAttribute('role', 'group');
+    const styleGrp = mkBtnGrp();
 
     const getStyleLabel = (sid, pack) => {
       if (sid === 'concise') return ui.optStyleConcise || pack.optConcise;
@@ -1006,8 +953,7 @@
 
     const syncStyleUi = () => {
       guard(() => {
-        const p = getPack();
-        for (const [sid, b] of styleBtns) { const on = state.stylePreset === sid; b.setAttribute('aria-pressed', String(on)); setToggleAttr(b, 'data-pressed', on); b.textContent = getStyleLabel(sid, p); }
+        syncBtnMap(styleBtns, state.stylePreset, getStyleLabel, getPack());
         customField.hidden = state.stylePreset !== 'custom';
         if (customTa.value !== state.customPrompt) customTa.value = state.customPrompt;
       });
@@ -1072,18 +1018,8 @@
       return { wrap, lblSpan };
     };
 
-    const nameInput = doc.createElement('input');
-    nameInput.type = 'text';
-    nameInput.className = 'ag-cs-thought-input';
-    nameInput.setAttribute('data-testid', 'thought-prof-name');
-    nameInput.placeholder = initialPack.fieldNamePh;
-
-    const urlInput = doc.createElement('input');
-    urlInput.type = 'text';
-    urlInput.className = 'ag-cs-thought-input';
-    urlInput.setAttribute('data-mono', '1');
-    urlInput.setAttribute('data-testid', 'thought-base-url');
-    urlInput.placeholder = 'https://api.openai.com/v1';
+    const nameInput = mkInput('thought-prof-name', initialPack.fieldNamePh, false);
+    const urlInput = mkInput('thought-base-url', 'https://api.openai.com/v1', true);
 
     const keyRightWrap = mkEl('span', 'inline-flex items-center gap-1.5');
     const keyMetaBadge = mkEl('span', 'text-[11px] opacity-80');
@@ -1094,21 +1030,11 @@
     keyRightWrap.appendChild(keyMetaBadge);
     keyRightWrap.appendChild(clearKeyBtn);
 
-    const keyInput = doc.createElement('input');
-    keyInput.type = 'password';
+    const keyInput = mkInput('thought-api-key', 'sk-...', true, 'password');
     keyInput.autocomplete = 'off';
-    keyInput.className = 'ag-cs-thought-input';
-    keyInput.setAttribute('data-mono', '1');
-    keyInput.setAttribute('data-testid', 'thought-api-key');
-    keyInput.placeholder = 'sk-...';
 
     const modelRow = mkEl('div', 'ag-cs-thought-input-row');
-    const modelInput = doc.createElement('input');
-    modelInput.type = 'text';
-    modelInput.className = 'ag-cs-thought-input';
-    modelInput.setAttribute('data-mono', '1');
-    modelInput.setAttribute('data-testid', 'thought-model-input');
-    modelInput.placeholder = 'gpt-4o-mini';
+    const modelInput = mkInput('thought-model-input', 'gpt-4o-mini', true);
 
     const fetchModelsBtn = mkBtn('ag-cs-thought-btn', 'thought-fetch-models-btn', ui.thoughtFetchModelsBtn || initialPack.fetchModels);
     modelRow.appendChild(modelInput);

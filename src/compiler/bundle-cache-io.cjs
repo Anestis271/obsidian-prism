@@ -177,6 +177,7 @@ function createBundleCacheIo({ rootDir, pluginVersion, templates }) {
     const files = [
       ...getCachedSelfFingerprintFiles(),
       { rel: 'style.css', fullPath: path.join(rootDir, 'style.css'), optional: false },
+      { rel: 'src/theme/prism-theme-tokens.css', fullPath: path.join(rootDir, 'src', 'theme', 'prism-theme-tokens.css'), optional: true },
       // i18n-locales.js 活跃语言迷你切片会打入 Channel 1 bootCfg.__uiSlice，纳入源哈希确保缓存强一致
       { rel: 'i18n-locales.js', fullPath: path.join(rootDir, 'i18n-locales.js'), optional: true },
     ];

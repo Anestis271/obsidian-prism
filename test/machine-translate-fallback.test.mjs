@@ -688,7 +688,7 @@ test('5) diagnose({ mode: "machine" }) reports winning route and clear 429 prefi
 });
 
 test('6) thought-client.js sync(cfg) clears stale failure cooldowns on mode/lang/proxyMode switch & distinguishes 9-locale mt_ratelimit', async () => {
-  const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const clientSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   let nextStreamResponse = { ok: false, error: 'AI HTTP 429: upstream quota rate limit' };
   const streamModesSeen = [];
 

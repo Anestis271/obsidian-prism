@@ -52,11 +52,18 @@ function isSafeV2SidebarClientSource(src) {
 
 function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleCache, detectSystemUiLocale }) {
   function readCompiledOmniClient(opts = null) {
+    const urlPathPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-url-path.js');
+    const auxOverlayPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-aux-overlay.js');
     const omniPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-client.js');
     if (!fs.existsSync(omniPath)) {
       return { minCode: '', codeHash: '' };
     }
-    const sig = getFileSig(omniPath);
+    const fileEntries = [
+      ...(fs.existsSync(urlPathPath) ? [{ rel: 'vendor/omni-viewer/omni-url-path.js', fullPath: urlPathPath }] : []),
+      ...(fs.existsSync(auxOverlayPath) ? [{ rel: 'vendor/omni-viewer/omni-aux-overlay.js', fullPath: auxOverlayPath }] : []),
+      { rel: 'vendor/omni-viewer/omni-client.js', fullPath: omniPath },
+    ];
+    const sig = fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|');
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('omni');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -65,10 +72,11 @@ function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleC
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'omni',
       sig,
-      fileEntries: [{ rel: 'vendor/omni-viewer/omni-client.js', fullPath: omniPath }],
+      fileEntries,
       opts,
       compileFn: () => {
-        const minCode = minifySingleSource(fs.readFileSync(omniPath, 'utf8'), { allowMemberProps: false });
+        const rawCombined = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
+        const minCode = minifySingleSource(rawCombined, { allowMemberProps: false });
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
       },
@@ -444,11 +452,18 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
   }
 
   function readCompiledInlineDiffClient(opts = null) {
+    const stylesPath = path.join(rootDir, 'vendor', 'inline-diff', 'inline-diff-styles.js');
+    const rendererPath = path.join(rootDir, 'vendor', 'inline-diff', 'inline-diff-renderer.js');
     const clientPath = path.join(rootDir, 'vendor', 'inline-diff', 'inline-diff-client.js');
     if (!fs.existsSync(clientPath)) {
       return { sig: '', minCode: '', codeHash: '' };
     }
-    const sig = getFileSig(clientPath);
+    const fileEntries = [
+      ...(fs.existsSync(stylesPath) ? [{ rel: 'vendor/inline-diff/inline-diff-styles.js', fullPath: stylesPath }] : []),
+      ...(fs.existsSync(rendererPath) ? [{ rel: 'vendor/inline-diff/inline-diff-renderer.js', fullPath: rendererPath }] : []),
+      { rel: 'vendor/inline-diff/inline-diff-client.js', fullPath: clientPath },
+    ];
+    const sig = fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|');
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('inlineDiff');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -457,10 +472,11 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'inlineDiff',
       sig,
-      fileEntries: [{ rel: 'vendor/inline-diff/inline-diff-client.js', fullPath: clientPath }],
+      fileEntries,
       opts,
       compileFn: () => {
-        const minCode = minifySingleSource(fs.readFileSync(clientPath, 'utf8'), { allowMemberProps: false });
+        const rawCombined = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
+        const minCode = minifySingleSource(rawCombined, { allowMemberProps: false });
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
       },

@@ -73,7 +73,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   defineSpec({
     id: 'omni', cacheFormat: 'minCode', channelNumber: 2, order: 20, tier: 'core', topLevelPack: true,
     label: 'Omni File Viewer', configKeys: ['omniModule', 'linkTarget'],
-    files: ['vendor/omni-viewer/omni-client.js'], mountGlobal: '__agPrismOmni', bindingConst: 'OMNI_BINDING',
+    files: ['vendor/omni-viewer/omni-url-path.js', 'vendor/omni-viewer/omni-aux-overlay.js', 'vendor/omni-viewer/omni-client.js'], mountGlobal: '__agPrismOmni', bindingConst: 'OMNI_BINDING',
     probeHashKey: '', probeExtraKeys: ['hasOmniBridge', 'hasOmniServerMeta'], hashMode: 'none', budgetBytes: 80 * 1024,
     probeLines: [
       "hasOmniBridge: Boolean(window.__agPrismOmniBridge && typeof window.__agPrismOmniBridge.call === 'function')",
@@ -114,7 +114,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   defineSpec({
     id: 'hostI18n', cacheFormat: 'runtimeAndDict', channelNumber: 4, order: 40, tier: 'i18n',
     label: 'Host UI Localization', configKeys: ['hostLocalization', 'language', 'compatSeeded'],
-    files: ['vendor/host-i18n/reverse-patterns.js', 'vendor/host-i18n/host-i18n-runtime.js', 'vendor/host-i18n/zh-CN.json', 'vendor/host-i18n/tr.json'],
+    files: ['vendor/host-i18n/reverse-patterns.js', 'vendor/host-i18n/host-i18n-detect.js', 'vendor/host-i18n/host-i18n-engine.js', 'vendor/host-i18n/host-i18n-runtime.js', 'vendor/host-i18n/zh-CN.json', 'vendor/host-i18n/tr.json'],
     mountGlobal: '__agPrismHostI18n', respectSkippedByLiveCfg: true, budgetBytes: 560 * 1024,
     probeLines: [
       'hasHostI18n: Boolean(window.__agPrismHostI18n)',
@@ -147,6 +147,8 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     label: 'Thought Stream Translator', configKeys: ['thoughtTranslate', 'thoughtTrigger', 'thoughtView'],
     files: [
       'vendor/thought-translator/tool-step-verbs.js',
+      'vendor/thought-translator/thought-markdown-pills.js',
+      'vendor/thought-translator/thought-stream-dom.js',
       'vendor/thought-translator/thought-client.js',
       'vendor/thought-translator/thought-settings-ui.js',
     ],
@@ -172,7 +174,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   }),
   defineSpec({
     id: 'inlineDiff', cacheFormat: 'minCode', channelNumber: 6, order: 60, tier: 'core', topLevelPack: true,
-    label: 'Inline Diff Preview', configKeys: ['inlineDiff'], files: ['vendor/inline-diff/inline-diff-client.js'],
+    label: 'Inline Diff Preview', configKeys: ['inlineDiff'], files: ['vendor/inline-diff/inline-diff-styles.js', 'vendor/inline-diff/inline-diff-renderer.js', 'vendor/inline-diff/inline-diff-client.js'],
     mountGlobal: '__agPrismInlineDiff', bindingConst: 'INLINE_DIFF_BINDING',
     probeHashKey: '', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 56 * 1024,
     probeExpr: 'hasInlineDiff: Boolean(window.__agPrismInlineDiff && !window.__agPrismInlineDiff.getDebugState?.()?.destroyed)',

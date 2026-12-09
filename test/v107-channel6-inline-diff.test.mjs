@@ -285,7 +285,9 @@ test('Channel 6 participates in 6-Channel .bundle-cache.json with SHA-256 invali
     fs.copyFileSync(path.join(ROOT, 'cdp.js'), path.join(tmpDir, 'cdp.js'));
     fs.cpSync(path.join(ROOT, 'src'), path.join(tmpDir, 'src'), { recursive: true });
     fs.copyFileSync(path.join(ROOT, 'config.example.json'), path.join(tmpDir, 'config.example.json'));
-    fs.copyFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), clientPath);
+    for (const fName of ['inline-diff-styles.js', 'inline-diff-renderer.js', 'inline-diff-client.js']) {
+      fs.copyFileSync(path.join(ROOT, 'vendor', 'inline-diff', fName), path.join(clientDir, fName));
+    }
 
     const loadCdp = () => {
       const p = require.resolve(path.join(tmpDir, 'cdp.js'));

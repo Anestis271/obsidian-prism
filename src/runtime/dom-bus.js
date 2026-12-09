@@ -101,7 +101,7 @@
       const bump = (ms) => { const d = isN(ms) && (isSc ? ms >= 0 : ms > 0) ? ms : 200, nu = nowMs() + d; if (isSc) scBusy = true; if (nu > u) u = nu; if (!t) t = setTimeout(on, isSc ? d : d + 4); };
       return [bump, () => { t = clrT(t); u = 0; }, () => u > nowMs()];
     };
-    const [bumpSc, clrSc] = mkWin(true), [bumpB, clrMb, isMb] = mkWin(false);
+    const _wSc = mkWin(true), bumpSc = _wSc[0], clrSc = _wSc[1], _wB = mkWin(false), bumpB = _wB[0], clrMb = _wB[1], isMb = _wB[2];
     const onScroll = () => bumpSc(200);
     function toggleLs(on, dO, wO) {
       if (on) { if (dO) bDoc = dO; if (wO) bWin = wO; }
@@ -262,7 +262,8 @@
       [rt0, tg, d?.body && d.body !== tg ? d.body : null].forEach((t, i) => syncSl(slots[i], t, calcMoOpts(i > 0, i > 1, i ? null : rt0), MO));
     }
     function sub(a1, a2, a3) {
-      let [id, h, o] = parseA(a1, a2, a3, 1);
+      const _pa = parseA(a1, a2, a3, 1), h = _pa[1], o = _pa[2];
+      let id = _pa[0];
       if (!isF(h)) return noop;
       id = id || o.id || 'sub-' + ++subSeq;
       if (o.doc) bDoc = o.doc;
@@ -360,7 +361,8 @@
       return false;
     }
     function schTask(a1, a2, a3) {
-      let [k, f, o] = parseA(a1, a2, a3, 0);
+      const _pa = parseA(a1, a2, a3, 0), f = _pa[1], o = _pa[2];
+      let k = _pa[0];
       if (!isF(f)) return Promise.resolve(undefined);
       k = k || 'task-' + ++tSeq;
       cTask(k);

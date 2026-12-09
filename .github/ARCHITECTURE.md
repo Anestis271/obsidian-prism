@@ -150,6 +150,7 @@ obsidian-prism/
 │   ├── compiler/ & channels/        # L1 (.cjs)：LZSS/CSS/GLSL 编译器、分块缓存与唯一 CHANNEL_REGISTRY
 │   ├── security/                    # L1 (.mjs)：net-guard.mjs (SSRF/回环防线) / win-picker.mjs
 │   ├── runtime/                     # L1 (.js) ：浏览器按需辅助、第三方隔离守卫 third-party-guard.js、OffscreenCanvas ripple-worker / tr 语种包
+│   ├── theme/                       # L1 (.css)：prism-theme-tokens.css 语义主题 Token 契约层（--ag-prism-*，0 宿主变量覆盖）
 │   ├── platform/                    # L2 (.cjs)：install-manifest.cjs (四阶段原子升级) / repo-sync.cjs / process-probe.cjs / win-lnk.cjs 等
 │   └── daemon/                      # L3 (.mjs)：显式组合守护子系统与 session-fsm.mjs 状态机（详见 src/daemon/）
 ├── sidecars/daemon/                 # L3：原生 Sidecar 守护入口、归档器、更新器、脱敏规则与内存守卫

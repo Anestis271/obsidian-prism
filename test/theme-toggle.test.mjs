@@ -3,6 +3,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import path from 'node:path';
+import os from 'node:os';
 import { createRequire } from 'node:module';
 import { createSettingsMiniDom, assertCssHygiene } from './helpers/mini-dom.mjs';
 
@@ -623,4 +624,102 @@ test('theme switch uses isolated ag-th-sw class, updates DOM before sync, and an
   await Promise.resolve();
   assert.equal(h.classList.contains('ag-th-sw'), false, 'must clean up ag-th-sw after transition finishes');
   ctl.dispose();
+});
+
+test('Prism Theme Token semantic contract layer, Ad Astra/host pass-through, Ch1 prepend & cache invalidation', () => {
+  const tokensPath = path.join(ROOT, 'src', 'theme', 'prism-theme-tokens.css');
+  assert.equal(fs.existsSync(tokensPath), true, 'src/theme/prism-theme-tokens.css must exist');
+  const buf = fs.readFileSync(tokensPath);
+  assert.equal(buf[0] === 0xef && buf[1] === 0xbb && buf[2] === 0xbf, false, 'prism-theme-tokens.css must have 0 UTF-8 BOM');
+  assert.ok(buf.length <= 40960, `prism-theme-tokens.css size ${buf.length} must be <= 40960`);
+  const cssRaw = buf.toString('utf8');
+  assert.equal(cssRaw.includes('\r'), false, 'prism-theme-tokens.css must use LF line endings only');
+  assert.ok(cssRaw.split('\n').length <= 800, 'prism-theme-tokens.css must be <= 800 lines');
+  assertCssHygiene(cssRaw, 'prism-theme-tokens.css');
+
+  let parens = 0, brackets = 0;
+  for (const ch of cssRaw) {
+    if (ch === '(') parens++;
+    else if (ch === ')') parens--;
+    else if (ch === '[') brackets++;
+    else if (ch === ']') brackets--;
+    assert.ok(parens >= 0 && brackets >= 0, 'prism-theme-tokens.css delimiters must not underflow');
+  }
+  assert.equal(parens, 0, 'prism-theme-tokens.css parentheses must be balanced');
+  assert.equal(brackets, 0, 'prism-theme-tokens.css brackets must be balanced');
+
+  const requiredTokens = [
+    'bg-canvas', 'bg-elevated', 'bg-card', 'bg-popover', 'bg-pill', 'bg-hover',
+    'border-subtle', 'border-default', 'border-strong',
+    'glass-blur', 'glass-sheen', 'shadow-surface', 'shadow-popover',
+    'text-primary', 'text-secondary', 'text-muted', 'text-placeholder',
+    'accent', 'accent-soft', 'accent-border',
+    'status-success', 'status-warning', 'status-error',
+    'rim-gradient', 'rim-opacity', 'rim-glow',
+  ];
+  const declaredVars = [...cssRaw.matchAll(/(--[A-Za-z0-9_-]+)\s*:/g)].map((m) => m[1]);
+  assert.ok(declaredVars.length >= requiredTokens.length);
+  for (const v of declaredVars) {
+    assert.match(v, /^--ag-prism-[a-z0-9-]+$/, `Only --ag-prism-* declarations allowed, got ${v}`);
+    assert.ok(v.length > 6, `Short CSS variable disallowed: ${v}`);
+  }
+  for (const tok of requiredTokens) {
+    assert.ok(cssRaw.includes(`--ag-prism-${tok}:`), `Missing required token --ag-prism-${tok}`);
+  }
+  for (const sel of [
+    'html[data-ag-cs-style]',
+    'html[data-ag-cs-style][data-ag-cs-palette="warm"]:not([data-ag-cs-theme="light"])',
+    'html[data-ag-cs-style][data-ag-cs-theme="light"]',
+    'data-ag-cs-light-preset="alabaster"',
+    'html[data-ag-cs-style]:is([data-ag-cs-palette="host"], [data-astra-engine="on"])',
+  ]) {
+    assert.ok(cssRaw.includes(sel), `Missing expected theme selector: ${sel}`);
+  }
+  for (const hostVar of ['var(--background', 'var(--card', 'var(--foreground', 'var(--primary', 'var(--border', 'var(--muted-foreground']) {
+    assert.ok(cssRaw.includes(hostVar), `Host/Ad Astra pass-through must bind back to ${hostVar}`);
+  }
+
+  const cdp = require(path.join(ROOT, 'cdp.js'));
+  const { minifyCss } = require(path.join(ROOT, 'src', 'compiler', 'css-pack.cjs'));
+  const { createCh1Compiler } = require(path.join(ROOT, 'src', 'compiler', 'ch1-bundle.cjs'));
+  const { createBundleCacheIo } = require(path.join(ROOT, 'src', 'compiler', 'bundle-cache-io.cjs'));
+  const { DEFAULT_CONFIG } = require(path.join(ROOT, 'src', 'config', 'schema.cjs'));
+
+  const minTokensCss = minifyCss(cssRaw);
+  const mergedCss = cdp.readCss();
+  assert.ok(mergedCss.startsWith(minTokensCss), 'Ch1 readCss() must prepend minified prism-theme-tokens.css before style.css');
+  assert.ok(mergedCss.length > minTokensCss.length + 1000, 'Ch1 readCss() must include full style.css after token contract layer');
+
+  for (const language of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+    const expr = cdp.buildInjectExpression({ ...DEFAULT_CONFIG, language });
+    assert.ok(expr.length <= 442756, `Ch1 ${language} bytes (${expr.length}) exceeded <= 442756 baseline`);
+  }
+
+  const cacheIo = createBundleCacheIo({ rootDir: ROOT, pluginVersion: '1.0.9', templates: {} });
+  const sourceRels = cacheIo.getBundleSourceFiles().map((x) => x.rel);
+  assert.ok(sourceRels.includes('src/theme/prism-theme-tokens.css'), 'getBundleSourceFiles must include src/theme/prism-theme-tokens.css');
+
+  const tmpRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-prism-tok-'));
+  try {
+    fs.mkdirSync(path.join(tmpRoot, 'src', 'theme'), { recursive: true });
+    fs.copyFileSync(path.join(ROOT, 'style.css'), path.join(tmpRoot, 'style.css'));
+    const tmpTok = path.join(tmpRoot, 'src', 'theme', 'prism-theme-tokens.css');
+    fs.copyFileSync(tokensPath, tmpTok);
+    const compiler = createCh1Compiler({ rootDir: tmpRoot, pluginVersion: '1.0.9' });
+    const sig1 = compiler.getCssSig();
+    const css1 = compiler.readCss();
+    const tmpIo = createBundleCacheIo({ rootDir: tmpRoot, pluginVersion: '1.0.9', templates: {} });
+    const stat1 = tmpIo.getBundleSourceFiles().find((x) => x.rel === 'src/theme/prism-theme-tokens.css');
+    assert.ok(stat1);
+    const updated = cssRaw.replace('--ag-prism-rim-opacity: 0.72;', '--ag-prism-rim-opacity: 0.73;');
+    assert.notEqual(updated, cssRaw);
+    fs.writeFileSync(tmpTok, updated, 'utf8');
+    const sig2 = compiler.getCssSig();
+    const css2 = compiler.readCss();
+    assert.notEqual(sig2, sig1, 'Editing prism-theme-tokens.css must invalidate getCssSig()');
+    assert.notEqual(css2, css1, 'Editing prism-theme-tokens.css must update readCss() output');
+    assert.ok(css2.includes('--ag-prism-rim-opacity:.73') || css2.includes('--ag-prism-rim-opacity:0.73'));
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
 });

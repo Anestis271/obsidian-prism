@@ -8,10 +8,6 @@
   'use strict';
 
   // @host-compat host-selectors.cjs#HOST_INTERACTION_SELECTORS
-  const COMPOSER_CONTAINER_SELECTOR = '[data-testid="composer-editor"],[data-testid="agent-input-box"],[data-testid="subagent-tab-composer"],.surface-composer-card,.agy-composer,.surface-composer,#antigravity\\.agentSidePanelInputBox';
-  const COMPOSER_INPUT_TARGETS_SELECTOR = '[data-testid="composer-editor"] [contenteditable="true"],[data-testid="composer-editor"] textarea,[data-testid="composer-editor"] input,[data-testid="agent-input-box"] [contenteditable="true"],[data-testid="agent-input-box"] textarea,[data-testid="agent-input-box"] input,[data-testid="subagent-tab-composer"] [contenteditable="true"],[data-testid="subagent-tab-composer"] textarea,[data-testid="subagent-tab-composer"] input,.surface-composer-card [contenteditable="true"],.surface-composer-card textarea,.surface-composer-card input,.agy-composer [contenteditable="true"],.agy-composer textarea,.agy-composer input,.surface-composer [contenteditable="true"],.surface-composer textarea,.surface-composer input,.ProseMirror[contenteditable="true"],#antigravity\\.agentSidePanelInputBox';
-  const COMPOSER_SEND_BUTTONS_SELECTOR = '[data-testid="input-send-button"],[data-testid="send-button"],[data-testid="agent-input-box"] button[type="submit"],[data-testid="composer-editor"] button[type="submit"],[data-testid="subagent-tab-composer"] button[type="submit"],.surface-composer-card button[type="submit"],.agy-composer button[type="submit"],.surface-composer button[type="submit"]';
-
   const CONTAINER_TIDS = new Set(['agent-input-box', 'composer-editor', 'composer-editor-input', 'subagent-tab-composer', 'composer-input', 'chat-input-box']);
   const CONTAINER_CLASSES = ['surface-composer-card', 'agy-composer', 'surface-composer'];
   const PANE_BOUNDARY_TIDS = new Set(['conversation-view', 'subagent-tab-content', 'side-question-panel', 'aux-pane-split']);
@@ -222,5 +218,5 @@
   function allowReturnFocus(docOverride, el, windowMs) { const doc = docOverride || el?.ownerDocument || (typeof document !== 'undefined' ? document : null); const guard = doc ? ACTIVE_BY_DOC.get(doc) : null; return Boolean(guard && isFn(guard.allowReturnFocus) && guard.allowReturnFocus(el, windowMs)); }
   function dispose(docOverride, winOverride) { const doc = docOverride || winOverride?.document || (typeof document !== 'undefined' ? document : null); const guard = doc ? ACTIVE_BY_DOC.get(doc) : null; if (guard) guard.destroy(); }
 
-  return { COMPOSER_CONTAINER_SELECTOR, COMPOSER_INPUT_TARGETS_SELECTOR, COMPOSER_SEND_BUTTONS_SELECTOR, findComposerContainer, isComposerInputElement, isComposerSendButton, isExplicitFocusShortcut, allowReturnFocus, mountStrictInputFocus, dispose };
+  return { findComposerContainer, isComposerInputElement, isComposerSendButton, isExplicitFocusShortcut, allowReturnFocus, mountStrictInputFocus, dispose };
 });

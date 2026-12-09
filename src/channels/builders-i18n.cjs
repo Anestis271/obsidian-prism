@@ -89,6 +89,8 @@ function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, 
   }
 
   function readCompiledHostI18nAssets(opts = null) {
+    const detPath = path.join(rootDir, 'vendor', 'host-i18n', 'host-i18n-detect.js');
+    const engPath = path.join(rootDir, 'vendor', 'host-i18n', 'host-i18n-engine.js');
     const rtPath = path.join(rootDir, 'vendor', 'host-i18n', 'host-i18n-runtime.js');
     const revPath = path.join(rootDir, 'vendor', 'host-i18n', 'reverse-patterns.js');
     const cfg = opts?.config && typeof opts.config === 'object' ? reconcileConfigAliases(opts.config) : readConfig();
@@ -104,7 +106,14 @@ function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, 
     }
     const dictRel = path.basename(dictPath);
     const hasRev = fs.existsSync(revPath);
-    const sig = `${effectiveLang}|${getFileSig(rtPath)}|${hasRev ? getFileSig(revPath) : 'norev'}|${getFileSig(dictPath)}`;
+    const hasDet = fs.existsSync(detPath);
+    const hasEng = fs.existsSync(engPath);
+    const rtPartEntries = [
+      ...(hasDet ? [{ rel: 'vendor/host-i18n/host-i18n-detect.js', fullPath: detPath }] : []),
+      ...(hasEng ? [{ rel: 'vendor/host-i18n/host-i18n-engine.js', fullPath: engPath }] : []),
+      { rel: 'vendor/host-i18n/host-i18n-runtime.js', fullPath: rtPath },
+    ];
+    const sig = `${effectiveLang}|${rtPartEntries.map((f) => getFileSig(f.fullPath)).join('|')}|${hasRev ? getFileSig(revPath) : 'norev'}|${getFileSig(dictPath)}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('hostI18n');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -112,7 +121,7 @@ function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, 
     }
     const fileEntries = [];
     if (hasRev) fileEntries.push({ rel: 'vendor/host-i18n/reverse-patterns.js', fullPath: revPath });
-    fileEntries.push({ rel: 'vendor/host-i18n/host-i18n-runtime.js', fullPath: rtPath });
+    fileEntries.push(...rtPartEntries);
     fileEntries.push({ rel: `vendor/host-i18n/${dictRel}`, fullPath: dictPath });
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'hostI18n',
@@ -122,7 +131,8 @@ function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, 
       opts,
       compileFn: () => {
         const minRev = hasRev ? minifySingleSource(fs.readFileSync(revPath, 'utf8'), { allowMemberProps: false }) : '';
-        const minRt = minifySingleSource(fs.readFileSync(rtPath, 'utf8'), { allowMemberProps: false });
+        const rawRtCombined = rtPartEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
+        const minRt = minifySingleSource(rawRtCombined, { allowMemberProps: false });
         const minRuntime = minRev ? `${minRev};\n${minRt}` : minRt;
         const parsedDict = JSON.parse(fs.readFileSync(dictPath, 'utf8'));
         const plainJson = JSON.stringify(parsedDict).replace(/\u2028/g, '\\u2028').replace(/\u2029/g, '\\u2029');

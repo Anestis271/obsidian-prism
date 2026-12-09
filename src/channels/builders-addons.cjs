@@ -40,34 +40,33 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
   }
 
   function readCompiledThoughtAssets(opts = null) {
-    const verbsPath = path.join(rootDir, 'vendor', 'thought-translator', 'tool-step-verbs.js');
-    const clientPath = path.join(rootDir, 'vendor', 'thought-translator', 'thought-client.js');
-    const settingsUiPath = path.join(rootDir, 'vendor', 'thought-translator', 'thought-settings-ui.js');
+    const thDir = path.join(rootDir, 'vendor', 'thought-translator');
+    const thFile = (name) => path.join(thDir, name);
+    const clientPath = thFile('thought-client.js');
+    const settingsUiPath = thFile('thought-settings-ui.js');
     if (!fs.existsSync(clientPath) || !fs.existsSync(settingsUiPath)) {
       return { sig: '', minClient: '', minSettingsUi: '', codeHash: '' };
     }
-    const hasVerbs = fs.existsSync(verbsPath);
-    const sig = `${hasVerbs ? getFileSig(verbsPath) : '0'}|${getFileSig(clientPath)}|${getFileSig(settingsUiPath)}`;
+    const clientParts = ['tool-step-verbs.js', 'thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js']
+      .map((name) => ({ rel: `vendor/thought-translator/${name}`, fullPath: thFile(name) }))
+      .filter((entry) => entry.fullPath === clientPath || fs.existsSync(entry.fullPath));
+    const sig = `${clientParts.map((f) => getFileSig(f.fullPath)).join('|')}|${getFileSig(settingsUiPath)}`;
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('thought');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
       return curMem;
     }
-    const fileEntries = [];
-    if (hasVerbs) fileEntries.push({ rel: 'vendor/thought-translator/tool-step-verbs.js', fullPath: verbsPath });
-    fileEntries.push(
-      { rel: 'vendor/thought-translator/thought-client.js', fullPath: clientPath },
-      { rel: 'vendor/thought-translator/thought-settings-ui.js', fullPath: settingsUiPath }
-    );
+    const fileEntries = [
+      ...clientParts,
+      { rel: 'vendor/thought-translator/thought-settings-ui.js', fullPath: settingsUiPath },
+    ];
     return bundleCache.resolveChannelAssetsWithDiskCache({
       channelName: 'thought',
       sig,
       fileEntries,
       opts,
       compileFn: () => {
-        const rawClientParts = [];
-        if (hasVerbs) rawClientParts.push(fs.readFileSync(verbsPath, 'utf8'));
-        rawClientParts.push(fs.readFileSync(clientPath, 'utf8'));
+        const rawClientParts = clientParts.map((f) => fs.readFileSync(f.fullPath, 'utf8'));
         const minClient = minifySingleSource(rawClientParts.join(';\n'), { allowMemberProps: false });
         const minSettingsUi = minifySingleSource(fs.readFileSync(settingsUiPath, 'utf8'), { allowMemberProps: false });
         const codeHash = computeHash(`${minClient}\n${minSettingsUi}`);

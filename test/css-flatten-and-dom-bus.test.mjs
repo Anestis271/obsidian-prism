@@ -785,7 +785,8 @@ test('Wave P3-B (Refs #151): two-tier top-level :is() expansion eliminates runti
   );
 
   // 3) 真实 Ch1 VM 沙盒验证：加载期一次性展开进 adoptedStyleSheets，universal-via-:is 降至 0，总 universal 降幅 >= 85%
-  const rawStyleCss = fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
+  const tokenCss = fs.readFileSync(path.join(ROOT, 'src', 'theme', 'prism-theme-tokens.css'), 'utf8');
+  const rawStyleCss = tokenCss + '\n' + fs.readFileSync(path.join(ROOT, 'style.css'), 'utf8');
   const flatMin = cssPack.minifyCss(flattenNestedCss(cssPack.minifyCss(rawStyleCss)));
   const countBuckets = (css) => {
     const counts = { id: 0, class: 0, attr: 0, tag: 0, 'universal-via-:is': 0, 'universal-other': 0 };

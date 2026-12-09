@@ -1111,6 +1111,8 @@ test('Audit A1-A5 & B1-B3: teardown bridge preservation, executionContextCreated
 test('Audit fixes: __agPrismT2OwnIg lifecycle, lazy getComputedStyle, syncPopupOverlayMirrors skip, zh-TW typo, SSOT providers & selector parity', () => {
   // 1) BUG 1: win.__agPrismT2OwnIg overwrite on remount, safe owner-checked destroy, and teardown.cjs cleanup
   const { doc, win } = createCompatEnv();
+  const detSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-detect.js'), 'utf8');
+  const engSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-engine.js'), 'utf8');
   const rtSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-runtime.js'), 'utf8');
   const runHostI18nFactory = () => {
     const sb = {
@@ -1120,6 +1122,8 @@ test('Audit fixes: __agPrismT2OwnIg lifecycle, lazy getComputedStyle, syncPopupO
       setTimeout, clearTimeout, WeakMap, WeakSet, Map, Set, Array, Object, RegExp, Date, Math, String, Number, Boolean,
     };
     sb.globalThis = sb;
+    vm.runInNewContext(detSrc, sb, { filename: 'host-i18n-detect.js' });
+    vm.runInNewContext(engSrc, sb, { filename: 'host-i18n-engine.js' });
     vm.runInNewContext(rtSrc, sb, { filename: 'host-i18n-runtime.js' });
     return sb.__agPrismHostI18nFactory;
   };

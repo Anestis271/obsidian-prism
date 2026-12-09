@@ -143,105 +143,106 @@
   });
 
   const tf = (...a) => a.map((transform) => ({ transform }));
-  const tx = (d) => tf('translateX(0px)', `translateX(${d}px)`, 'translateX(0px)');
-  const ty = (d) => tf('translateY(0px)', `translateY(${d}px)`, 'translateY(0px)');
-  const st = (part, origin, keyframes, ex) => ({ part, origin, keyframes, ...ex });
-  const C = '12px 12px';
+  const TX0 = 'translateX(0px)', TY0 = 'translateY(0px)', TR0 = 'translate(0px,0px)', S1 = 'scale(1)', R0 = 'rotate(0deg)', R90 = 'rotate(90deg)', R180 = 'rotate(180deg)';
+  const tx = (d) => tf(TX0, `translateX(${d}px)`, TX0);
+  const ty = (d) => tf(TY0, `translateY(${d}px)`, TY0);
+  const st = (p, origin, keyframes, ex) => ({ part: p[0] === '.' ? p : '.ai-part-' + p, origin, keyframes, ...ex });
+  const C = '12px 12px', SR0 = `${S1} ${R0}`, RS0 = `${R0} ${S1}`, O_PL = '9.2px 12px', O_PR = '14.8px 12px', FF = { fill: 'forwards' };
 
   const ICON_SPECS = Object.freeze({
   'google-spark-orbit': {
     hover: [
-      st('.ai-part-spark-core', C, tf('scale(1) rotate(0deg)', 'scale(1.1) rotate(8deg)', 'scale(1) rotate(0deg)'), { stiffness: 360, damping: 22 }),
+      st('spark-core', C, tf(SR0, 'scale(1.1) rotate(8deg)', SR0), { stiffness: 360, damping: 22 }),
     ],
   },
   'panel-left': {
-    hover: [st('.ai-part-rail', '9.2px 12px', tx(1.9))],
+    hover: [st('rail', O_PL, tx(1.9))],
     states: {
-      collapse: [st('.ai-part-rail', '9.2px 12px', tx(-2.2))],
-      expand: [st('.ai-part-rail', '9.2px 12px', tf('translateX(-2px)', 'translateX(2.2px)', 'translateX(0px)'))],
+      collapse: [st('rail', O_PL, tx(-2.2))],
+      expand: [st('rail', O_PL, tf('translateX(-2px)', 'translateX(2.2px)', TX0))],
     },
   },
   'panel-right': {
-    hover: [st('.ai-part-rail', '14.8px 12px', tx(-1.9))],
+    hover: [st('rail', O_PR, tx(-1.9))],
     states: {
-      collapse: [st('.ai-part-rail', '14.8px 12px', tx(2.2))],
-      expand: [st('.ai-part-rail', '14.8px 12px', tf('translateX(2px)', 'translateX(-2.2px)', 'translateX(0px)'))],
+      collapse: [st('rail', O_PR, tx(2.2))],
+      expand: [st('rail', O_PR, tf('translateX(2px)', 'translateX(-2.2px)', TX0))],
     },
   },
   'sparkles-pen': {
     hover: [
-      st('.ai-part-pen', '11.5px 14px', tf('rotate(0deg)', 'rotate(-9deg) translate(0.6px,-0.6px)', 'rotate(4deg)', 'rotate(0deg)'), { damping: 20 }),
-      st('.ai-part-spark', '19px 3.5px', tf('scale(1) rotate(0deg)', 'scale(1.32) rotate(22deg)', 'scale(1) rotate(0deg)'), { delay: 40, damping: 18 }),
+      st('pen', '11.5px 14px', tf(R0, 'rotate(-9deg) translate(0.6px,-0.6px)', 'rotate(4deg)', R0), { damping: 20 }),
+      st('spark', '19px 3.5px', tf(SR0, 'scale(1.32) rotate(22deg)', SR0), { delay: 40, damping: 18 }),
     ],
   },
-  search: { hover: [st('.ai-part-lens', '10.8px 10.8px', tf('scale(1) rotate(0deg)', 'scale(1.08) rotate(-11deg)', 'scale(1) rotate(0deg)'))] },
-  pin: { hover: [st('.ai-part-pin', C, ty(2.2), { stiffness: 460, damping: 20 })] },
-  'clock-history': { hover: [st('.ai-part-hand', C, tf('rotate(0deg)', 'rotate(360deg)'), { stiffness: 280, damping: 24 })] },
-  'folder-workspace': { hover: [st('.ai-part-flap', '12px 19px', tf('translateY(0px) scaleY(1)', 'translateY(1.2px) scaleY(0.88)', 'translateY(0px) scaleY(1)'))] },
-  'settings-gear': { hover: [st('.ai-part-gear', C, tf('rotate(0deg)', 'rotate(65deg)', 'rotate(0deg)'), { stiffness: 320 })] },
+  search: { hover: [st('lens', '10.8px 10.8px', tf(SR0, 'scale(1.08) rotate(-11deg)', SR0))] },
+  pin: { hover: [st('pin', C, ty(2.2), { stiffness: 460, damping: 20 })] },
+  'clock-history': { hover: [st('hand', C, tf(R0, 'rotate(360deg)'), { stiffness: 280, damping: 24 })] },
+  'folder-workspace': { hover: [st('flap', '12px 19px', tf(`${TY0} scaleY(1)`, 'translateY(1.2px) scaleY(0.88)', `${TY0} scaleY(1)`))] },
+  'settings-gear': { hover: [st('gear', C, tf(R0, 'rotate(65deg)', R0), { stiffness: 320 })] },
   'trash-sweep': {
-    hover: [st('.ai-part-lid', '5px 6.5px', tf('translateY(0px) rotate(0deg)', 'translateY(-1.6px) rotate(-16deg)', 'translateY(0px) rotate(0deg)'), { damping: 18 })],
+    hover: [st('lid', '5px 6.5px', tf(`${TY0} ${R0}`, 'translateY(-1.6px) rotate(-16deg)', `${TY0} ${R0}`), { damping: 18 })],
     states: {
       sweep: [
-        st('.ai-part-lid', '5px 6.5px', tf('translateY(0px) rotate(0deg)', 'translateY(-2.4px) rotate(-20deg)', 'translateY(-1px) rotate(-8deg)', 'translateY(0px) rotate(0deg)'), { damping: 16 }),
-        st('.ai-part-bin', '12px 14px', tf('rotate(0deg)', 'rotate(3.5deg)', 'rotate(-2.5deg)', 'rotate(0deg)'), { delay: 35 }),
+        st('lid', '5px 6.5px', tf(`${TY0} ${R0}`, 'translateY(-2.4px) rotate(-20deg)', 'translateY(-1px) rotate(-8deg)', `${TY0} ${R0}`), { damping: 16 }),
+        st('bin', '12px 14px', tf(R0, 'rotate(3.5deg)', 'rotate(-2.5deg)', R0), { delay: 35 }),
       ],
     },
   },
   'copy-check': {
     hover: [
-      st('.ai-part-copy-front', '10px 14px', tf('translate(0px,0px)', 'translate(-1.1px,1.1px)', 'translate(0px,0px)')),
-      st('.ai-part-copy-back', '14px 10px', tf('translate(0px,0px)', 'translate(1.1px,-1.1px)', 'translate(0px,0px)')),
+      st('copy-front', '10px 14px', tf(TR0, 'translate(-1.1px,1.1px)', TR0)),
+      st('copy-back', '14px 10px', tf(TR0, 'translate(1.1px,-1.1px)', TR0)),
     ],
     states: {
-      check: [st('.ai-part-check', C, tf('scale(0.84)', 'scale(1.06)', 'scale(1)'), { drawStroke: true, stiffness: 340 })],
-      copy: [st('.ai-part-copy', C, [{ transform: 'scale(0.9)', opacity: 0.5 }, { transform: 'scale(1)', opacity: 1 }])],
+      check: [st('check', C, tf('scale(0.84)', 'scale(1.06)', S1), { drawStroke: true, stiffness: 340 })],
+      copy: [st('copy', C, [{ transform: 'scale(0.9)', opacity: 0.5 }, { transform: S1, opacity: 1 }])],
     },
   },
-  'plus-spin': { hover: [st('.ai-part-plus', C, tf('rotate(0deg)', 'rotate(90deg)'), { stiffness: 380 })] },
+  'plus-spin': { hover: [st('plus', C, tf(R0, R90), { stiffness: 380 })] },
   'arrow-up-launch': {
-    hover: [st('.ai-part-arrow', C, ty(-2.2))],
-    states: { launch: [st('.ai-part-arrow', C, tf('translateY(0px) scale(1)', 'translateY(2.4px) scale(0.92)', 'translateY(-4.6px) scale(1.06)', 'translateY(0px) scale(1)'), { stiffness: 460, damping: 19 })] },
+    hover: [st('arrow', C, ty(-2.2))],
+    states: { launch: [st('arrow', C, tf(`${TY0} ${S1}`, 'translateY(2.4px) scale(0.92)', 'translateY(-4.6px) scale(1.06)', `${TY0} ${S1}`), { stiffness: 460, damping: 19 })] },
   },
   'chevron-right': {
-    hover: [st('.ai-part-chevron', C, tx(1.9))],
+    hover: [st('chevron', C, tx(1.9))],
     states: {
-      open: [st('.ai-part-chevron', C, tf('rotate(0deg)', 'rotate(90deg)'), { fill: 'forwards' })],
-      close: [st('.ai-part-chevron', C, tf('rotate(90deg)', 'rotate(0deg)'), { fill: 'forwards' })],
+      open: [st('chevron', C, tf(R0, R90), FF)],
+      close: [st('chevron', C, tf(R90, R0), FF)],
     },
   },
   'chevron-down': {
-    hover: [st('.ai-part-chevron', C, ty(1.8))],
+    hover: [st('chevron', C, ty(1.8))],
     states: {
-      open: [st('.ai-part-chevron', C, tf('rotate(0deg)', 'rotate(180deg)'), { fill: 'forwards' })],
-      close: [st('.ai-part-chevron', C, tf('rotate(180deg)', 'rotate(0deg)'), { fill: 'forwards' })],
+      open: [st('chevron', C, tf(R0, R180), FF)],
+      close: [st('chevron', C, tf(R180, R0), FF)],
     },
   },
   'more-horizontal': {
     hover: [
-      st('.ai-part-d1', '5.5px 12px', ty(-2.4), { delay: 0, damping: 20 }),
-      st('.ai-part-d2', C, ty(-2.4), { delay: 55, damping: 20 }),
-      st('.ai-part-d3', '18.5px 12px', ty(-2.4), { delay: 110, damping: 20 }),
+      st('d1', '5.5px 12px', ty(-2.4), { delay: 0, damping: 20 }),
+      st('d2', C, ty(-2.4), { delay: 55, damping: 20 }),
+      st('d3', '18.5px 12px', ty(-2.4), { delay: 110, damping: 20 }),
     ],
   },
-  'radar-pulse': { hover: [st('.ai-part-wave', C, [{ transform: 'scale(1)', opacity: 1 }, { transform: 'scale(1.13)', opacity: 0.72 }, { transform: 'scale(1)', opacity: 1 }], { stiffness: 340, damping: 19 })] },
+  'radar-pulse': { hover: [st('wave', C, [{ transform: S1, opacity: 1 }, { transform: 'scale(1.13)', opacity: 0.72 }, { transform: S1, opacity: 1 }], { stiffness: 340, damping: 19 })] },
   'sliders-tune': {
     hover: [
-      st('.ai-part-k1', '9px 6.5px', tx(3.2)),
-      st('.ai-part-k2', '15px 12px', tx(-3.6), { delay: 25 }),
-      st('.ai-part-k3', '10px 17.5px', tx(2.8), { delay: 50 }),
+      st('k1', '9px 6.5px', tx(3.2)),
+      st('k2', '15px 12px', tx(-3.6), { delay: 25 }),
+      st('k3', '10px 17.5px', tx(2.8), { delay: 50 }),
     ],
   },
   'sun-moon': {
     hover: [
-      st('.ai-part-celestial', C, tf('rotate(0deg) scale(1)', 'rotate(-24deg) scale(1.08)', 'rotate(0deg) scale(1)'), { stiffness: 360, damping: 20 }),
-      st('.ai-part-rays', C, tf('rotate(0deg) scale(1)', 'rotate(35deg) scale(1.08)', 'rotate(0deg) scale(1)'), { stiffness: 340 }),
+      st('celestial', C, tf(RS0, 'rotate(-24deg) scale(1.08)', RS0), { stiffness: 360, damping: 20 }),
+      st('rays', C, tf(RS0, 'rotate(35deg) scale(1.08)', RS0), { stiffness: 340 }),
     ],
   },
-  'layers-stack': { hover: [st('.ai-part-top', '12px 8px', ty(-1.9)), st('.ai-part-bot', '12px 18px', ty(1.9))] },
-  'zap-bolt': { hover: [st('.ai-part-bolt', C, tf('scale(1) rotate(0deg)', 'scale(1.15) rotate(-7deg)', 'scale(0.97) rotate(3deg)', 'scale(1) rotate(0deg)'), { stiffness: 480, damping: 18 })] },
-  'alert-triangle': { hover: [st('.ai-part-triangle', '12px 13px', tf('rotate(0deg)', 'rotate(-9deg)', 'rotate(8deg)', 'rotate(-4deg)', 'rotate(0deg)'), { stiffness: 460, damping: 16 })] },
-  'x-close': { hover: [st('.ai-part-cross', C, tf('rotate(0deg) scale(1)', 'rotate(90deg) scale(1.06)', 'rotate(90deg) scale(1)'))] },
+  'layers-stack': { hover: [st('top', '12px 8px', ty(-1.9)), st('bot', '12px 18px', ty(1.9))] },
+  'zap-bolt': { hover: [st('bolt', C, tf(SR0, 'scale(1.15) rotate(-7deg)', 'scale(0.97) rotate(3deg)', SR0), { stiffness: 480, damping: 18 })] },
+  'alert-triangle': { hover: [st('triangle', '12px 13px', tf(R0, 'rotate(-9deg)', 'rotate(8deg)', 'rotate(-4deg)', R0), { stiffness: 460, damping: 16 })] },
+  'x-close': { hover: [st('cross', C, tf(RS0, `${R90} scale(1.06)`, `${R90} ${S1}`))] },
   });
 
   const ICON_NAMES = Object.freeze(Object.keys(TEMPLATES));

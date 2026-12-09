@@ -44,6 +44,7 @@ import { PromptSuggesterService } from '../vendor/prompt-suggester/suggester-ser
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
 const ROOT_DIR = path.resolve(__dirname, '..');
+const THOUGHT_DEPS_SRC = ['thought-markdown-pills.js', 'thought-stream-dom.js'].map((f) => fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
 
 function mkRealTempDir(prefix) {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
@@ -519,7 +520,7 @@ test('Browser thought-client renders safe DOM markdown (zero XSS), toggles raw t
   rootBody.appendChild(triggerBtn);
   rootBody.appendChild(panelDiv);
 
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
   assert.ok(api, '__agPrismThought should be mounted');
 
@@ -602,7 +603,7 @@ test('Task 1: Restores clickable file:// source & #L line pills delegating to na
   rootBody.appendChild(triggerBtn);
   rootBody.appendChild(panelDiv);
 
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   sandbox.__agPrismThought.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand' });
   await new Promise((r) => setTimeout(r, 80));
 
@@ -768,7 +769,7 @@ test('Task 2: Allows keyless local Ollama / LM Studio / vLLM with Qwen3 no-think
     rootBody.appendChild(btn);
     rootBody.appendChild(panel);
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     sandbox.__agPrismThought.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand' });
     await new Promise((r) => setTimeout(r, 80));
 
@@ -885,7 +886,7 @@ test('Task 3: Enforces MAX_CONCURRENCY=3 LIFO/priority semaphore, cancels unstar
     rootBody.appendChild(btn);
     rootBody.appendChild(panel);
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     sandbox.__agPrismThought.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand' });
     await new Promise((r) => setTimeout(r, 80));
 
@@ -988,7 +989,7 @@ test('Task 4: Supports global bilingual stacked view mode and dual-end cache sta
     rootBody.appendChild(btn);
     rootBody.appendChild(panel);
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     vm.runInNewContext(settingsUiSrc, sandbox);
 
     const api = sandbox.__agPrismThought;
@@ -1121,7 +1122,7 @@ test('Cross-module thoughtView contract: api.sync({ thoughtView }) resists async
   rootBody.appendChild(btn);
   rootBody.appendChild(panel);
 
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   vm.runInNewContext(settingsUiSrc, sandbox);
 
   const api = sandbox.__agPrismThought;
@@ -1228,7 +1229,7 @@ test('UX-3 & UX-6 regression: prioritizes data-ag-cs-lang over host lang="en", l
   rootBody.appendChild(btn2);
   rootBody.appendChild(panel2);
 
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
 
   // 1) Start in machine mode + preload: must use zh-CN despite host lang="en"!
@@ -1855,7 +1856,7 @@ test('Phase 2 TS-1~TS-8 security & lifecycle audit: SSRF/redirect defense, key r
     rootBody.appendChild(btn);
     rootBody.appendChild(panel);
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     vm.runInNewContext(settingsUiSrc, sandbox);
 
     const api = sandbox.__agPrismThought;
@@ -1977,7 +1978,7 @@ test('Smooth Token Pacer + incremental .ag-prism-thought-chunk fade-in, paragrap
   rootBody.appendChild(btn1);
   rootBody.appendChild(panel1);
 
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
   api.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand' });
   await new Promise((r) => setTimeout(r, 40));
@@ -2225,7 +2226,7 @@ test('Cache jank root-cause guards: persisted custom styleTag 0ms hit, collapsed
       return origGetAttr(k);
     };
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     const api = sandbox.__agPrismThought;
 
     let getItemCallsAfterInit = 0;
@@ -2426,7 +2427,7 @@ test('Zero-flicker streaming: appendData preserves CSS.highlights Range offsets,
   rootBody.appendChild(btn);
   rootBody.appendChild(panel);
 
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
   api.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand' });
   await new Promise((r) => setTimeout(r, 30));
@@ -2628,7 +2629,7 @@ test('Mixed-language CoT regression: Chinese-prefixed English reasoning is never
     rootBody.appendChild(btn);
     rootBody.appendChild(panel);
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     const api = sandbox.__agPrismThought;
     api.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand', language: 'zh-CN' });
     await new Promise((r) => setTimeout(r, 60));
@@ -2884,7 +2885,7 @@ test('8-locale targetLang adaptation: prompt/boundary routing, GTX tl= mapping, 
     rootBody.appendChild(btn);
     rootBody.appendChild(panel);
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     const api = sandbox.__agPrismThought;
 
     docEl.setAttribute('data-ag-cs-lang', 'zh-CN');
@@ -4072,7 +4073,7 @@ test('Issue #99: thought-client + tool-step-verbs translates v2.35 tool steps be
   conv.appendChild(stepWrap);
   rootBody.appendChild(conv);
 
-  vm.runInNewContext(`${verbsSrc};\n${clientSrc}`, sandbox);
+  vm.runInNewContext(`${verbsSrc};\n${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
 
   // Verify 8-locale static verb table completeness & 0 CJK leakage in non-CJK locales (ko/es/fr/de/tr)
   const verbsApi = sandbox.window.__agPrismToolStepVerbs;
@@ -4338,7 +4339,7 @@ test('thought-client high-backlog pacer commits burst deltas via pSk without clo
   rootBody.appendChild(trig);
   rootBody.appendChild(panel);
 
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.window.__agPrismThought;
   api.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand', language: 'zh-CN' });
   await new Promise((r) => setTimeout(r, 40));
@@ -4709,7 +4710,7 @@ test('Model-bucketed thought cache: hashThoughtKey isolates profile/model, clear
     rootBody.appendChild(btn);
     rootBody.appendChild(panel);
 
-    vm.runInNewContext(clientSrc, sandbox);
+    vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
     const api = sandbox.__agPrismThought;
     api.sync({ thoughtTranslate: 'ai', thoughtTrigger: 'expand', language: 'zh-CN' });
     await new Promise((r) => setTimeout(r, 70));
@@ -5498,7 +5499,7 @@ test('thought-client destroy() deletes ag-stream-f0..4 from CSS.highlights while
   const { sandbox } = createMockDomEnv({
     CSS: { highlights: hlMap },
   });
-  vm.runInNewContext(clientSrc, sandbox);
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
   const api = sandbox.__agPrismThought;
   assert.ok(api, '__agPrismThought must mount');
   api.destroy();

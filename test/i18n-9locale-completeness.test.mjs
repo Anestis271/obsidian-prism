@@ -350,6 +350,9 @@ test('P0-1: host-i18n-runtime.js injects 0 Chinese into tr locale while preservi
     sandbox.window = sandbox;
     sandbox.globalThis = sandbox;
     vm.runInNewContext(revSrc, sandbox);
+    for (const part of ['host-i18n-detect.js', 'host-i18n-engine.js']) {
+      vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', part), 'utf8'), sandbox);
+    }
     vm.runInNewContext(rtSrc, sandbox);
     const factory = sandbox.__agPrismHostI18nFactory;
     assert.equal(typeof factory.mountHostI18n, 'function');

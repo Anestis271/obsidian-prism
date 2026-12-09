@@ -313,28 +313,6 @@ final class CdpSession: NSObject, URLSessionWebSocketDelegate {
 }
 
 enum CdpHelper {
-    static func getPortFilePath() -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return ((home as NSString)
-            .appendingPathComponent("Library/Application Support/Antigravity/DevToolsActivePort"))
-    }
-
-    static func readPort(overridePort: Int?) -> Int? {
-        if let p = overridePort, p > 0 { return p }
-        if let envPort = ProcessInfo.processInfo.environment["AG_CDP_PORT"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !envPort.isEmpty,
-           let p = Int(envPort), p > 0 {
-            return p
-        }
-        let portFile = getPortFilePath()
-        guard let text = try? String(contentsOfFile: portFile, encoding: .utf8) else { return nil }
-        let firstLine = text.components(separatedBy: CharacterSet.newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if let p = Int(firstLine), p > 0 {
-            return p
-        }
-        return nil
-    }
-
     // Shared ephemeral session for /json/list probes.
     private static let listPagesSession: URLSession = {
         let cfg = URLSessionConfiguration.ephemeral
@@ -1292,14 +1270,6 @@ enum CdpHelper {
         }
     }
 
-    static func escapeAppleScriptString(_ s: String) -> String {
-        return s
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\r", with: "\\r")
-            .replacingOccurrences(of: "\n", with: "\\n")
-    }
-
     static func normalizeAntigravityAppPath(_ rawPath: String) -> String {
         let fm = FileManager.default
         let fallbackSystem = "/Applications/Antigravity.app"
@@ -1677,9 +1647,10 @@ enum CdpHelper {
 
     static func buildOmniClientExpression(baseDir: String, manifest: PluginManifest) -> String {
         let omniPath = (baseDir as NSString).appendingPathComponent("vendor/omni-viewer/omni-client.js")
-        guard let clientSource = try? String(contentsOfFile: omniPath, encoding: .utf8), !clientSource.isEmpty else {
+        guard let raw = try? String(contentsOfFile: omniPath, encoding: .utf8), !raw.isEmpty else {
             return ""
         }
+        let clientSource = splitWrap(baseDir, raw, "o")
         let config = readConfig(baseDir: baseDir, manifest: manifest)
         let cfgJson = MiniJson.stringify(.object(config), pretty: false)
         let hashJson = MiniJson.stringifyString(computeHash(clientSource))
@@ -1793,7 +1764,7 @@ enum CdpHelper {
             return ""
         }
         let verbsSource = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/thought-translator/tool-step-verbs.js").flatMap { try? String(contentsOfFile: $0, encoding: .utf8) } ?? ""
-        let clientSource = verbsSource.isEmpty ? rawClientSource : (verbsSource + ";\n" + rawClientSource)
+        let clientSource = splitWrap(baseDir, verbsSource.isEmpty ? rawClientSource : (verbsSource + ";\n" + rawClientSource), "t")
         var bootCfg = reconcileConfigAliases(rawCfg)
         let rawMode = (bootCfg["thoughtTranslate"]?.stringValue ?? "").trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
         bootCfg["thoughtTranslate"] = .string(rawMode == "machine" ? "machine" : "ai")
@@ -1885,9 +1856,10 @@ enum CdpHelper {
     static func buildInlineDiffExpression(baseDir: String, cfg: [String: JsonValue]?) -> String {
         if !shouldEnableInlineDiff(cfg) { return "" }
         guard let clientPath = resolveSafePluginFile(baseDir: baseDir, relPath: "vendor/inline-diff/inline-diff-client.js"),
-              let clientSource = try? String(contentsOfFile: clientPath, encoding: .utf8), !clientSource.isEmpty else {
+              let raw = try? String(contentsOfFile: clientPath, encoding: .utf8), !raw.isEmpty else {
             return ""
         }
+        let clientSource = splitWrap(baseDir, raw, "d")
         let bootCfg = reconcileConfigAliases(cfg ?? [:])
         let bootCfgJson = MiniJson.stringify(.object(bootCfg), pretty: false)
         let codeHash = computeHash(clientSource)
@@ -1933,8 +1905,7 @@ enum CdpHelper {
 
     static func buildInjectExpression(baseDir: String, manifest: PluginManifest) throws -> String {
         let config = readConfig(baseDir: baseDir, manifest: manifest)
-        let cssPath = (baseDir as NSString).appendingPathComponent("style.css")
-        let css = try String(contentsOfFile: cssPath, encoding: .utf8)
+        let css = try readCombinedCss(baseDir)
         let bundle = try readRuntimeBundle(baseDir: baseDir, manifest: manifest)
         let codeHash = computeHash(bundle)
 

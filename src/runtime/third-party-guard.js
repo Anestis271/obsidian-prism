@@ -208,8 +208,9 @@
     const maxAttempts = 3;
     let attempts = 0;
     const stop = () => { if (_seedGen === gen) cancelCompatSeedProbe(); };
+    const isSeedStale = () => _seedGen !== gen || isDestroyed?.() || win.__agPrismCompatSeededDone || getCfg?.()?.compatSeeded !== false;
     const runAttempt = async () => {
-      if (_seedGen !== gen || isDestroyed?.() || win.__agPrismCompatSeededDone || getCfg?.()?.compatSeeded !== false) return stop();
+      if (isSeedStale()) return stop();
       attempts += 1;
       if (!doc.querySelector?.(MAIN_ANCHOR_SEL)) {
         if (attempts < maxAttempts) return scheduleNext();
@@ -220,7 +221,7 @@
       try {
         ack = await onApply?.({ compatSeeded: true, telemetryModule: res.ctx.length > 0 ? 'off' : 'on', hostLocalization: res.i18n.some((x) => !x.isRtl) ? 'off' : 'on', omniModule: res.omni.length > 0 ? 'off' : 'on' });
       } catch { ack = false; }
-      if (_seedGen !== gen || isDestroyed?.() || win.__agPrismCompatSeededDone || getCfg?.()?.compatSeeded !== false) return stop();
+      if (isSeedStale()) return stop();
       const ackOk = Boolean(ack && (typeof ack === 'object' ? ack.ok === true : true));
       if (ackOk) {
         win.__agPrismCompatSeededDone = true;
@@ -230,8 +231,7 @@
       return stop();
     };
     const scheduleNext = () => {
-      if (_seedGen !== gen || isDestroyed?.() || win.__agPrismCompatSeededDone || getCfg?.()?.compatSeeded !== false) return stop();
-      if (attempts >= maxAttempts) return stop();
+      if (isSeedStale() || attempts >= maxAttempts) return stop();
       _seedTimer = setTimeout(() => { _seedTimer = null; void runAttempt(); }, ms);
       _seedTimer?.unref?.();
     };

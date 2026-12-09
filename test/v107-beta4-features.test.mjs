@@ -908,7 +908,7 @@ test('v1.0.7: thought-client auto-translates asynchronously updated & newly adde
   sandbox.globalThis = sandbox;
   doc.defaultView = sandbox;
 
-  const thoughtSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const thoughtSrc = ['thought-markdown-pills.js', 'thought-stream-dom.js', 'thought-client.js'].map((f) => fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', f), 'utf8')).join(';\n');
   vm.runInNewContext(thoughtSrc, sandbox);
   const th = sandbox.__agPrismThought;
   assert.ok(th);
