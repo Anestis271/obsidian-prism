@@ -57,7 +57,8 @@
 
   const HOST_ATTRS = Object.freeze({
     [FA]: '1', [PA]: 'true', 'data-ag-owned': '1', 'data-ag-no-i18n': '', translate: 'no',
-    'data-no-translate': 'true', 'data-ag-localization-skip': 'true', 'data-agy-no-translate': 'true', 'data-antigravity-zh-skip': '1',
+    'data-no-translate': 'true', 'data-ag-localization-skip': 'true', 'data-agy-no-translate': 'true',
+    'data-antigravity-zh-skip': '1', 'data-agi18n-ignore': 'true',
   });
 
   const depOf = (w, k, fb, own = !1) => (own && w && Object.hasOwn(w, k) ? w[k] : w?.[k] || globalRoot?.[k] || (typeof window < 'u' ? window[k] : null) || fb || null);

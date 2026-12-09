@@ -106,7 +106,7 @@
     return res;
   }
 
-  const EXT_SUB_SEL = '[role="menu"],div[role="dialog"],.ces-ag-effort-row,.agy-overlay';
+  const EXT_SUB_SEL = '[role="menu"],div[role="dialog"],.ces-ag-effort-row,.agy-overlay,.surface-glass,[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]';
   const markExtSub = (el) => {
     if (getA(el, 'data-ag-ext-plugin') !== '1') el.setAttribute?.('data-ag-ext-plugin', '1');
     if (el.querySelectorAll && (el.firstElementChild || el.children?.length)) {
@@ -143,7 +143,33 @@
     return true;
   }
 
-  const isAcePanelOnly = (win) => { try { return Boolean(win && typeof win === 'object' && win.__AGY_ZHCN__?.strategy === 'panel-only'); } catch { return false; } };
+  const NO_TR_ATTRS = Object.freeze([
+    ['translate', 'no'],
+    ['data-no-translate', 'true'],
+    ['data-ag-localization-skip', 'true'],
+    ['data-agy-no-translate', 'true'],
+    ['data-antigravity-zh-skip', '1'],
+    ['data-ag-no-i18n', ''],
+    ['data-agi18n-ignore', 'true'],
+  ]);
+  function markNoTranslate(el, extra) {
+    if (!el || typeof el.setAttribute !== 'function') return el;
+    for (let i = 0; i < NO_TR_ATTRS.length; i++) {
+      const [k, v] = NO_TR_ATTRS[i];
+      if (getA(el, k) !== v) el.setAttribute(k, v);
+    }
+    if (extra && typeof extra === 'object') {
+      for (const [k, v] of Object.entries(extra)) {
+        if (v !== undefined && v !== null) {
+          const sv = String(v);
+          if (getA(el, k) !== sv) el.setAttribute(k, sv);
+        }
+      }
+    }
+    return el;
+  }
+
+  const isAcePanelOnly = (win) => { try { return Boolean(win && typeof win === 'object' && (win.__AGY_ZHCN_PANEL_ONLY__ === true || win.__AGY_ZHCN__?.strategy === 'panel-only')); } catch { return false; } };
 
   function matchProv(row, doc, win) {
     const [, id, sels, sids, globs, opts] = row;
@@ -281,6 +307,7 @@
 
   return {
     FOREIGN_NODE_SEL,
+    markNoTranslate,
     isForeignPluginNode,
     isForeignMutation,
     stampForeignMutation,

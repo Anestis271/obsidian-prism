@@ -1431,3 +1431,26 @@ test('DaemonLoop: reuses live non-0 CDP port without kill/overwrite and emits de
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Audit A6: _tryReuseLiveHostPort rejects commandLineObservable=false when listPages returns empty, preserves explicit-port reuse', async () => {
+  let currentPages = [];
+  let currentHost = { pid: 1001, debugPort: 9333, commandLineObservable: false };
+  const rg = { detectHostCandidate: async () => currentHost };
+  const cdpMock = {
+    probeCdpPort: async () => true,
+    listPages: async () => currentPages,
+  };
+  const loop = new DaemonLoop({ getCdp: () => cdpMock });
+
+  const blindEmpty = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(blindEmpty.port, 0);
+
+  currentPages = [{ id: 'p1', url: 'vscode-file://vscode-app/workbench.html' }];
+  const blindVerified = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(blindVerified.port, 9333);
+
+  currentHost = { pid: 1001, debugPort: 9333, commandLineObservable: true };
+  currentPages = [];
+  const explicitPort = await loop._tryReuseLiveHostPort(rg, cdpMock, 0);
+  assert.equal(explicitPort.port, 9333);
+});

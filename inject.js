@@ -208,7 +208,11 @@ function updateConfigBatch(entriesObj) {
   }
   if (count === 0) return false;
   const reconciledPatch = typeof reconcileConfigAliases === 'function' ? reconcileConfigAliases(patch) : patch;
-  const next = { ...readConfig(), ...reconciledPatch };
+  const current = readConfig();
+  if (Object.prototype.hasOwnProperty.call(reconciledPatch, 'compatSeeded') && reconciledPatch.compatSeeded === true && current?.compatSeeded !== false) {
+    return true;
+  }
+  const next = { ...current, ...reconciledPatch };
   writeConfig(next);
   return true;
 }

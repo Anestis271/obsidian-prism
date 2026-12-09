@@ -821,7 +821,7 @@ test('P1 #4 & #5: idle voice-start-button positive tagging, style.css L422 overf
 
   // 2) style.css L422 overflow:hidden!important and L449 without #ag-pulse-status-bar
   const css = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
-  assert.ok(css.includes('&>div:nth-child(1){display:inline-flex!important;align-items:center!important;gap:6px!important;flex:auto!important;min-width:0!important;overflow:hidden!important;'), 'style.css L422 must enforce overflow:hidden!important');
+  assert.ok(css.includes('&>div:nth-child(1):not([data-ag-ext-plugin="1"]){display:inline-flex!important;align-items:center!important;gap:6px!important;flex:auto!important;min-width:0!important;overflow:hidden!important;'), 'style.css L422 must enforce overflow:hidden!important and exempt foreign nodes');
   assert.equal(css.includes(':is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar)'), false, 'style.css L449 must exclude #ag-pulse-status-bar');
 
   // 3) Dynamic onRootMutations stamps data-ag-ext-plugin="1" on #gemini-neko-observer-modal & [data-agy-powertools-root]
@@ -873,3 +873,231 @@ test('P1 #4 & #5: idle voice-start-button positive tagging, style.css L422 overf
     win.__agPrism?.destroy?.();
   }
 });
+
+test('Audit A1-A5 & B1-B3: teardown bridge preservation, executionContextCreated gating, Ch13/noTr budget, CSS exemptions, Swift pipe check, reset/atomic/linkage guards', async () => {
+  // [A1] TELEMETRY_REMOVE_EXPRESSION must preserve window.__agPulseExternalBridge
+  const a1Env = createCompatEnv();
+  const extBridgeFn = () => 'ext-bridge';
+  a1Env.win.__agPulseExternalBridge = extBridgeFn;
+  assert.equal(teardowns.TELEMETRY_REMOVE_EXPRESSION.includes("'__agPulseExternalBridge'"), false);
+  vm.runInNewContext(`(function(window, document, globalThis){ ${teardowns.TELEMETRY_REMOVE_EXPRESSION} })(window, document, globalThis);`, {
+    window: a1Env.win, document: a1Env.doc, globalThis: a1Env.win, setTimeout, clearTimeout,
+  });
+  assert.equal(a1Env.win.__agPulseExternalBridge, extBridgeFn);
+
+  // [A2] SessionRegistry executionContextCreated aligns with inject.js: skip on hostLocalization==='off' && compatSeeded===true
+  const { SessionRegistry } = await import('../src/daemon/session-registry.mjs');
+  let syncIsoCalls = 0;
+  let currentCfg = { hostLocalization: 'off', compatSeeded: true };
+  const fakeListeners = new Map();
+  const fakeSession = {
+    closed: false,
+    on(ev, fn) {
+      if (!fakeListeners.has(ev)) fakeListeners.set(ev, []);
+      fakeListeners.get(ev).push(fn);
+    },
+    async send(method) {
+      if (method === 'Page.getFrameTree') return { frameTree: { frame: { id: 'F1', url: 'vscode-file://vscode-app/workbench.html' } } };
+      return {};
+    },
+    async evaluate() { return {}; },
+    close() { this.closed = true; },
+  };
+  const reg = new SessionRegistry({
+    getCdp: () => ({ PLUGIN_VERSION: '1.0.9', readConfig: () => currentCfg, CdpSession: { connect: async () => fakeSession } }),
+    getConfig: () => currentCfg,
+    isRunning: () => true,
+    onApplyEntry: async () => ({ status: 'ok' }),
+    onVerifyAndHealEntry: async () => {},
+    onTeardownEntry: async () => {},
+    onSyncIsolatedHostI18n: async () => { syncIsoCalls += 1; },
+    onForceMainWorldHostI18nOffRescan: async () => {},
+    attachAllTargets: () => {},
+    redact: (s) => s,
+    log: () => {},
+  });
+  await reg.attachTarget({
+    id: 'p-a2',
+    type: 'page',
+    title: 'Antigravity',
+    url: 'vscode-file://vscode-app/workbench.html',
+    webSocketDebuggerUrl: 'ws://127.0.0.1:9999/devtools/page/p-a2',
+  });
+  for (const fn of fakeListeners.get('Runtime.executionContextCreated') || []) {
+    fn({ context: { id: 11, origin: 'vscode-file://vscode-app', auxData: { isDefault: false, type: 'isolated', frameId: 'F1' } } });
+  }
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(syncIsoCalls, 0, 'SessionRegistry must skip isolated host-i18n injection when hostLocalization=off && compatSeeded=true');
+
+  currentCfg = { hostLocalization: 'off', compatSeeded: undefined };
+  for (const fn of fakeListeners.get('Runtime.executionContextCreated') || []) {
+    fn({ context: { id: 12, origin: 'vscode-file://vscode-app', auxData: { isDefault: false, type: 'isolated', frameId: 'F1' } } });
+  }
+  await new Promise((r) => setTimeout(r, 30));
+  assert.equal(syncIsoCalls, 1, 'SessionRegistry must still pause isolated host-i18n for legacy hostLocalization=off when compatSeeded!==true');
+
+  // [A3] Ch13 budget <= 147456 even with telemetrySpeedCard=true, markNoTranslate, inline-fallback HOST_ATTRS & foreign overlay marking
+  const { createTelemetryChannelBuilders } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-telemetry.cjs'));
+  const telemetryBuilders = createTelemetryChannelBuilders({ rootDir: ROOT_DIR, readConfig: () => ({}) });
+  const ch13SpeedExpr = telemetryBuilders.buildTelemetryChannelExpression({ telemetryModule: 'auto', telemetrySpeedCard: true });
+  assert.ok(Buffer.byteLength(ch13SpeedExpr, 'utf8') <= 147456, `Ch13 telemetrySpeedCard=true must stay <= 147456 B, got ${Buffer.byteLength(ch13SpeedExpr, 'utf8')}`);
+  const capsuleSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'pulse-dashboard', 'capsule-skin.js'), 'utf8');
+  assert.equal(/\bfunction\s+(?:fx|qW|cS|hP)\b/.test(capsuleSrc), false, 'capsule-skin.js must avoid ADR-008 short names');
+
+  const a3Env = createCompatEnv();
+  const markEl = a3Env.doc.createElement('div');
+  guard.markNoTranslate(markEl, { 'data-custom': 'yes' });
+  assert.equal(markEl.getAttribute('data-agi18n-ignore'), 'true');
+  assert.equal(markEl.getAttribute('translate'), 'no');
+  assert.equal(markEl.getAttribute('data-custom'), 'yes');
+
+  const realSkin = require(path.join(ROOT_DIR, 'vendor', 'pulse-dashboard', 'capsule-skin.js'));
+  let capturedHostAttrs = null;
+  a3Env.win.__agPrismCapsuleSkin = {
+    ...realSkin,
+    createFallbackDom(docArg, hostAttrsArg, strArg) {
+      capturedHostAttrs = hostAttrsArg;
+      const host = docArg.createElement('div');
+      for (const [k, v] of Object.entries(hostAttrsArg || {})) host.setAttribute(k, v);
+      const sr = docArg.createElement('div');
+      const card = docArg.createElement('div');
+      sr.appendChild(card);
+      host.shadowRoot = sr;
+      return { host, sr, fC: card, wC: card, xD: card, sD: card };
+    },
+  };
+  const convView = a3Env.doc.createElement('div');
+  convView.setAttribute('data-testid', 'conversation-view');
+  const fbFooter = a3Env.doc.createElement('div');
+  fbFooter.className = 'agy-composer-footer';
+  fbFooter.classList.add('agy-composer-footer');
+  convView.appendChild(fbFooter);
+  a3Env.doc.body.appendChild(convView);
+  const fbCtl = inlineFallback.createTelemetryController({ window: a3Env.win, document: a3Env.doc });
+  try {
+    fbCtl.sync({ telemetryModule: 'on', __fallbackDelayMs: 0 });
+    assert.equal(capturedHostAttrs?.['data-agi18n-ignore'], 'true');
+    const bar = a3Env.doc.getElementById('ag-prism-pulse-bar');
+    assert.ok(bar, 'inline-fallback must mount #ag-prism-pulse-bar');
+    assert.equal(bar.getAttribute('data-agi18n-ignore'), 'true');
+  } finally {
+    fbCtl.destroy();
+  }
+
+  const foreignHost = a3Env.doc.createElement('div');
+  foreignHost.id = 'gemini-neko-observer-modal';
+  const extMenu = a3Env.doc.createElement('div');
+  extMenu.setAttribute('data-testid', 'context-menu-popup');
+  const extSubmenu = a3Env.doc.createElement('div');
+  extSubmenu.setAttribute('data-testid', 'context-menu-submenu-popup');
+  const extGlass = a3Env.doc.createElement('div');
+  extGlass.classList.add('surface-glass');
+  foreignHost.appendChild(extMenu);
+  foreignHost.appendChild(extSubmenu);
+  foreignHost.appendChild(extGlass);
+  guard.stampForeignMutation({ target: a3Env.doc.body, addedNodes: [foreignHost] });
+  assert.equal(foreignHost.getAttribute('data-ag-ext-plugin'), '1');
+  assert.equal(extMenu.getAttribute('data-ag-ext-plugin'), '1');
+  assert.equal(extSubmenu.getAttribute('data-ag-ext-plugin'), '1');
+  assert.equal(extGlass.getAttribute('data-ag-ext-plugin'), '1');
+
+  // [A4] style.css footer & dark/light overlay/menu selectors exempt foreign plugins
+  const styleCss = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
+  assert.ok(styleCss.includes('&>div:nth-child(1):not([data-ag-ext-plugin="1"])'));
+  assert.ok(styleCss.includes('[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]):not([data-ag-ext-plugin="1"]'));
+  assert.ok(styleCss.includes('.agy-overlay:not([data-hover-card-popup]):not([data-testid="model-selector-panel"]),.surface-glass:not([data-hover-card-popup])'));
+
+  // [A5] LaunchGuard.swift checks --remote-debugging-pipe cleanly
+  const launchGuardSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'LaunchGuard.swift'), 'utf8');
+  assert.ok(launchGuardSwift.includes('static func hasRemoteDebuggingPipeFlag'));
+  assert.ok(launchGuardSwift.includes('hasRemoteDebuggingPipeFlag(cmd)'));
+
+  // [B1] prism-dock-reset.mjs rejects compatSeeded from preferences import/sanitization
+  const dockReset = await import('../src/daemon/prism-dock-reset.mjs');
+  assert.equal(dockReset.validPreference('compatSeeded', true), false);
+  assert.equal(dockReset.safeConfig({ compatSeeded: true, palette: 'warm' }).compatSeeded, undefined);
+
+  // [B2] inject.js + CdpClient.cs + CdpClient.swift atomic compatSeeded guard
+  const installTool = require(path.join(ROOT_DIR, 'tools', 'install-plugin.cjs'));
+  const injectTmp = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-inject-seed-'));
+  const pluginDir = path.join(injectTmp, 'plugin');
+  const isoInjectPath = path.join(pluginDir, 'inject.js');
+  const isoCdpPath = path.join(pluginDir, 'cdp.js');
+  try {
+    const inst = await installTool.installPlugin({
+      sourceDir: ROOT_DIR,
+      targetDir: pluginDir,
+      startDaemon: false,
+      syncShortcuts: false,
+    });
+    assert.equal(inst.ok, true);
+    delete require.cache[require.resolve(isoCdpPath)];
+    delete require.cache[require.resolve(isoInjectPath)];
+    const isoCdp = require(isoCdpPath);
+    const isoInject = require(isoInjectPath);
+    const injectCfgPath = isoCdp.CONFIG_PATH;
+
+    fs.writeFileSync(injectCfgPath, JSON.stringify({ telemetryModule: 'on', palette: 'cool' }), 'utf8');
+    isoCdp.invalidateConfigCache();
+    assert.equal(isoInject.updateConfigBatch({ compatSeeded: true, telemetryModule: 'off' }), true);
+    assert.equal(JSON.parse(fs.readFileSync(injectCfgPath, 'utf8')).telemetryModule, 'on', 'legacy config must skip compatSeeded write');
+
+    fs.writeFileSync(injectCfgPath, JSON.stringify({ compatSeeded: false, telemetryModule: 'on' }), 'utf8');
+    isoCdp.invalidateConfigCache();
+    assert.equal(isoInject.updateConfigBatch({ compatSeeded: true, telemetryModule: 'off' }), true);
+    assert.equal(JSON.parse(fs.readFileSync(injectCfgPath, 'utf8')).compatSeeded, true);
+    assert.equal(JSON.parse(fs.readFileSync(injectCfgPath, 'utf8')).telemetryModule, 'off');
+
+    assert.equal(isoInject.updateConfigBatch({ compatSeeded: true, telemetryModule: 'on' }), true);
+    assert.equal(JSON.parse(fs.readFileSync(injectCfgPath, 'utf8')).telemetryModule, 'off', 'second compatSeeded write must skip');
+  } finally {
+    try { delete require.cache[require.resolve(isoInjectPath)]; } catch {}
+    try { delete require.cache[require.resolve(isoCdpPath)]; } catch {}
+    fs.rmSync(injectTmp, { recursive: true, force: true });
+  }
+  const cdpCs = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'common', 'CdpClient.cs'), 'utf8');
+  assert.ok(cdpCs.includes('"compatSeeded"') && cdpCs.includes('compatSeeded') && cdpCs.includes('return true;'));
+  const cdpSwift = fs.readFileSync(path.join(ROOT_DIR, 'installer', 'macos', 'Common', 'CdpClient.swift'), 'utf8');
+  assert.ok(cdpSwift.includes('reconciledPatch["compatSeeded"]?.boolValue == true && next["compatSeeded"]?.boolValue != false { return true }'));
+
+  // [B3] ChannelSpecs + fastpath + ui-runtime compatSeeded linkage & __AGY_ZHCN_PANEL_ONLY__
+  const specsMod = require(path.join(ROOT_DIR, 'src', 'channels', 'channel-specs.cjs'));
+  const hostSpec = specsMod.CHANNEL_STATIC_SPECS.find((s) => s.id === 'hostI18n');
+  const swarmSpec = specsMod.CHANNEL_STATIC_SPECS.find((s) => s.id === 'swarmI18n');
+  assert.ok(hostSpec.configKeys.includes('compatSeeded'));
+  assert.ok(swarmSpec.configKeys.includes('compatSeeded'));
+  assert.notEqual(hostSpec.cfgSig({ hostLocalization: 'off', compatSeeded: false }), hostSpec.cfgSig({ hostLocalization: 'off', compatSeeded: true }));
+  assert.notEqual(swarmSpec.cfgSig({ hostLocalization: 'off', compatSeeded: false }), swarmSpec.cfgSig({ hostLocalization: 'off', compatSeeded: true }));
+
+  const { syncBundleForConfigRefresh } = await import('../src/daemon/channel-refresh-fastpath.mjs');
+  let injectBuilds = 0;
+  const mockOrch = {
+    injectExpr: '/* mock */',
+    _lastBroadcastCfg: { compatSeeded: false, hostLocalization: 'off' },
+    _cdpFileSig: 'sig-1',
+    readCdpFileSig: () => 'sig-1',
+    getChannelCacheOpts: () => ({}),
+    isChannelEnabled: () => false,
+    getChannelExpr: () => '',
+    setChannelExpr: () => {},
+    buildChannelExpr: () => '',
+    invokeRebuildBundle: () => { injectBuilds += 1; },
+    getCdp: () => ({
+      buildInjectExpression: () => {
+        injectBuilds += 1;
+        return '/* rebuilt-ch1 */';
+      },
+      readConfig: () => ({ compatSeeded: true, hostLocalization: 'off' }),
+    }),
+  };
+  const fpRes = syncBundleForConfigRefresh(mockOrch, { compatSeeded: false, hostLocalization: 'off' }, specsMod.CHANNEL_STATIC_SPECS, () => false);
+  assert.equal(fpRes.changedKeys.has('compatSeeded'), true);
+  assert.ok(injectBuilds >= 1, 'compatSeeded change must rebuild Ch1 inject expression on config refresh fastpath');
+
+  const uiRuntimeSrc = fs.readFileSync(path.join(ROOT_DIR, 'ui-runtime.js'), 'utf8');
+  assert.ok(uiRuntimeSrc.includes('+(cfg.compatSeeded === true)'));
+  const compatCjs = require(path.join(ROOT_DIR, 'src', 'compat', 'third-party-compat.cjs'));
+  assert.equal(compatCjs.isAcePanelOnly({ __AGY_ZHCN_PANEL_ONLY__: true }), true);
+  assert.equal(guard.isAcePanelOnly({ __AGY_ZHCN_PANEL_ONLY__: true }), true);
+});
+

@@ -134,7 +134,8 @@
   const ra = (e, k) => { if (e && e.removeAttribute && hasAttr(e, k)) e.removeAttribute(k); };
   const raList = (e, ks) => { for (let i = 0; i < ks.length; i++) ra(e, ks[i]); };
   const markNoTr = (e) => {
-    for (const s of 'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1,data-agi18n-ignore=true'.split(',')) { const p = s.split('='); sa(e, p[0], p[1]); }
+    const fn=W.__agPrismThirdPartyGuard?.markNoTranslate;if(fn)return fn(e);
+    for(const s of'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1,data-agi18n-ignore=true'.split(',')){const p=s.split('=');sa(e,p[0],p[1]);}
     return e;
   };
   const ce = (d, t, cls) => { const e = d.createElement(t); if (cls) e.className = cls; return e; };
@@ -1138,9 +1139,10 @@ trackedWaitPanels.delete(panel);
   }
 
   // Strict security whitelist: ONLY allow `file://` URIs; reject `javascript:`, `data:`, `vbscript:`, `http(s):`, etc.
+  const CTL_URI_RE = /[\u0000-\u001f\u007f"'<>`]/;
   function sanitizeFileHref(rawHref) {
     const trimmed = trm(rawHref).replace(/^<|>$/g, '');
-    if (!trimmed || /[\u0000-\u001f\u007f"'<>`]/.test(trimmed) || !/^file:\/\//i.test(trimmed)) return '';
+    if (!trimmed || CTL_URI_RE.test(trimmed) || !/^file:\/\//i.test(trimmed)) return '';
     try {
       if (typeof URL === 'function') {
         const parsed = new URL(trimmed);
@@ -1154,7 +1156,7 @@ trackedWaitPanels.delete(panel);
 
   function filePathToSafeHref(rawPath) {
     const p = trm(rawPath);
-    if (!p || /[\u0000-\u001f\u007f"'<>`]/.test(p)) return '';
+    if (!p || CTL_URI_RE.test(p)) return '';
     if (/^file:\/\//i.test(p)) return sanitizeFileHref(p);
     if (/^[A-Za-z]:[\\/]/.test(p)) return sanitizeFileHref('file:///' + p.replace(/\\/g, '/'));
     return p.startsWith('/') ? sanitizeFileHref('file://' + p) : '';
@@ -3132,17 +3134,7 @@ trackedWaitPanels.delete(panel);
  function isExcludedTitleChild(el, containerRoot, sidebarOn) {
  if (!el || el.nodeType !== 1) return true;
  if (isOverlayOrIgnoredElement(el)) return true;
- if (
- hasAttr(el, 'data-ag-prism-sidebar-owned') ||
- hasAttr(el, 'data-ag-no-i18n') ||
- hasAttr(el, 'data-agi18n-ignore') ||
- hasAttr(el, 'data-file-href') ||
- hasAttr(el, 'data-file-path') ||
- hasAttr(el, 'data-omni-path') ||
- hasAttr(el, 'data-badge')
- ) {
- return true;
- }
+ if(['data-ag-prism-sidebar-owned','data-ag-no-i18n','data-agi18n-ignore','data-file-href','data-file-path','data-omni-path','data-badge'].some((a)=>hasAttr(el,a)))return true;
  const tag = el.tagName ? String(el.tagName).toUpperCase() : '';
  if (TITLE_SKIP_TAGS.has(tag)) return true;
  const cls = String(ga(el, 'class') || el.className || '');

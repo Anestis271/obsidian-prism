@@ -1136,3 +1136,70 @@ test('P1 #6: Windows bounded loopback discovery (EasyAntigravity 9333) & command
     fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 });
   }
 });
+
+test('Audit A6: Windows blind fallback probe verifies /json/list targets to reject Chrome on 9333 and pick Antigravity on 9222', async () => {
+  const cdpPortProbe = require(path.join(ROOT_DIR, 'src', 'platform', 'cdp-port-probe.cjs'));
+  const hostRelaunch = require(path.join(ROOT_DIR, 'src', 'platform', 'host-relaunch.cjs'));
+
+  const startMockCdpServer = (targets) => new Promise((resolve) => {
+    const srv = http.createServer((req, res) => {
+      const port = srv.address().port;
+      res.writeHead(200, { 'Content-Type': 'application/json' });
+      if (req.url === '/json/version') {
+        res.end(JSON.stringify({
+          Browser: 'Chrome/134.0.0.0',
+          'Protocol-Version': '1.3',
+          webSocketDebuggerUrl: `ws://127.0.0.1:${port}/devtools/browser/mock`,
+        }));
+        return;
+      }
+      if (req.url === '/json/list') {
+        res.end(JSON.stringify(targets));
+        return;
+      }
+      res.end('[]');
+    });
+    srv.listen(0, '127.0.0.1', () => resolve({ srv, port: srv.address().port }));
+  });
+
+  const tmpDir = mkTempDir('prism-a6-blind-');
+  const chromeSrv = await startMockCdpServer([{ type: 'page', title: 'New Tab', url: 'https://example.com', webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/page/C1' }]);
+  const agySrv = await startMockCdpServer([{ type: 'page', title: 'Antigravity', url: 'vscode-file://vscode-app/index.html', webSocketDebuggerUrl: 'ws://127.0.0.1:1/devtools/page/A1' }]);
+  try {
+    assert.equal(await cdpPortProbe.probeCdpPort(chromeSrv.port, 500, false), true);
+    assert.equal(await cdpPortProbe.probeCdpPort(chromeSrv.port, 500, true), false);
+    assert.equal(await cdpPortProbe.probeCdpPort(agySrv.port, 500, true), true);
+    assert.equal(await hostRelaunch.probeLoopbackCdpVersionAsync(chromeSrv.port, { verifyTargets: true }), false);
+    assert.equal(await hostRelaunch.probeLoopbackCdpVersionAsync(agySrv.port, { verifyTargets: true }), true);
+
+    const fetchedUrls = [];
+    const hostFound = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      cdpPort: 0,
+      portFile: path.join(tmpDir, 'DevToolsActivePort-missing'),
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, '"Antigravity.exe","72001","Console","1","310,000 K","Running","PC\\User","0:05:00","Workspace - Antigravity"\r\n', ''),
+      fetchImpl: async (url) => {
+        fetchedUrls.push(String(url));
+        const u = new URL(String(url));
+        const srvPort = u.port === '9333' ? chromeSrv.port : u.port === '9222' ? agySrv.port : 0;
+        if (!srvPort) throw new Error('ECONNREFUSED');
+        const res = await fetch(`http://127.0.0.1:${srvPort}${u.pathname}`);
+        const text = await res.text();
+        const rewritten = text.replace(new RegExp(`127\\.0\\.0\\.1:${srvPort}`, 'g'), `127.0.0.1:${u.port}`);
+        return new Response(rewritten, { status: res.status, headers: res.headers });
+      },
+    });
+    assert.equal(hostFound?.debugPort, 9222, 'Must skip plain Chrome on 9333 and select verified Antigravity host on 9222');
+    assert.deepEqual(fetchedUrls, [
+      'http://127.0.0.1:9333/json/version',
+      'http://127.0.0.1:9333/json/list',
+      'http://127.0.0.1:9222/json/version',
+      'http://127.0.0.1:9222/json/list',
+    ]);
+  } finally {
+    await new Promise((r) => chromeSrv.srv.close(r));
+    await new Promise((r) => agySrv.srv.close(r));
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 });
+  }
+});

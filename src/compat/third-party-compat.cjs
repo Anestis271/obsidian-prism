@@ -136,7 +136,7 @@ const isPrismOwnEl = (el) => {
 
 function isAcePanelOnly(win) {
   try {
-    return Boolean(win && typeof win === 'object' && win.__AGY_ZHCN__ && win.__AGY_ZHCN__.strategy === 'panel-only');
+    return Boolean(win && typeof win === 'object' && (win.__AGY_ZHCN_PANEL_ONLY__ === true || (win.__AGY_ZHCN__ && win.__AGY_ZHCN__.strategy === 'panel-only')));
   } catch {
     return false;
   }

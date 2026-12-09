@@ -600,9 +600,17 @@ const TELEMETRY_REMOVE_EXPRESSION = `(() => {
       if (op !== null && op !== undefined) el.removeAttribute?.('data-ag-prism-orig-pos');
     });
   } catch {}
-  for (const k of ['__agPrismTelemetry','__agVialCore','__agPrismCapsuleSkin','__agCsSideQuestionCid','__agPrismSqStoreRef','__agCsPulseVialBridge','__agCsPulseBridgeInst','__agPrismMetricsBridge','__agPulseExternalBridge','__agCsPulseCardLayout','__agCsTelemetrySpeedCard']) {
+  for (const k of ['__agPrismTelemetry','__agVialCore','__agPrismCapsuleSkin','__agCsSideQuestionCid','__agPrismSqStoreRef','__agCsPulseVialBridge','__agCsPulseBridgeInst','__agPrismMetricsBridge','__agCsPulseCardLayout','__agCsTelemetrySpeedCard']) {
     try { delete window[k]; } catch {}
     try { delete globalThis[k]; } catch {}
+  }
+  for (const r of [window, globalThis]) {
+    try {
+      const extB = r?.__agPulseExternalBridge;
+      if (extB !== undefined && (typeof extB !== 'function' || extB.__agPrismOwned === 1)) {
+        delete r.__agPulseExternalBridge;
+      }
+    } catch {}
   }
   try {
     const extActive = Boolean(typeof window !== 'undefined' && window && (window.__agPulseDispose || (window.agPulseHost && !window.agPulseHost.__prismFallback)));

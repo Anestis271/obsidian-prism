@@ -127,6 +127,14 @@ export class DaemonLoop {
       try { alive = Boolean(await cdp.probeLoopbackCdpVersionAsync(candPort)); } catch {}
       if (!alive) return { port: 0, host };
     }
+    if (host.commandLineObservable === false && isFn(cdp?.listPages)) {
+      try {
+        const pages = await cdp.listPages(candPort);
+        if (!Array.isArray(pages) || pages.length === 0) return { port: 0, host };
+      } catch {
+        return { port: 0, host };
+      }
+    }
     return { port: candPort, host };
   }
 

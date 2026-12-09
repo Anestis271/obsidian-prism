@@ -716,6 +716,7 @@ enum CdpHelper {
 
         let reconciledPatch = reconcileConfigAliases(validPatch)
         var next = readConfig(baseDir: baseDir, manifest: manifest)
+        if reconciledPatch["compatSeeded"]?.boolValue == true && next["compatSeeded"]?.boolValue != false { return true }
         for (k, v) in reconciledPatch {
             next[k] = v
         }

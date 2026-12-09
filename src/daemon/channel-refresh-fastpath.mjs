@@ -69,7 +69,7 @@ export function syncBundleForConfigRefresh(orch, preCfg, persistentSpecs, isEnab
   orch.codeHash = m ? m[1] : '';
   if (cacheOpts) builtAny = true;
 
-  if (changedKeys.has('language') || changedKeys.has('lang') || changedKeys.has('hostLocalization')) {
+  if (changedKeys.has('language') || changedKeys.has('lang') || changedKeys.has('hostLocalization') || changedKeys.has('compatSeeded')) {
     orch.swarmManager?.resetCompiledCache?.();
     orch.setChannelExpr?.('settings', '');
   }

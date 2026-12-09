@@ -20,7 +20,7 @@ const {
   isAntigravityLinuxTarget,
   isMainAntigravityProcessSignature,
 } = require('./shortcut-flags.cjs');
-const { isAntigravityCdpVersionInfo } = require('./cdp-port-probe.cjs');
+const { isAntigravityCdpVersionInfo, hasAntigravityCdpTarget } = require('./cdp-port-probe.cjs');
 
 const CDP_PORT_PROBE_SCRIPT = path.join(__dirname, 'cdp-port-probe.cjs');
 
@@ -105,7 +105,13 @@ async function probeLoopbackCdpVersionAsync(port, opts = {}) {
     const res = await fetchImpl(`http://127.0.0.1:${p}/json/version`, { signal: controller.signal });
     if (!res || !res.ok) return false;
     const info = await res.json();
-    return isAntigravityCdpVersionInfo(info, p);
+    if (!isAntigravityCdpVersionInfo(info, p)) return false;
+    if (!opts.verifyTargets) return true;
+    const sig = `${String(info?.Browser || '')} ${String(info?.['User-Agent'] || '')}`;
+    if (/\bAntigravity\b/i.test(sig)) return true;
+    const listRes = await fetchImpl(`http://127.0.0.1:${p}/json/list`, { signal: controller.signal });
+    if (!listRes || !listRes.ok) return false;
+    return hasAntigravityCdpTarget(await listRes.json());
   } catch {
     return false;
   } finally {
@@ -132,7 +138,8 @@ function probeLoopbackCdpVersionSync(port, opts = {}) {
   if (runtime.useElectronAsNode) env.ELECTRON_RUN_AS_NODE = '1';
   else delete env.ELECTRON_RUN_AS_NODE;
   try {
-    execSyncFn(runtime.execPath, [CDP_PORT_PROBE_SCRIPT, String(p), String(timeoutMs)], {
+    const probeArgs = opts.verifyTargets ? [CDP_PORT_PROBE_SCRIPT, String(p), String(timeoutMs), '1'] : [CDP_PORT_PROBE_SCRIPT, String(p), String(timeoutMs)];
+    execSyncFn(runtime.execPath, probeArgs, {
       env,
       windowsHide: true,
       timeout: timeoutMs + 1000,
@@ -573,7 +580,7 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
     }));
   }
 
-  function resolveWindowsProbePorts(opts = {}) {
+  function resolveWindowsProbePlan(opts = {}) {
     const hasExplicitCdpPort = opts.cdpPort !== undefined;
     const explicitPort = hasExplicitCdpPort ? normalizeLoopbackPort(opts.cdpPort) : 0;
     const filePort = hasExplicitCdpPort ? 0 : normalizeLoopbackPort(readPortFromCustomOrDefaultFile(opts.portFile || null));
@@ -592,7 +599,11 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
       pushPort(9333);
       pushPort(9222);
     }
-    return ports;
+    return { ports, activePort };
+  }
+
+  function resolveWindowsProbePorts(opts = {}) {
+    return resolveWindowsProbePlan(opts).ports;
   }
 
   function detectRunningAntigravityHostSync(opts = {}) {
@@ -612,11 +623,11 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
         const out = decodeWindowsConsoleOutput(rawOut);
         const preliminary = buildWindowsHostCandidatesFromTasklist(out, { ...opts, hasActiveCdp: false });
         if (preliminary.length === 0) return null;
-        const probePorts = resolveWindowsProbePorts(opts);
+        const { ports: probePorts, activePort } = resolveWindowsProbePlan(opts);
         const probeOpts = opts && typeof opts === 'object' ? { ...opts, execFileSyncFn: undefined } : {};
         let discoveredPort = 0;
         for (const port of probePorts) {
-          if (probeLoopbackCdpVersionSync(port, probeOpts)) {
+          if (probeLoopbackCdpVersionSync(port, { ...probeOpts, verifyTargets: activePort <= 0 || port !== activePort })) {
             discoveredPort = port;
             break;
           }
@@ -663,10 +674,10 @@ function createHostRelaunch({ rootDir = path.resolve(__dirname, '..', '..') } = 
                   resolve(null);
                   return;
                 }
-                const probePorts = resolveWindowsProbePorts(opts);
+                const { ports: probePorts, activePort } = resolveWindowsProbePlan(opts);
                 let discoveredPort = 0;
                 for (const port of probePorts) {
-                  if (await probeLoopbackCdpVersionAsync(port, opts)) {
+                  if (await probeLoopbackCdpVersionAsync(port, { ...opts, verifyTargets: activePort <= 0 || port !== activePort })) {
                     discoveredPort = port;
                     break;
                   }

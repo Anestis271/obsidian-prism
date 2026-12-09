@@ -16,7 +16,7 @@
   const WP_ATTRS = Object.freeze(['data-ag-wp-live', 'data-ag-wp-tint']);
   const OFF = Object.freeze({ on: false, sig: 'off', base: null, glow: null, hex: null, f32: null });
   const cache = new WeakMap();
-  const isN = (v) => typeof v === 'number' && Number.isFinite(v), isS = (v) => typeof v === 'string', mx = Math.max, mn = Math.min, rd = Math.round, fx = (v, n = 1) => v.toFixed(n);
+  const isN = (v) => typeof v === 'number' && Number.isFinite(v), isS = (v) => typeof v === 'string', mx = Math.max, mn = Math.min, rd = Math.round, formatDecimal = (v, n = 1) => v.toFixed(n);
   const gA = (e, k) => e?.getAttribute?.(k), sA = (e, k, v) => e?.setAttribute?.(k, String(v)), rA = (e, k) => e?.removeAttribute?.(k);
   const cl = (n) => mx(0, mn(255, rd(n)));
   const toHex = (c) => '#' + c.map((n) => cl(n).toString(16).padStart(2, '0')).join('');
@@ -268,7 +268,7 @@
   const routeTip = (rm, sm, me, fb = '—') => ((rm || sm || me) ? `Selected: ${sm || fb} | Routed: ${rm || fb}${me ? ` (${me})` : ''}` : '');
   const sT = (e, v) => { const s = String(v); if (e && e.textContent !== s) e.textContent = s; };
   const wLvl = (e, r) => (r <= 0.15 ? sA(e, 'data-warn', '2') : r <= 0.35 ? sA(e, 'data-warn', '1') : rA(e, 'data-warn'));
-  const fmtTok = (n) => (!isN(n) || n < 0 ? '—' : n >= 1e6 ? `${fx(n / 1e6).replace(/\.0$/, '')}M` : n >= 1e3 ? `${rd(n / 1e3)}K` : String(rd(n)));
+  const fmtTok = (n) => (!isN(n) || n < 0 ? '—' : n >= 1e6 ? `${formatDecimal(n / 1e6).replace(/\.0$/, '')}M` : n >= 1e3 ? `${rd(n / 1e3)}K` : String(rd(n)));
   const qRt = (r) => { const ms = typeof r === 'number' ? (r > 1e11 ? r : r * 1e3) : Date.parse(r || ''); return isN(ms) ? ms : NaN; };
   const qEta = (r) => {
     const d0 = qRt(r) - Date.now();
@@ -283,8 +283,8 @@
     const n = +(b.remaining ?? b.remainingFraction);
     return isN(n) ? { r: mx(0, mn(1, n)), t } : null;
   };
-  const qW = (g0, k, a) => qWin(g0?.windows?.[k] || g0?.[a]);
-  const hasQWin = (g) => !!(qW(g, '5h', 'fiveHour') || qW(g, 'weekly', 'weekly'));
+  const readQuotaWindow = (group, winKey, legacyKey) => qWin(group?.windows?.[winKey] || group?.[legacyKey]);
+  const hasQWin = (g) => !!(readQuotaWindow(g, '5h', 'fiveHour') || readQuotaWindow(g, 'weekly', 'weekly'));
   const Q_AR = /argon|wtu/i, Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google/i;
   const qKind = (g) => {
     if (!g || typeof g !== 'object') return 'other';
@@ -400,19 +400,19 @@
     const hB = ca?.latestBreak === true && isN(hit) ? (hit < 0.45 ? '2' : '1') : '';
     sOpt(fbEl, 'data-collection', sn?.collection?.state === 'processing' && 'processing');
     applyFbLabels(sr, str);
-    const tps = isN(sp.tps) && sp.tps > 0 ? fx(sp.tps) : '';
+    const tps = isN(sp.tps) && sp.tps > 0 ? formatDecimal(sp.tps) : '';
     sT(gE('rounds'), sp.rounds > 0 ? sp.rounds + 'r' : '—');
     sT(gE('tps'), tps || '—');
-    const kt = tot > 0 ? tot : uT0, cS = subs > 0 ? str.agents(subs) : '';
+    const kt = tot > 0 ? tot : uT0, subagentLabel = subs > 0 ? str.agents(subs) : '';
     sT(gE('cache-total'), kt != null ? `${fmtTok(kt)} tok` : '—');
-    const hP = isN(hit) ? `${fx(hit * 100)}%` : '';
-    sT(gE('cache-rate'), hP || '—');
+    const hitPctText = isN(hit) ? `${formatDecimal(hit * 100)}%` : '';
+    sT(gE('cache-rate'), hitPctText || '—');
     const sb = gE('subagent-badge');
-    if (sb) { sb.hidden = !cS; cS && sT(sb, cS); }
+    if (sb) { sb.hidden = !subagentLabel; subagentLabel && sT(sb, subagentLabel); }
     sT(gE(C2 + 'percent'), pct != null ? pct + '%' : '—');
-    const tf = isN(sp.ttftSeconds) ? `${fx(sp.ttftSeconds, 2)}s` : '', tfs = tf || '—';
+    const tf = isN(sp.ttftSeconds) ? `${formatDecimal(sp.ttftSeconds, 2)}s` : '', tfs = tf || '—';
     sT(gE('ttft'), tfs); sT(gE('ttft-val'), tfs);
-    sT(gE('latest-rate'), isN(sp.latestTps) ? `${fx(sp.latestTps)} tok/s` : '—');
+    sT(gE('latest-rate'), isN(sp.latestTps) ? `${formatDecimal(sp.latestTps)} tok/s` : '—');
     sT(gE(C2 + 'summary'), pct != null ? str.summary(pct, mx(0, 100 - pct)) : '—');
     sT(gE(C2 + 'tokens'), uT0 != null && mT != null ? `${fmtTok(uT0)} / ${fmtTok(mT)} tok` : uT0 != null ? `${fmtTok(uT0)} tok` : '—');
     const mEl = gE(C2 + 'model'), mmEl = gE(C2 + 'route-mm');
@@ -428,7 +428,7 @@
     gA(fbEl, 'data-pv-mode') || sOpt(fbEl, 'data-pv-crit', uf >= 0.85 && '1');
     const qGs = Array.isArray(sn?.groups) && (sn.groups.length || (!clr && !isLe)) ? (it.lG = sn.groups) : it.lG;
     const g = resolveQuotaGroup(qGs, qModel, win), gn = g?.name || g?.id || '';
-    const w5 = qW(g, '5h', 'fiveHour'), wW = qW(g, 'weekly', 'weekly');
+    const w5 = readQuotaWindow(g, '5h', 'fiveHour'), wW = readQuotaWindow(g, 'weekly', 'weekly');
     let s5 = !!w5, sW = !!wW;
     if (mSet) {
       if (mSet.has('auto') && !(mSet.has('five') && mSet.has('week'))) { if (w5 && wW) { if (wW.r < w5.r) s5 = false; else sW = false; } }
@@ -449,11 +449,11 @@
       if (qEl) { sT(qEl, `${p}%${e ? ` · ${e}` : ''}`); wLvl(qEl, w0.r); }
     }
     sA(fbEl, 'data-quota-mode', qm);
-    const sR = tps ? `${tps} tok/s` : isN(sp.latestTps) && sp.latestTps > 0 ? `${fx(sp.latestTps)} tok/s` : '';
+    const sR = tps ? `${tps} tok/s` : isN(sp.latestTps) && sp.latestTps > 0 ? `${formatDecimal(sp.latestTps)} tok/s` : '';
     const sF = tf ? `TTFT ${tf}` : '';
     sT(gE(C2 + 'speed'), sR && sF ? `${sR} · ${sF}` : sR || sF || '—');
-    const cH = hP ? (hS ? `${hP} (${str.cum} ${fx(ch * 100)}%)` : hP) : '';
-    sT(gE(C2 + 'cache'), cH && cS ? `${cH} · ${cS}` : cH || cS || '—');
+    const cH = hitPctText ? (hS ? `${hitPctText} (${str.cum} ${formatDecimal(ch * 100)}%)` : hitPctText) : '';
+    sT(gE(C2 + 'cache'), cH && subagentLabel ? `${cH} · ${subagentLabel}` : cH || subagentLabel || '—');
     for (const el of [it.cC, gE(C2 + 'cache')]) sOpt(el, 'data-warn', hB);
     return { s5, sW };
   }
@@ -474,7 +474,7 @@
       if (frac != null) k.f = frac; else if (lb !== k.l) k.f = (parseFloat(lb) || 0) / 100;
       k.l = lb; k.w = warn ?? (k.w ? k.f > .78 : k.f >= .8);
       const wp = readWpVialState(doc).on, [b, t, e] = palette(isDark(h, doc), theme(), accent(), k.w, doc);
-      const css = CAP + (wp && k.w ? WCAP : '') + `#context-ring{--capsule-base:${b};--capsule-tint:${t}${e ? ';--capsule-em:' + e : ''};--capsule-fill:${fx(mx(0, mn(100, k.f * 100)))}%}`;
+      const css = CAP + (wp && k.w ? WCAP : '') + `#context-ring{--capsule-base:${b};--capsule-tint:${t}${e ? ';--capsule-em:' + e : ''};--capsule-fill:${formatDecimal(mx(0, mn(100, k.f * 100)))}%}`;
       if (k.s.textContent !== css) k.s.textContent = css;
     }
     return {

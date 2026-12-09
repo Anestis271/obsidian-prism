@@ -1662,22 +1662,17 @@ namespace AgyClaudeStyle
         public static bool UpdateConfigBatch(string baseDir, PluginManifest manifest, Dictionary<string, object> entries)
         {
             if (entries == null || entries.Count == 0) return false;
-            Dictionary<string, object> validPatch = new Dictionary<string, object>(StringComparer.Ordinal);
-            foreach (KeyValuePair<string, object> kv in entries)
+            var validPatch = new Dictionary<string, object>(StringComparer.Ordinal);
+            foreach (var kv in entries)
             {
-                if (ValidateConfigEntry(manifest, kv.Key, kv.Value))
-                {
-                    validPatch[kv.Key] = kv.Value;
-                }
+                if (ValidateConfigEntry(manifest, kv.Key, kv.Value)) validPatch[kv.Key] = kv.Value;
             }
             if (validPatch.Count == 0) return false;
-
-            Dictionary<string, object> reconciledPatch = ReconcileConfigAliases(validPatch);
-            Dictionary<string, object> next = ReadConfig(baseDir, manifest);
-            foreach (KeyValuePair<string, object> kv in reconciledPatch)
-            {
-                next[kv.Key] = kv.Value;
-            }
+            var reconciledPatch = ReconcileConfigAliases(validPatch);
+            var next = ReadConfig(baseDir, manifest);
+            object sv, cv;
+            if (reconciledPatch.TryGetValue("compatSeeded", out sv) && sv is bool && (bool)sv && !(next.TryGetValue("compatSeeded", out cv) && cv is bool && !(bool)cv)) return true;
+            foreach (var kv in reconciledPatch) next[kv.Key] = kv.Value;
             next = ReconcileConfigAliases(next);
             AtomicWriteJson(Path.Combine(baseDir, "config.json"), next);
             return true;
