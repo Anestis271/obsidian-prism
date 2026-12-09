@@ -60,7 +60,7 @@ const INLINE_DIFF_CSS=[
 ].join('\n').replace(/\$([CWLHIBTFARXMDGSOEKNZUVQPJY])/g,(_,k)=>({C:'.ag-cs-inline-diff-',W:'rgba(255,255,255,',L:'rgba(15,23,42,',H:'html[data-ag-cs-style]',I:' !important',B:'background-color:',T:'transparent',F:'font-family:var(--font-sans)',A:'align-items:center',R:'border-radius:',X:'box-sizing:border-box',M:'color:var(--muted-foreground)',D:'.ag-cs-diff-ctx-',G:'var(--foreground)',S:'box-shadow:',O:'overflow:',E:'border-bottom',K:'display:inline-flex',N:'transition:',Z:'background:',U:'rgba(96,165,250,',V:'rgba(37,99,235,',Q:'rgba(147,197,253,',P:'padding',J:'margin',Y:'border-'}[k]));
 const _C='.ag-cs-inline-diff-';
 
-const NO_TR_ATTRS=[['translate','no'],['data-no-translate','true'],['data-ag-localization-skip','true'],['data-agy-no-translate','true'],['data-antigravity-zh-skip','1'],['data-ag-no-i18n','']];
+const NO_TR_ATTRS=[['translate','no'],['data-no-translate','true'],['data-ag-localization-skip','true'],['data-agy-no-translate','true'],['data-antigravity-zh-skip','1'],['data-ag-no-i18n',''],['data-agi18n-ignore','true']];
 const S_CNT='[data-testid="diff-line-count"]',S_CHG='[data-testid="changed-files-card"]',P='ag-cs-inline-diff-';
 const ga=(e,k)=>e?.getAttribute?.(k),sa=(e,k,v)=>e?.setAttribute?.(k,String(v)),ra=(e,k)=>e?.removeAttribute?.(k);
 const qs=(e,s)=>e?.querySelector?.(s)||null,qa=(e,s)=>e?.querySelectorAll?.(s)||[],cl=(e,s)=>e?.closest?.(s)||null;

@@ -983,22 +983,63 @@ test('Issue #1 & perf guard: dual mascots (cat + clawd) track side-panel push/dr
     appendChild(c) { this.children.push(c); c.parentElement = this; },
     closest: () => null,
   };
-  let injectedTierCss = '';
+  let injectedTierCss = '', injectedExtCss = '';
+  const prismBarAttrs = new Map();
+  const prismBarNode = {
+    id: 'ag-prism-pulse-bar', isConnected: true, hidden: false,
+    shadowRoot: { querySelector: () => null, appendChild(el) { if (el?.textContent) injectedTierCss = el.textContent; } },
+    getAttribute: (k) => prismBarAttrs.get(k) ?? null,
+    setAttribute: (k, v) => prismBarAttrs.set(k, String(v)),
+    removeAttribute: (k) => prismBarAttrs.delete(k),
+    getBoundingClientRect: () => ({ width: 180, height: 24 }),
+  };
+  const extBarAttrs = new Map();
   const extBar = {
     id: 'ag-pulse-status-bar', isConnected: true, hidden: false,
-    shadowRoot: { querySelector: () => null, appendChild(el) { if (el?.textContent) injectedTierCss = el.textContent; } },
-    getAttribute: (k) => barAttrs.get(k) ?? null,
-    setAttribute: (k, v) => barAttrs.set(k, String(v)),
-    removeAttribute: (k) => barAttrs.delete(k),
+    shadowRoot: { querySelector: () => null, appendChild(el) { if (el?.textContent) injectedExtCss = el.textContent; } },
+    getAttribute: (k) => extBarAttrs.get(k) ?? null,
+    setAttribute: (k, v) => extBarAttrs.set(k, String(v)),
+    removeAttribute: (k) => extBarAttrs.delete(k),
     getBoundingClientRect: () => ({ width: 180, height: 24 }),
   };
   const pDoc = {
     hidden: false,
     documentElement: { getAttribute: () => 'zh-CN' },
-    body: {},
-    createElement: (tag) => ({ tagName: tag, setAttribute() {}, textContent: '' }),
+    body: { appendChild() {}, contains: () => true },
+    createElement: (tag) => {
+      const attrs = new Map();
+      const kids = [];
+      return {
+        tagName: String(tag).toUpperCase(),
+        isConnected: true,
+        style: { setProperty() {}, removeProperty() {} },
+        setAttribute(k, v) { attrs.set(String(k), String(v)); },
+        getAttribute(k) { return attrs.get(String(k)) ?? null; },
+        removeAttribute(k) { attrs.delete(String(k)); },
+        hasAttribute(k) { return attrs.has(String(k)); },
+        appendChild(c) { kids.push(c); return c; },
+        attachShadow() {
+          return {
+            getElementById: () => null,
+            querySelector: () => null,
+            querySelectorAll: () => [],
+            appendChild(el) {
+              const txt = el?.textContent || '';
+              const ti = txt.indexOf('[hidden]{display:none!important}:host{--e:cubic-bezier');
+              if (ti >= 0) injectedTierCss = txt.slice(ti);
+              return el;
+            },
+          };
+        },
+        querySelector: () => null,
+        querySelectorAll: () => [],
+        getBoundingClientRect: () => ({ width: 180, height: 24 }),
+        children: kids,
+        childNodes: kids,
+      };
+    },
     querySelector: (sel) => (sel.includes('agy-composer-footer') ? footer : sel.includes('conversation-view') ? {} : null),
-    querySelectorAll: (sel) => (sel.includes('ag-pulse-status-bar') ? [extBar] : []),
+    querySelectorAll: (sel) => (sel.includes('ag-prism-pulse-bar') ? [prismBarNode] : sel.includes('ag-pulse-status-bar') ? [] : []),
     contains: () => true,
   };
   const pWin = {
@@ -1009,15 +1050,19 @@ test('Issue #1 & perf guard: dual mascots (cat + clawd) track side-panel push/dr
     removeEventListener() {},
   };
   const ctl = fbMod.createTelemetryController({ window: pWin, document: pDoc });
-  ctl.sync({ telemetryModule: 'auto', language: 'zh-CN' });
+  ctl.sync({ telemetryModule: 'on', language: 'zh-CN' });
   assert.equal(ftAttrs.get('data-t'), '0');
   const callsAfterInit = rectCalls;
   ftRoCb([{ contentRect: { width: 610 } }]);
   assert.equal(ftAttrs.get('data-t'), '0');
-  assert.equal(barAttrs.get('data-t'), '1 2');
+  const mountedHost = footer.children.find((c) => c.getAttribute?.('id') === 'ag-prism-pulse-bar' || c.hasAttribute?.('data-ag-prism-pulse-bar'));
+  assert.ok(mountedHost, 'standalone/on mode must mount Prism #ag-prism-pulse-bar inside composer footer');
+  assert.equal(mountedHost.getAttribute('data-t'), '1 2');
+  assert.equal(extBarAttrs.get('data-t'), undefined, 'external #ag-pulse-status-bar must never receive data-t');
+  assert.equal(injectedExtCss, '', 'external #ag-pulse-status-bar must never receive TIER_CSS');
   ftRoCb([{ contentRect: { width: 340 } }]);
   assert.equal(ftAttrs.get('data-t'), '1 2');
-  assert.equal(barAttrs.get('data-t'), '1 2 3 4 5');
+  assert.equal(mountedHost.getAttribute('data-t'), '1 2 3 4 5');
   assert.equal(rectCalls, callsAfterInit, 'ResizeObserver path must use contentRect.width with 0 getBoundingClientRect reflows');
   assert.equal(/(?<![a-z-])width:0!important/.test(injectedTierCss), false, 'TIER_CSS must not use non-interpolable width:0!important');
   assert.equal(injectedTierCss.includes('flex:0 0 0!important'), false, 'TIER_CSS must not use non-interpolable flex:0 0 0!important');
@@ -1205,10 +1250,10 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
     }
   }
 
-  // ④ Verify TIER_CSS against external Pulse widget CSS contract: never overrides .collection-label{display:none} or .card positioning
+  // ④ Verify TIER_CSS applies only to Prism's own bar (external #ag-pulse-status-bar untouched) & never overrides .collection-label{display:none} or .card positioning
   {
     const fbMod = require('../vendor/pulse-dashboard/inline-fallback.js');
-    let injectedTierCss = '';
+    let injectedTierCss = '', injectedExtCss = '';
     const barAttrs = new Map();
     const ftAttrs = new Map();
     const extBar = {
@@ -1217,7 +1262,7 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
       hidden: false,
       shadowRoot: {
         querySelector: () => null,
-        appendChild(el) { if (el?.textContent) injectedTierCss = el.textContent; },
+        appendChild(el) { if (el?.textContent) injectedExtCss = el.textContent; },
       },
       getAttribute: (k) => barAttrs.get(k) ?? null,
       setAttribute: (k, v) => barAttrs.set(k, String(v)),
@@ -1226,6 +1271,8 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
     };
     const ft = {
       isConnected: true,
+      children: [],
+      appendChild(c) { this.children.push(c); c.parentElement = this; },
       getAttribute: (k) => ftAttrs.get(k) ?? null,
       setAttribute: (k, v) => ftAttrs.set(k, String(v)),
       removeAttribute: (k) => ftAttrs.delete(k),
@@ -1234,8 +1281,39 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
     const pDoc = {
       hidden: false,
       documentElement: { getAttribute: () => 'zh-CN' },
-      body: {},
-      createElement: (tag) => ({ tagName: tag, setAttribute() {}, textContent: '' }),
+      body: { appendChild() {}, contains: () => true },
+      createElement: (tag) => {
+        const attrs = new Map();
+        const kids = [];
+        return {
+          tagName: String(tag).toUpperCase(),
+          isConnected: true,
+          style: { setProperty() {}, removeProperty() {} },
+          setAttribute(k, v) { attrs.set(String(k), String(v)); },
+          getAttribute(k) { return attrs.get(String(k)) ?? null; },
+          removeAttribute(k) { attrs.delete(String(k)); },
+          hasAttribute(k) { return attrs.has(String(k)); },
+          appendChild(c) { kids.push(c); return c; },
+          attachShadow() {
+            return {
+              getElementById: () => null,
+              querySelector: () => null,
+              querySelectorAll: () => [],
+              appendChild(el) {
+                const txt = el?.textContent || '';
+                const ti = txt.indexOf('[hidden]{display:none!important}:host{--e:cubic-bezier');
+                if (ti >= 0) injectedTierCss = txt.slice(ti);
+                return el;
+              },
+            };
+          },
+          querySelector: () => null,
+          querySelectorAll: () => [],
+          getBoundingClientRect: () => ({ width: 180, height: 24 }),
+          children: kids,
+          childNodes: kids,
+        };
+      },
       querySelector: (sel) => (sel.includes('agy-composer-footer') ? ft : sel.includes('conversation-view') ? {} : null),
       querySelectorAll: (sel) => (sel.includes('ag-pulse-status-bar') ? [extBar] : []),
       contains: () => true,
@@ -1248,7 +1326,8 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
       removeEventListener() {},
     };
     const ctl = fbMod.createTelemetryController({ window: pWin, document: pDoc });
-    ctl.sync({ telemetryModule: 'auto', language: 'zh-CN' });
+    ctl.sync({ telemetryModule: 'on', language: 'zh-CN' });
+    assert.equal(injectedExtCss, '', 'v1.1.0: external #ag-pulse-status-bar shadowRoot must receive 0 TIER_CSS');
     assert.ok(injectedTierCss.includes(':where(.bar>.chip>*:not(.context-ring):not(svg))'), 'TIER_CSS must downgrade chip children with :where() (0,0,0 specificity)');
     assert.ok(injectedTierCss.includes('[hidden]{display:none!important}'), 'TIER_CSS must reinforce [hidden]{display:none!important}');
     assert.equal(injectedTierCss.includes('display:inline-flex'), false, 'TIER_CSS must not inject display:inline-flex onto external widget children');
@@ -1330,7 +1409,7 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
     activeBar = mkExtBar('ag-pulse-status-bar-1');
     await new Promise((r) => setTimeout(r, 70));
     assert.equal(observedEls[0], activeFt, 'waitTimerDone() yielding to late external bar must bind ResizeObserver to footer');
-    assert.equal(activeBar.hasStyle(), true, 'Late external bar must receive TIER_CSS style[data-pt="1"]');
+    assert.equal(activeBar.hasStyle(), false, 'v1.1.0: late external bar must NEVER receive TIER_CSS style[data-pt="1"]');
 
     // Simulate SPA conversation switch: old footer detached, new footer + fresh external bar mounted
     activeFt.isConnected = false;
@@ -1343,9 +1422,9 @@ test('Red-team regressions: wide rebound (reducedMotion=false), narrower restore
 
     assert.ok(disconnectedCount >= 1, 'Session switch rebuilding footer must disconnect stale ResizeObserver');
     assert.equal(observedEls[observedEls.length - 1], newFt, 'Session switch must rebind ResizeObserver to rebuilt footer');
-    assert.equal(newBar.hasStyle(), true, 'Rebuilt external bar must receive style[data-pt="1"]');
+    assert.equal(newBar.hasStyle(), false, 'v1.1.0: rebuilt external bar must NEVER receive style[data-pt="1"]');
     assert.equal(newFt.getAttribute('data-t'), '1 2', 'Rebuilt narrow footer must immediately compute decoupled outer footerTier "1 2"');
-    assert.equal(newBar.getAttribute('data-t'), '1 2 3 4 5', 'Rebuilt narrow bar must immediately compute tier 5');
+    assert.equal(newBar.getAttribute('data-t'), null, 'v1.1.0: rebuilt external bar must NEVER be stamped with Prism data-t');
     ctl.destroy();
   }
 });
@@ -4110,7 +4189,7 @@ test('Issue #283: composer="off" unseals .surface-composer-card stacking context
     'html[data-ag-cs-style] .surface-composer-card{z-index:auto!important}',
     'html[data-ag-cs-style] :is(.agy-composer-footer,[data-testid="input-box-bottom-toolbar"]){position:relative!important;z-index:32!important}',
     'html[data-ag-cs-style] [data-testid="input-box-bottom-toolbar"]{pointer-events:none!important}',
-    'html[data-ag-cs-style] :is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar):not([data-layout="blocked"]){z-index:36!important}',
+    'html[data-ag-cs-style] :is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([data-layout="blocked"]){z-index:36!important}',
   ];
   for (const rule of expectedComposerIndependentRules) {
     assert.ok(

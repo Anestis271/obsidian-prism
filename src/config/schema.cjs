@@ -176,6 +176,7 @@ const CONFIG_SCHEMA = {
   configVersion: Object.freeze({ type: 'integer', default: 1, min: 1, max: 10, inValidators: false }),
   autoPromptCdpRelaunch: Object.freeze({ type: 'boolean', optional: true, strictBoolean: true, inValidators: false }),
   autoRelaunchOnBareLaunch: Object.freeze({ type: 'boolean', optional: true, strictBoolean: true, inValidators: false }),
+  compatSeeded: Object.freeze({ type: 'boolean', optional: true, strictBoolean: true, inValidators: false }),
   themeId: Object.freeze({ type: 'string', default: 'classic', maxLength: 64, customValidate: normalizeThemeId }),
   showDownloadableContent: Object.freeze({ type: 'boolean', default: true, stringBoolMode: 'notOff' }),
   hiddenDockTabs: Object.freeze({ type: 'string', default: '', maxLength: 64, customValidate: normalizeHiddenDockTabs }),
@@ -438,6 +439,7 @@ function createFreshInstallConfig(overrides = {}) {
   return reconcileConfigAliases({
     ...DEFAULT_CONFIG,
     configVersion: FRESH_INSTALL_CONFIG_VERSION,
+    compatSeeded: false,
     mascot: 'off',
     homeGlow: false,
     homeRipple: false,

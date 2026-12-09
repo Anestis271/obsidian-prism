@@ -551,21 +551,53 @@ const TELEMETRY_REMOVE_EXPRESSION = `(() => {
   try { (window.__agPrism || window.__agClaudeStyle)?.detachTelemetry?.(); } catch {}
   try { (window.__agCsPulseBridgeInst || globalThis.__agCsPulseBridgeInst)?.destroy?.(); } catch {}
   try { (window.__agPrismTelemetry || globalThis.__agPrismTelemetry)?.destroy?.(); } catch {}
-  try { document.querySelectorAll?.('[data-ag-prism-fallback="1"],style[data-pv-static="1"]')?.forEach?.((n) => n.remove()); } catch {}
   try {
     document.querySelectorAll?.('#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],[data-ag-prism-fallback="1"],#ag-pulse-status-bar,[data-ag-pulse-bar="true"]')?.forEach?.((host) => {
-      host?.removeAttribute?.('data-t');
-      host?.removeAttribute?.('data-wide');
-      host?.shadowRoot?.querySelectorAll?.('style[data-pv-static="1"],style[data-pt="1"]')?.forEach?.((n) => n.remove());
+      if (host?.id !== 'ag-pulse-status-bar' && host?.getAttribute?.('data-ag-pulse-bar') !== 'true') {
+        host?.removeAttribute?.('data-t');
+        host?.removeAttribute?.('data-wide');
+      }
+      host?.shadowRoot?.querySelectorAll?.('style[data-pv-static="1"],style[data-pt="1"],style[data-ag-cs-pulse-style="1"],[data-ag-cs-pulse-injected="1"]')?.forEach?.((n) => n.remove());
+      host?.shadowRoot?.querySelectorAll?.('[data-pv-mf="1"]')?.forEach?.((n) => { n.removeAttribute?.('data-pv-mf'); if (n.hidden) n.hidden = false; });
     });
   } catch {}
+  try { document.querySelectorAll?.('[data-ag-prism-fallback="1"],style[data-pv-static="1"]')?.forEach?.((n) => n.remove()); } catch {}
   try {
     document.querySelectorAll?.('[data-ag-prism-hidden="1"]')?.forEach?.((el) => {
       el.removeAttribute('data-ag-prism-hidden');
+      const os = el.getAttribute?.('data-ag-prism-orig-st');
+      const od = el.getAttribute?.('data-ag-prism-orig-disp');
+      const op = el.getAttribute?.('data-ag-prism-orig-pos');
       const st = el.style;
-      if (st && typeof st.removeProperty === 'function') {
-        ['display','position','left','top','width','height','opacity','pointer-events','visibility','overflow'].forEach((p) => st.removeProperty(p));
+      if (st) {
+        if (typeof st.removeProperty === 'function') {
+          ['display','position','left','top','width','height','opacity','pointer-events','visibility','overflow'].forEach((p) => st.removeProperty(p));
+        } else {
+          st.display = st.position = st.left = st.top = st.width = st.height = st.opacity = st.pointerEvents = st.visibility = st.overflow = '';
+        }
+        let restored = false;
+        if (os) {
+          try {
+            const arr = JSON.parse(os);
+            if (Array.isArray(arr)) {
+              restored = true;
+              arr.forEach((item) => {
+                if (!Array.isArray(item) || !item[0]) return;
+                const p = String(item[0]), v = String(item[1] ?? ''), pri = String(item[2] || '');
+                if (typeof st.setProperty === 'function') st.setProperty(p, v, pri);
+                else st[p.replace(/-([a-z])/g, (_, c) => c.toUpperCase())] = v;
+              });
+            }
+          } catch {}
+        }
+        if (!restored) {
+          if (od) { if (typeof st.setProperty === 'function') st.setProperty('display', od, ''); else st.display = od; }
+          if (op) { if (typeof st.setProperty === 'function') st.setProperty('position', op, ''); else st.position = op; }
+        }
       }
+      if (os !== null && os !== undefined) el.removeAttribute?.('data-ag-prism-orig-st');
+      if (od !== null && od !== undefined) el.removeAttribute?.('data-ag-prism-orig-disp');
+      if (op !== null && op !== undefined) el.removeAttribute?.('data-ag-prism-orig-pos');
     });
   } catch {}
   for (const k of ['__agPrismTelemetry','__agVialCore','__agPrismCapsuleSkin','__agCsSideQuestionCid','__agPrismSqStoreRef','__agCsPulseVialBridge','__agCsPulseBridgeInst','__agPrismMetricsBridge','__agPulseExternalBridge','__agCsPulseCardLayout','__agCsTelemetrySpeedCard']) {
@@ -573,10 +605,9 @@ const TELEMETRY_REMOVE_EXPRESSION = `(() => {
     try { delete globalThis[k]; } catch {}
   }
   try {
-    if (typeof window !== 'undefined' && window && !window.__agPulseDispose) {
-      try { window.__agPulseRuntimeBridge?.dispose?.(); } catch {}
-      try { delete window.__agPulseRuntimeBridge; delete globalThis.__agPulseRuntimeBridge; } catch {}
-      try { delete window.__agPulseRuntimeOwner; delete globalThis.__agPulseRuntimeOwner; } catch {}
+    const extActive = Boolean(typeof window !== 'undefined' && window && (window.__agPulseDispose || (window.agPulseHost && !window.agPulseHost.__prismFallback)));
+    if (typeof window !== 'undefined' && window && !extActive && window.__agPulseInlineInstalled === true) {
+      window.__agPulseInlineInstalled = false;
     }
   } catch {}
   return { ok: true, status: 'off' };

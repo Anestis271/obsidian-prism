@@ -5745,3 +5745,143 @@ test('Conflict circuit breaker preserves rollback snapshots for unconflicted att
     }
   }
 });
+
+test('Scheme X P0 #1: compatSeeded=true + hostLocalization=off yields TRUE 0 B Ch4/Ch4.5 bypass & zero isolated-world pause while legacy off preserves reverse-English', async () => {
+  // 1) Builder & asset gates for compatSeeded=true + hostLocalization='off'
+  const compatCfg = { ...cdp.DEFAULT_CONFIG, compatSeeded: true, hostLocalization: 'off', language: 'zh-CN' };
+  assert.equal(cdp.shouldEnableHostI18n(compatCfg), false);
+  assert.equal(cdp.shouldEnableSwarmI18n(compatCfg), false);
+  assert.equal(cdp.getHostI18nDictionaryPath(compatCfg), '');
+  assert.deepEqual(cdp.readCompiledHostI18nAssets({ config: compatCfg, noDiskCache: true }), {
+    minRuntime: '',
+    dictRaw: '',
+    codeHash: '',
+  });
+  assert.equal(cdp.buildHostI18nExpression(compatCfg, null, { noDiskCache: true }), '');
+  assert.equal(cdp.buildSwarmI18nExpression(compatCfg, null, { noDiskCache: true }), '');
+  assert.equal(cdp.shouldEnableHostI18n({ compatSeeded: true, hostLocalization: 'off', language: 'auto' }), false);
+  assert.equal(cdp.shouldEnableHostI18n({ compatSeeded: true, hostLocalization: 'off', language: 'en' }), false);
+
+  // User explicitly re-enabling hostLocalization ('on'/'auto') resumes Ch4/Ch4.5 normally
+  assert.equal(cdp.shouldEnableHostI18n({ compatSeeded: true, hostLocalization: 'on', language: 'zh-CN' }), true);
+  assert.equal(cdp.shouldEnableSwarmI18n({ compatSeeded: true, hostLocalization: 'on', language: 'zh-CN' }), true);
+
+  // 2) Legacy user (compatSeeded undefined or false) with hostLocalization='off' MUST preserve reverse-English Ch4
+  for (const legacyCfg of [
+    { hostLocalization: 'off', language: 'zh-CN' },
+    { compatSeeded: false, hostLocalization: 'off', language: 'zh-CN' },
+  ]) {
+    assert.equal(cdp.shouldEnableHostI18n(legacyCfg), true);
+    assert.equal(cdp.shouldEnableSwarmI18n(legacyCfg), false);
+    assert.equal(path.basename(cdp.getHostI18nDictionaryPath(legacyCfg)), 'zh-CN.json');
+    const assets = cdp.readCompiledHostI18nAssets({ config: legacyCfg, noDiskCache: true });
+    assert.ok(assets.minRuntime.length > 0 && assets.dictRaw.length > 0 && assets.codeHash.length > 0);
+    assert.ok(cdp.buildHostI18nExpression(legacyCfg, null, { noDiskCache: true }).length > 100000);
+  }
+
+  // 3) session-heal-channels + channel-sync-engine + inject.js never pause isolated world when compatSeeded=true + hostLocalization='off', and resume if previously paused
+  const { PrismDaemon } = await import('../sidecars/daemon/main.mjs');
+  const { planChannelsForHeal } = await import('../src/daemon/session-heal-channels.mjs');
+  const { runBroadcastConfigRefresh } = await import('../src/daemon/channel-sync-engine.mjs');
+  const { _createFastConfigRefreshBroadcaster } = require(path.join(ROOT, 'inject.js'));
+
+  const isoCalls = [];
+  const makeDaemonEntry = (paused) => ({
+    wsUrl: 'ws://compat-bypass-1',
+    pageId: 'p-compat-1',
+    url: 'vscode-file://vscode-app/workbench.html',
+    title: 'Antigravity',
+    mainFrameId: 'MAIN_F',
+    hasFrameTree: true,
+    sidebarDocument: 1,
+    sidebarHostVerified: true,
+    healthyStreak: 1,
+    isolatedHostI18nPaused: paused,
+    isolatedHostI18nNoExtCtxs: new Set(),
+    contextFrames: new Map([
+      [1, { frameId: 'MAIN_F', isDefault: true, type: 'default' }],
+      [2, { frameId: 'MAIN_F', isDefault: false, type: 'isolated' }],
+    ]),
+    channelStates: Object.create(null),
+    scriptId: 'ch1-1',
+    hostI18nScriptId: null,
+    hostI18nMounted: false,
+    session: {
+      closed: false,
+      send: async (method, params) => {
+        if (method === 'Runtime.evaluate' && params?.contextId === 2) {
+          const isPause = params.expression === cdp.ISOLATED_HOST_I18N_PAUSE_EXPRESSION;
+          const isResume = params.expression === cdp.ISOLATED_HOST_I18N_RESUME_EXPRESSION;
+          isoCalls.push({ isPause, isResume });
+          return { result: { value: isPause ? { ok: true, detected: true, paused: true } : { ok: true, resumed: true } } };
+        }
+        return {};
+      },
+      evaluate: async (expr) => {
+        if (typeof expr === 'string' && expr.includes('hasHostI18n')) {
+          return { ready: true, isHostDom: true, hasPrism: true, hasStyle: true, hasRuntime: true, hasHostI18n: false, codeHash: 'h1' };
+        }
+        return { ok: true, refreshed: true };
+      },
+    },
+  });
+
+  const daemon = new PrismDaemon({ rootDir: ROOT, silent: true, enableStorageGuardTimer: false, enableAutoUpdateTimer: false, bundleCachePath: false });
+  daemon.cdp = { ...cdp, readConfig: () => ({ ...compatCfg, omniModule: 'off', sidebarStudio: 'off', thoughtTranslate: 'off', inlineDiff: 'off', wallpaper: 'off', promptSuggester: 'off', periodicModelPicker: 'off', mascot: 'off', homeLayout: 'default', telemetryModule: 'off', effortSliderModule: 'off', workbenchEnhancer: 'off', contextMenu: false, projectPartitions: 'off', visualAccents: 'off', sidePanelVerticalTabs: 'off', customCss: 'off', promptEnhancer: 'off', contextGuard: 'off', composerDrafts: 'off', hostPerf: 'off' }) };
+  daemon.injectExpr = '(() => ({ status: "ok" }))()';
+  daemon.codeHash = 'h1';
+
+  const cleanEntry = makeDaemonEntry(false);
+  const planClean = planChannelsForHeal(daemon.channelOrchestrator, cleanEntry, compatCfg, { hasHostI18n: false }, Date.now());
+  const hiPlanClean = planClean.items.find((it) => it.spec.id === 'hostI18n');
+  assert.equal(hiPlanClean.enabled, false);
+  assert.equal(hiPlanClean.needsHeal, false);
+  assert.equal(hiPlanClean.hostI18nMeta.needsIsoSync, false);
+
+  daemon.sessions.set(cleanEntry.wsUrl, cleanEntry);
+  await daemon.verifyAndHealEntry(cleanEntry, true);
+  assert.equal(isoCalls.filter((c) => c.isPause).length, 0, 'verifyAndHealEntry must NEVER pause isolated world for compatSeeded=true + off');
+
+  await runBroadcastConfigRefresh(daemon.channelOrchestrator);
+  assert.equal(isoCalls.filter((c) => c.isPause).length, 0, 'runBroadcastConfigRefresh must NEVER pause isolated world for compatSeeded=true + off');
+
+  // If previously paused, heal and broadcast must resume isolated world cleanly
+  const pausedEntry = makeDaemonEntry(true);
+  const planPaused = planChannelsForHeal(daemon.channelOrchestrator, pausedEntry, compatCfg, { hasHostI18n: false }, Date.now());
+  const hiPlanPaused = planPaused.items.find((it) => it.spec.id === 'hostI18n');
+  assert.equal(hiPlanPaused.hostI18nMeta.needsIsoSync, true);
+
+  daemon.sessions.clear();
+  daemon.sessions.set(pausedEntry.wsUrl, pausedEntry);
+  await daemon.verifyAndHealEntry(pausedEntry, true);
+  assert.equal(pausedEntry.isolatedHostI18nPaused, false);
+  assert.ok(isoCalls.some((c) => c.isResume), 'verifyAndHealEntry must resume previously paused isolated world');
+
+  isoCalls.length = 0;
+  pausedEntry.isolatedHostI18nPaused = true;
+  await runBroadcastConfigRefresh(daemon.channelOrchestrator);
+  assert.equal(pausedEntry.isolatedHostI18nPaused, false);
+  assert.ok(isoCalls.some((c) => c.isResume), 'runBroadcastConfigRefresh must resume previously paused isolated world');
+
+  // inject.js fast broadcaster must also bypass pause and resume if previously paused
+  const injectEntry = makeDaemonEntry(true);
+  isoCalls.length = 0;
+  const attached = new Map([['p1', injectEntry]]);
+  const broadcaster = _createFastConfigRefreshBroadcaster({
+    attached,
+    readConfig: () => ({ ...compatCfg, omniModule: 'off', sidebarStudio: 'off', thoughtTranslate: 'off', inlineDiff: 'off', periodicModelPicker: 'off', mascot: 'off' }),
+    buildInjectExpression: () => '(() => ({ status: "ok" }))()',
+    buildConfigRefreshExpression: () => '(() => ({ refreshed: true }))()',
+    shouldEnableHostI18n: cdp.shouldEnableHostI18n,
+    buildHostI18nExpression: cdp.buildHostI18nExpression,
+    getThoughtHooks: () => ({ shouldEnable: () => false, buildExpression: () => '', removeExpression: '' }),
+    getInlineDiffHooks: () => ({ buildExpression: () => '', removeExpression: '' }),
+    shouldEnablePeriodicPicker: () => false,
+    shouldEnableMascot: () => false,
+    getRuntimeChannelCdp: () => null,
+  });
+  await broadcaster();
+  assert.equal(isoCalls.filter((c) => c.isPause).length, 0, 'inject.js fast broadcaster must NEVER pause isolated world');
+  assert.ok(isoCalls.some((c) => c.isResume), 'inject.js fast broadcaster must resume previously paused isolated world');
+  assert.equal(injectEntry.isolatedHostI18nPaused, false);
+});

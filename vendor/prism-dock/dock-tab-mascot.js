@@ -116,7 +116,8 @@ function renderMascot(ct,x){
     x?.onTabCleanup?.(rmBond);
   }
   const db=M(x,'button',{type:'button',class:'prism-btn-danger-ghost',text:tr(x,'masDisableBtn'),'data-prism-action':'disable-mascot','data-mascot-disable':'1',on:{click:(e)=>{e?.stopPropagation?.();closeSt();const fn=x?.disableModuleWithUndo?(o)=>x.disableModuleWithUndo(o):/* CH20_ELIDE_START */(o)=>gB(x)?.disableModuleWithUndo?.({ctx:x,...o})/* CH20_ELIDE_END */;void fn({moduleId:'mascot',moduleLabel:tr(x,'tabMascot'),fallbackTab:x?.state?.lastCoreTab||'appearance',onAfterDisable:closeSt});}}});
-  const ft=M(x,'footer',{class:'prism-quiet-strip','data-prism-group':'mascot-footer','data-dock-section':'mascot-footer','data-prism-key':'mascot-disable','data-field-id':'mascot-disable'},[M(x,'p',{class:'prism-quiet-note',text:tr(x,'masFooterNote')}),db]);
+  const tpH=tr(x,'tpSwitchHint');
+  const ft=M(x,'footer',{class:'prism-quiet-strip','data-prism-group':'mascot-footer','data-dock-section':'mascot-footer','data-prism-key':'mascot-disable','data-field-id':'mascot-disable'},[M(x,'p',{class:'prism-quiet-note',text:tr(x,'masFooterNote')+(tpH&&tpH!=='tpSwitchHint'?' · '+tpH:'')}),db]);
   const rt=M(x,'div',{class:'prism-tab-body','data-prism-tab':'mascot'},[gS,gCdx,gT,ft]);
   x?.renderSlots?.(rt,'mascot');ct.appendChild(rt);
 }

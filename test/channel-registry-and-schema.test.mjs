@@ -570,8 +570,6 @@ test('Phase 4D: settings-panel schema aligns with schema.cjs, cdp.js prunes 8 zo
     '__agPrismSidebarLastStartFallback',
     '__agPrismSidebarLastSendFallback',
     '__agPulseExternalBridge',
-    '__agPulseRuntimeBridge',
-    '__agPulseRuntimeOwner',
     '__agPrismMetricsBridge',
     '__agPrismSvgUtil',
     '__agPrismRipple',
@@ -581,14 +579,20 @@ test('Phase 4D: settings-panel schema aligns with schema.cjs, cdp.js prunes 8 zo
     '__agPrismOmniDisableAutoBoot',
     '__agPrismResolveInlineDiff',
   ];
-  const remWin = { document: remDoc };
+  const remWin = {
+    document: remDoc,
+    __agPulseRuntimeBridge: { dispose() { bridgeDisposed = true; } },
+    __agPulseRuntimeOwner: 'antigravity-pulse',
+  };
   for (const k of auditedGlobals) {
-    remWin[k] = k === '__agPulseRuntimeBridge' ? { dispose() { bridgeDisposed = true; } } : 'active';
+    remWin[k] = 'active';
   }
   remWin.window = remWin;
   remWin.globalThis = remWin;
   vm.runInNewContext(cdp.REMOVE_EXPRESSION, remWin);
-  assert.equal(bridgeDisposed, true, 'REMOVE_EXPRESSION must dispose __agPulseRuntimeBridge when no external Pulse owns it');
+  assert.equal(bridgeDisposed, false, 'REMOVE_EXPRESSION must NEVER dispose external __agPulseRuntimeBridge');
+  assert.ok(remWin.__agPulseRuntimeBridge, 'REMOVE_EXPRESSION must preserve external __agPulseRuntimeBridge');
+  assert.equal(remWin.__agPulseRuntimeOwner, 'antigravity-pulse', 'REMOVE_EXPRESSION must preserve external __agPulseRuntimeOwner');
   for (const k of auditedGlobals) {
     assert.equal(remWin[k], undefined, `REMOVE_EXPRESSION must clean ${k}`);
   }
@@ -596,10 +600,10 @@ test('Phase 4D: settings-panel schema aligns with schema.cjs, cdp.js prunes 8 zo
   assert.equal(rootAttrs.get('data-theme'), 'dark', 'REMOVE_EXPRESSION must NEVER delete host documentElement[data-theme]');
 });
 
-test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 83 keys in src/config/schema.cjs', () => {
+test('Native CdpClient.cs & CdpClient.swift align 100% bidirectionally with all 84 keys in src/config/schema.cjs', () => {
   const schema = cdp.CONFIG_SCHEMA;
   const allSchemaKeys = Object.keys(schema).sort();
-  assert.equal(allSchemaKeys.length, 83, 'CONFIG_SCHEMA expected 83 keys');
+  assert.equal(allSchemaKeys.length, 84, 'CONFIG_SCHEMA expected 84 keys');
 
   const canonicalLangs = [...schema.language.values];
   const autoOnOff = ['auto', 'on', 'off'];
@@ -767,7 +771,7 @@ test('settings-panel PRISM_SETTINGS_SCHEMA stays 100% in sync with all non-dockO
   const panelSchema = settingsPanel.PRISM_SETTINGS_SCHEMA;
 
   const INTERNAL_ALIASES = new Set(['lang', 'homeMode', 'ripple', 'composer', 'promptStyle', 'sidebar']);
-  const DAEMON_ONLY_KEYS = new Set(['pollIntervalMs', 'configVersion', 'autoPromptCdpRelaunch', 'autoRelaunchOnBareLaunch']);
+  const DAEMON_ONLY_KEYS = new Set(['pollIntervalMs', 'configVersion', 'autoPromptCdpRelaunch', 'autoRelaunchOnBareLaunch', 'compatSeeded']);
   const RUNTIME_TOGGLE_KEYS = new Set(['themeOverride', 'themeId', 'showDownloadableContent', 'hiddenDockTabs', 'prismDockPinned']);
   const DOCK_ONLY_KEYS = new Set([
     'userBubbleStyle', 'permissionIconTone', 'uiFontSize',
@@ -862,6 +866,7 @@ test('Fresh install configVersion=2 restrained defaults vs legacy minimal config
 
   const fresh = schemaMod.createFreshInstallConfig();
   assert.equal(fresh.configVersion, 2);
+  assert.equal(fresh.compatSeeded, false);
   assert.equal(fresh.mascot, 'off');
   assert.equal(fresh.homeGlow, false);
   assert.equal(fresh.homeRipple, false);
@@ -894,12 +899,14 @@ test('Fresh install configVersion=2 restrained defaults vs legacy minimal config
     const created = freshStore.ensureConfigExists();
     assert.equal(created.created, true);
     assert.equal(created.config.configVersion, 2);
+    assert.equal(created.config.compatSeeded, false);
     assert.equal(created.config.mascot, 'off');
     assert.equal(created.config.hiddenDockTabs, 'wallpaper,mascot,ai');
     assert.deepEqual(created.config.features, { wallpaper: false, mascot: false, ai: false });
     const secondCall = freshStore.ensureConfigExists();
     assert.equal(secondCall.created, false);
     assert.equal(secondCall.config.configVersion, 2);
+    assert.equal(secondCall.config.compatSeeded, false);
 
     // Existing minimal legacy config.json without configVersion keeps mascot/homeGlow/wallpaper/AI intact
     const legacyDir = path.join(tmpDir, 'legacy');
@@ -910,6 +917,7 @@ test('Fresh install configVersion=2 restrained defaults vs legacy minimal config
     assert.equal(legacyRes.created, false);
     assert.equal(legacyRes.config.palette, 'warm');
     assert.equal(legacyRes.config.configVersion, 1);
+    assert.equal(Object.prototype.hasOwnProperty.call(legacyRes.config, 'compatSeeded'), false);
     assert.equal(legacyRes.config.mascot, 'crab');
     assert.equal(legacyRes.config.homeGlow, true);
     assert.equal(legacyRes.config.hiddenDockTabs, '');

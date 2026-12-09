@@ -64,6 +64,8 @@ function isAlwaysOnTrackable(spec) {
   return Boolean(spec?.tracksSkippedNonHost && !spec?.fields?.cdpShouldFn);
 }
 
+const isReverseHostI18nOff = (cfg) => cfg?.hostLocalization === 'off' && cfg?.compatSeeded !== true;
+
 function isPersistentChannelEnabled(orch, spec, cfg) {
   if (isAlwaysOnTrackable(spec)) return true;
   const id = spec.id;
@@ -416,7 +418,8 @@ async function applySinglePersistentChannel(orch, entry, spec, getCurrentCfg) {
   if (f.skippedField && typeof entry[f.skippedField] !== 'boolean') entry[f.skippedField] = false;
   const hadBefore = Boolean((f.scriptField && entry[f.scriptField]) || (f.mountedField && entry[f.mountedField]) || (id === 'omni' && entry.lastOmniExpr));
 
-  if (id === 'hostI18n' && cfgNow?.hostLocalization === 'off' && !entry.session.closed) {
+  const hostI18nOffNow = isReverseHostI18nOff(cfgNow);
+  if (id === 'hostI18n' && hostI18nOffNow && !entry.session.closed) {
     await orch.swarmManager.syncIsolatedHostI18n(entry, true);
   }
 
@@ -466,7 +469,7 @@ async function applySinglePersistentChannel(orch, entry, spec, getCurrentCfg) {
     resetEntryChannelState(entry, spec, false);
   }
 
-  if (id === 'hostI18n' && cfgNow?.hostLocalization !== 'off' && entry.isolatedHostI18nPaused && !entry.session.closed) {
+  if (id === 'hostI18n' && !hostI18nOffNow && entry.isolatedHostI18nPaused && !entry.session.closed) {
     await orch.swarmManager.syncIsolatedHostI18n(entry, false);
   }
 }
@@ -666,7 +669,7 @@ export async function runBroadcastConfigRefresh(orch) {
             };
             if (abortIfStale()) return;
 
-            const hostI18nOffNow = currentCfg?.hostLocalization === 'off';
+            const hostI18nOffNow = isReverseHostI18nOff(currentCfg);
             let isoPauseRes = null;
             if (hostI18nOffNow && !entry.session.closed) isoPauseRes = await orch.swarmManager.syncIsolatedHostI18n(entry, true);
             if (abortIfStale()) return;

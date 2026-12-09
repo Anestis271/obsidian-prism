@@ -993,7 +993,11 @@ test('Q&A takeover card, side-question panel, and running tasks clear Clawd masc
       },
       removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); c.parentElement = null; c.parentNode = null; return c; },
       remove() { if (this.parentElement) this.parentElement.removeChild(this); },
-      setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') node.id = String(v); },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') node.id = String(v);
+        if (k === 'class') node.className = String(v);
+      },
       getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
       hasAttribute(k) { return attrs.has(k); },
       removeAttribute(k) { attrs.delete(k); },
@@ -1286,6 +1290,10 @@ test('v3.5.1 mounts dual mascot stage, brand optical glyphs, Orchestrator crysta
       isConnected: true,
       hidden: Boolean(opts.hidden),
       shadowRoot: null,
+      attachShadow() {
+        this.shadowRoot = makeNode('div');
+        return this.shadowRoot;
+      },
       _text: opts.text || '',
       clientWidth: opts.clientWidth ?? 720,
       clientHeight: opts.clientHeight ?? 480,
@@ -1336,7 +1344,11 @@ test('v3.5.1 mounts dual mascot stage, brand optical glyphs, Orchestrator crysta
       },
       removeChild(c) { const i = children.indexOf(c); if (i >= 0) children.splice(i, 1); c.parentElement = null; c.parentNode = null; return c; },
       remove() { if (this.parentElement) this.parentElement.removeChild(this); },
-      setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') node.id = String(v); },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') node.id = String(v);
+        if (k === 'class') node.className = String(v);
+      },
       getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
       hasAttribute(k) { return attrs.has(k); },
       removeAttribute(k) { attrs.delete(k); },
@@ -1419,25 +1431,7 @@ test('v3.5.1 mounts dual mascot stage, brand optical glyphs, Orchestrator crysta
   modelPanel.appendChild(cesSec);
   body.appendChild(modelPanel);
 
-  // Simulated #ag-pulse-status-bar with open shadowRoot
-  const pulseHost = makeNode('div', { id: 'ag-pulse-status-bar' });
-  const shadowRoot = makeNode('div');
-  const ctxChip = makeNode('button', { className: 'chip', attrs: { 'data-card': 'context' } });
-  const ctxRing = makeNode('span', { id: 'context-ring' });
-  const ctxPct = makeNode('span', { id: 'context-percent', text: '42%' });
-  ctxChip.appendChild(ctxRing);
-  ctxChip.appendChild(ctxPct);
-  const ctxCard = makeNode('div', { id: 'context-card', className: 'card context-card' });
-  const ctxHeading = makeNode('div', { className: 'heading', text: '上下文窗口' });
-  const ctxTrack = makeNode('div', { id: 'context-track' });
-  const ctxFill = makeNode('div', { id: 'context-fill' });
-  ctxTrack.appendChild(ctxFill);
-  ctxCard.appendChild(ctxHeading);
-  ctxCard.appendChild(ctxTrack);
-  shadowRoot.appendChild(ctxChip);
-  shadowRoot.appendChild(ctxCard);
-  pulseHost.shadowRoot = shadowRoot;
-  body.appendChild(pulseHost);
+  // Telemetry bar is mounted dynamically inside footer by inline-fallback when standalone (__prismFallback)
 
   docRef = {
     documentElement: html,
@@ -1462,6 +1456,7 @@ test('v3.5.1 mounts dual mascot stage, brand optical glyphs, Orchestrator crysta
     location: { pathname: '/' },
     localStorage: { _m: {}, getItem(k) { return this._m[k] || null; }, setItem(k, v) { this._m[k] = String(v); } },
     agPulseHost: {
+      __prismFallback: true,
       async getMetrics() {
         return {
           speed: {
@@ -1579,8 +1574,17 @@ test('v3.5.1 mounts dual mascot stage, brand optical glyphs, Orchestrator crysta
     }
     assert.equal(html.getAttribute('data-ag-cs-sidebar-collapsed'), '1');
 
-    // 6. Pulse status bar shadowRoot bridged cleanly with vial rail & toggle button
+    // 6. Prism #ag-prism-pulse-bar mounts in footer & shadowRoot bridges cleanly with vial rail & toggle button
+    sandbox.window.__agClaudeStyle.refreshConfig({ ...cdp.DEFAULT_CONFIG, telemetryModule: 'on' });
     await new Promise((r) => setTimeout(r, 20));
+    const pulseHost = docRef.getElementById('ag-prism-pulse-bar');
+    const shadowRoot = pulseHost?.shadowRoot;
+    const ctxCard = shadowRoot?.getElementById('context-card');
+    assert.ok(pulseHost && shadowRoot && ctxCard, 'standalone inline-fallback must mount #ag-prism-pulse-bar');
+    ctxCard.hidden = false;
+    sandbox.window.__agCsPulseBridgeInst?.setVialEnabled?.(false);
+    sandbox.window.__agCsPulseBridgeInst?.setVialEnabled?.(true);
+    await sandbox.window.__agCsPulseBridgeInst?.sync?.();
     assert.equal(sandbox.window.__agClaudeStyle.getState().hasPulseBridge, true);
     assert.equal(pulseHost.getAttribute('data-pv-mode'), 'vial');
     assert.equal(ctxCard.getAttribute('data-ag-pulse-vial-mode'), 'vial');
@@ -1598,6 +1602,7 @@ test('v3.5.1 mounts dual mascot stage, brand optical glyphs, Orchestrator crysta
     assert.equal(modelPanel.querySelector('[data-testid="orchestrator-effort-bar"]'), null);
     assert.equal(modelPanel.hasAttribute('data-ag-cs-orch-active'), false);
     assert.equal(thinkTrig.querySelector('.ag-cs-thinking-spark'), null);
+    assert.equal(docRef.getElementById('ag-prism-pulse-bar'), null);
     assert.equal(pulseHost.hasAttribute('data-pv-mode'), false);
     assert.equal(ctxCard.hasAttribute('data-ag-pulse-vial-mode'), false);
     assert.equal(shadowRoot.querySelector('[data-ag-pulse-vial-toggle="1"]'), null);
@@ -1771,7 +1776,11 @@ test('v3.6.1 auto-unfolds inner thinking & tool collapsibles idempotently and dr
         return c;
       },
       remove() { if (this.parentElement) this.parentElement.removeChild(this); },
-      setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') node.id = String(v); },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') node.id = String(v);
+        if (k === 'class') node.className = String(v);
+      },
       getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
       hasAttribute(k) { return attrs.has(k); },
       removeAttribute(k) {
@@ -2189,7 +2198,11 @@ test('v3.7 orchestrates 4-tier motionLevel, Hero A~E optical transitions, dual-t
           }
         }
       },
-      setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') node.id = String(v); },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') node.id = String(v);
+        if (k === 'class') node.className = String(v);
+      },
       getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
       hasAttribute(k) { return attrs.has(k); },
       removeAttribute(k) { attrs.delete(k); },
@@ -4162,7 +4175,11 @@ test('Issue #175 / PR #114: home toolbarPlacement="top" stays compact (no 46px g
         add: (...cs) => { node.className = Array.from(new Set([...String(node.className).split(/\s+/).filter(Boolean), ...cs])).join(' '); },
         remove: (...cs) => { node.className = String(node.className).split(/\s+/).filter((c) => !cs.includes(c)).join(' '); },
       },
-      setAttribute(k, v) { attrs.set(k, String(v)); if (k === 'id') node.id = String(v); },
+      setAttribute(k, v) {
+        attrs.set(k, String(v));
+        if (k === 'id') node.id = String(v);
+        if (k === 'class') node.className = String(v);
+      },
       getAttribute(k) { return attrs.has(k) ? attrs.get(k) : null; },
       hasAttribute(k) { return attrs.has(k); },
       removeAttribute(k) { attrs.delete(k); if (k === 'id') node.id = ''; },

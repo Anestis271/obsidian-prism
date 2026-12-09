@@ -19,52 +19,70 @@
 var hasOwn = Object.prototype.hasOwnProperty;
 var ZH_CHAR_RE = /[\u4e00-\u9fa5]/;
 var EN_ALPHA_RE = /[a-zA-Z]/;
-var IGNORED_TAGS = { SCRIPT: 1, STYLE: 1, NOSCRIPT: 1, CODE: 1, PRE: 1, SVG: 1, PATH: 1, CANVAS: 1, INPUT: 1, TEXTAREA: 1, SELECT: 1, OPTION: 1, KBD: 1, IFRAME: 1, VIDEO: 1, AUDIO: 1, TITLE: 1 };
-var IGNORED_CLASSES = ['monaco-editor', 'monaco-diff-editor', 'diffOverview', 'view-lines', 'view-line', 'cdr', 'line-insert', 'line-delete', 'monaco-mouse-cursor-text', 'xterm', 'terminal', 'token', 'hljs', 'shiki', 'cm-editor', 'code-block', 'editor-instance', 'ag-cs-inline-diff-box', 'ag-cs-inline-diff-card', 'diff-editor', 'diff-view', 'diff-line', 'diff-hunk'];
-var DIFF_CLASS_SUBSTRS = ['diff-editor', 'diff-view', 'diff-line', 'diff-hunk', 'cm-editor', 'shiki', 'hljs'];
-function toLookupMap(arr) {
+function toLookupMap(input) {
+var arr = typeof input === 'string' ? input.split('|') : input;
 var map = Object.create(null);
 for (var i = 0; i < arr.length; i++) map[arr[i]] = 1;
 return map;
 }
+var _t2OwnIg = typeof WeakSet === 'function' ? new WeakSet() : null;
+function hasExtIgAttr(el) { return hasAttr(el, 'data-agi18n-ignore') && getAttr(el, 'data-agi18n-ignore') !== 'false' && !(_t2OwnIg && _t2OwnIg.has(el)); }
+function hasSkipI18nAttr(el) { return hasAttr(el, 'data-ag-owned') || hasAttr(el, 'data-ag-no-i18n') || hasExtIgAttr(el); }
+function hasAnyAttr(el, attrs) { for (var i = 0; i < attrs.length; i++) if (attrs[i] === 'data-agi18n-ignore' ? hasExtIgAttr(el) : hasAttr(el, attrs[i])) return true; return false; }
+function getTid(el) { return getAttr(el, 'data-testid'); }
+function hasStepRowAttr(el) { return hasAttr(el, 'data-step-rows') || hasAttr(el, 'data-step-index'); }
+function hasHoverCard(el) { return hasAttr(el, 'data-hover-card-popup'); }
+var MODEL_SEL_ATTRS = 'data-effort|data-ag-cs-model-submenu|data-ag-cs-orch-l2|data-ag-cs-orch-l3|data-ces-orch-row'.split('|');
+var STEP_CTL_ROLES = toLookupMap('button|menu|menuitem|tooltip|toolbar|tab|tablist');
+var IGNORED_TAGS = toLookupMap('SCRIPT|STYLE|NOSCRIPT|CODE|PRE|SVG|PATH|CANVAS|INPUT|TEXTAREA|SELECT|OPTION|KBD|IFRAME|VIDEO|AUDIO|TITLE');
+var IGNORED_CLASSES = 'monaco-editor|monaco-diff-editor|diffOverview|view-lines|view-line|cdr|line-insert|line-delete|monaco-mouse-cursor-text|xterm|terminal|token|hljs|shiki|cm-editor|code-block|editor-instance|ag-cs-inline-diff-box|ag-cs-inline-diff-card|diff-editor|diff-view|diff-line|diff-hunk'.split('|');
+var DIFF_CLASS_SUBSTRS = 'diff-editor|diff-view|diff-line|diff-hunk|cm-editor|shiki|hljs'.split('|');
 var IGNORED_CLASS_MAP = toLookupMap(IGNORED_CLASSES);
-var MODEL_SELECTOR_TESTIDS = { 'model-selector-trigger': 1, 'model-selector-effort-option': 1, 'model-selector-effort-group': 1, 'orchestrator-effort-bar': 1, 'orchestrator-picker-effort': 1 };
+var MODEL_SELECTOR_TESTIDS = toLookupMap('model-selector-trigger|model-selector-effort-option|model-selector-effort-group|orchestrator-effort-bar|orchestrator-picker-effort');
 function getModelPanelRules() { var m = resolveDefaultReverseModule(root); return (m && m.MODEL_PANEL_RULES) || null; }
 function isSafeModelPanelChromeText(t) { var r = getModelPanelRules(); return Boolean(r && r.isSafeText(t)); }
 var PRISM_OWNED_IDS = { 'ag-cs-settings-sec': 1, 'ag-prism-settings-sec': 1, 'ag-prism-pulse-bar': 1, 'ag-pulse-status-bar': 1, 'ag-prism-periodic-picker-root': 1, 'ag-prism-overlay-portal': 1 };
-var PRISM_OWNED_ATTRS = ['data-ag-prism-pulse-bar', 'data-ag-prism-ui', 'data-ag-cs-ui', 'data-ag-no-i18n', 'data-ag-owned', 'data-ces-part', 'data-ag-prism-sidebar-owned', 'data-ag-prism-omni-owned', 'data-ag-prism-fallback', 'data-ag-prism-overlay'];
+var PRISM_OWNED_ATTRS = 'data-ag-prism-pulse-bar|data-ag-prism-ui|data-ag-cs-ui|data-ag-no-i18n|data-ag-owned|data-ces-part|data-ag-prism-sidebar-owned|data-ag-prism-omni-owned|data-ag-prism-fallback|data-ag-prism-overlay|data-agi18n-ignore'.split('|');
 var PRISM_CLASS_PREFIXES = ['ag-cs-', 'ag-prism-', 'ag-v2-', 'ag-omni-', 'ag-ss-', 'ag-pp-', 'ces-', 'ag-anim-'];
-var EXTERNAL_OWNED_IDS = { 'agy-theme-switcher': 1, 'agy-theme-menu': 1, 'antigravity-quota-widget': 1, 'antigravity-translation-audit': 1, 'ag-usage-monitor-capsule': 1, 'ag-usage-monitor-portal': 1 };
-var EXTERNAL_OWNED_ATTRS = ['data-agy-hans-ui', 'data-ag-pulse-bar'];
-var EXTERNAL_OWNED_TESTIDS = { 'agy-context-ring-trigger': 1, 'agy-speed-stats-trigger': 1, 'agy-context-popup': 1, 'agy-subagent-popover': 1, 'agy-stats-popup': 1 };
-var CHAT_PROSE_CLASSES = ['prose', 'markdown-body', 'chat-markdown-message', 'rendered-markdown'];
+var EXTERNAL_OWNED_IDS = toLookupMap('agy-theme-switcher|agy-theme-menu|antigravity-quota-widget|antigravity-translation-audit|ag-usage-monitor-capsule|ag-usage-monitor-portal|agi18n-language-row|agi18n-language-popover|agi18n-ide-appearance-sec|rtl-topbar-wrapper|rtl-dropdown-panel|antigravity-rtl-statusbar-btn|antigravity-rtl-settings-panel|gemini-neko-stats-bar|gemini-neko-pet-root|easyag-context-monitor|ag-office-container-v6|ag-office-container-v5|agp-load-toast|ag-context-meter|ag-om-main-capsule-host|agy-capsule-host|acm-cdp-composer-host|acm-cdp-topbar-host');
+var EXTERNAL_OWNED_ATTRS = 'data-agy-hans-ui|data-ag-pulse-bar|data-agy-zhcn-pack-panel|data-agy-zhcn-pack-toast|data-agy-zhcn-pack-tooltip|data-agy-zhcn-pack-menu|data-agy-powertools-root'.split('|');
+var EXTERNAL_OWNED_TESTIDS = toLookupMap('agy-context-ring-trigger|agy-speed-stats-trigger|agy-context-popup|agy-subagent-popover|agy-stats-popup');
+var CHAT_PROSE_CLASSES = 'prose|markdown-body|chat-markdown-message|rendered-markdown'.split('|');
 var CHAT_PROSE_CLASS_MAP = toLookupMap(CHAT_PROSE_CLASSES);
-var CHAT_PROSE_ATTRS = ['data-markdown-root', 'data-message-content', 'data-message-id'];
+var CHAT_PROSE_ATTRS = 'data-markdown-root|data-message-content|data-message-id'.split('|');
 var CHAT_PROSE_TESTIDS = { 'user-message': 1, 'assistant-message': 1, 'user-message-bubble': 1, 'user-message-content': 1, 'user-input-step': 1, 'planner-response-text': 1, 'artifact-view': 1, 'side-question-panel': 1, 'side-question-conversation': 1, 'subagent-tab-conversation': 1, 'terminal-output': 1, 'background-task-command': 1, 'entity-pill': 1, 'attached-context-pill': 1, 'user-message-document-chip': 1, 'artifact-card': 1, 'bubble-artifact-card': 1 };
-var INTERACTIVE_CHAT_TESTIDS = { 'permissions-selector-trigger': 1, 'plan-command-fyi-alert': 1, 'changed-files-card-header': 1, 'worked-for-collapsible': 1, 'tool-group-collapsible': 1, 'step-plan-chip': 1, 'thinking-collapsible-trigger': 1 };
+var INTERACTIVE_CHAT_TESTIDS = toLookupMap('permissions-selector-trigger|plan-command-fyi-alert|changed-files-card-header|worked-for-collapsible|tool-group-collapsible|step-plan-chip|thinking-collapsible-trigger');
 var USER_CONTENT_BOUNDARY = {
-testids: { 'conversation-list-sidebar': 1, 'conversation-row-sidebar': 1, 'project-header': 1, 'workspace-switcher': 1, 'home-greeting': 1, 'conversation-navigator': 1, 'editor-tabs': 1, 'file-tabs': 1, 'file-tab': 1, 'editor-tab': 1, 'commentable-content': 1 },
-classes: ['tabs-container', 'tab-label', 'monaco-icon-label', 'editor-tabs', 'file-tabs'],
-attrs: ['data-resource-name', 'data-uri', 'data-file-path', 'data-file-href', 'data-omni-path'],
+testids: toLookupMap('conversation-list-sidebar|conversation-row-sidebar|project-header|workspace-switcher|home-greeting|conversation-navigator|editor-tabs|file-tabs|file-tab|editor-tab|commentable-content'),
+classes: 'tabs-container|tab-label|monaco-icon-label|editor-tabs|file-tabs'.split('|'),
+attrs: 'data-resource-name|data-uri|data-file-path|data-file-href|data-omni-path'.split('|'),
 };
 var USER_CONTENT_CLASS_MAP = toLookupMap(USER_CONTENT_BOUNDARY.classes);
 var _MSBD = 128;
-var TRANSLATABLE_ATTRS = ['title', 'placeholder', 'aria-label', 'data-tooltip', 'alt', 'aria-description'];
+var FAST_ATTRS = 'title|placeholder|aria-label|data-tooltip|aria-description'.split('|');
+var TRANSLATABLE_ATTRS = 'title|placeholder|aria-label|data-tooltip|alt|aria-description'.split('|');
 var EXTERNAL_GLOBAL_SIGNATURE_GROUPS = [
-{ provider: 'antigravity-cn-community', keys: ['__agySidebarDragFixInstalled'] },
-{ provider: 'yuexps/Antigravity-Hans', keys: ['__antigravityZhPatchInstalled', '__antigravityZhSetLang', '__antigravityZhPatchObserver'] },
-{ provider: 'yiheng8023', keys: ['__AGY_I18N_INITIALIZED__', '__AGY_I18N_DATA__', '__AGY_CREATE_ENGINE__', '__AGY_SWARM_I18N__', '__AGY_I18N__'] },
-{ provider: '3169657175', keys: ['__agyI18n', '__agyTranslateEnhancementText'] },
-{ provider: 'renkeshui', keys: ['__antigravity_i18n_runner_active', '__ANTIGRAVITY_I18N_DATA__', '__ANTIGRAVITY_REVERSE_MAP__'] },
-{ provider: 'nianshou555qiansui', keys: ['__ag_hanhua_engine__'] },
-{ provider: 'Ace2025001', keys: ['__AGY_ZHCN__', '__AGY_ZHCN_LOOKUP__'] },
-{ provider: 'Zero-Touch', keys: ['__antigravityZh', '__antigravityZhDict'] },
-{ provider: 'yunjuanyunshu', keys: ['__AG_ZH__'] },
-{ provider: 'agy-powertools', keys: ['__agyLocalization'] },
-{ provider: 'generic-external', keys: ['__ANTIGRAVITY_CN__', '__ANTIGRAVITY_I18N__', '__AG_I18N__', '__AG_CN_PATCH__', '__AGY_CN__', '__I18N_PATCHED__'] },
+['antigravity-cn-community', '__agySidebarDragFixInstalled'],
+['yuexps/Antigravity-Hans', '__antigravityZhPatchInstalled|__antigravityZhSetLang|__antigravityZhPatchObserver'],
+['yiheng8023', '__AGY_I18N_INITIALIZED__|__AGY_I18N_DATA__|__AGY_CREATE_ENGINE__|__AGY_SWARM_I18N__|__AGY_I18N__'],
+['3169657175', '__agyI18n|__agyTranslateEnhancementText'],
+['renkeshui', '__antigravity_i18n_runner_active|__ANTIGRAVITY_I18N_DATA__|__ANTIGRAVITY_REVERSE_MAP__'],
+['nianshou555qiansui', '__ag_hanhua_engine__'],
+['Ace2025001', '__AGY_ZHCN__|__AGY_ZHCN_LOOKUP__'],
+['Zero-Touch', '__antigravityZh|__antigravityZhDict'],
+['yunjuanyunshu', '__AG_ZH__'],
+['agy-powertools', '__agyLocalization'],
+['antigravity-langpack', '__AGI18N_RUNTIME__|__AGI18N_BOOT__'],
+['antigravity-yijianhanhua', '__AGY_ZH_ACTIVE__|__AGY_ZH_DEBUG__'],
+['antigravity2-cn', '__agCnRuntimeStart'],
+['easyag-i18n', '__easyagI18n'],
+['gravitybox-i18n', '__GRAVITYBOX_ENGINE_V1__'],
+['antigravity-proxy-i18n', '__AGP_I18N_ENGINE__'],
+['antigravity-rtl', '__antigravityRtlCore'],
+['generic-external', '__ANTIGRAVITY_CN__|__ANTIGRAVITY_I18N__|__AG_I18N__|__AG_CN_PATCH__|__AGY_CN__|__I18N_PATCHED__'],
 ];
-var KNOWN_EXTERNAL_ATTRS = ['data-agy-i18n', 'data-ag-cn', 'data-i18n-patched', 'data-translated'];
-var CHROME_ZH_ANCHORS = { 设置: 1, 偏好设置: 1, 新建对话: 1, 扩展: 1, 终端: 1, 源代码管理: 1, 工作区: 1, 视图: 1, 窗口: 1, 自动化: 1, 项目列表: 1 };
+var KNOWN_EXTERNAL_ATTRS = 'data-agy-i18n|data-ag-cn|data-i18n-patched|data-translated'.split('|');
+var CHROME_ZH_ANCHORS = toLookupMap('设置|偏好设置|新建对话|扩展|终端|源代码管理|工作区|视图|窗口|自动化|项目列表');
 function getAttr(el, name) {
 if (!el || typeof el.getAttribute !== 'function') return null;
 return el.getAttribute(name);
@@ -122,9 +140,7 @@ function _ipos(el, preTokens) {
 if (!el || el.nodeType !== 1) return false;
 var id = el.id || getAttr(el, 'id') || '';
 if (id && hasOwn.call(PRISM_OWNED_IDS, id)) return true;
-for (var i = 0; i < PRISM_OWNED_ATTRS.length; i++) {
-if (hasAttr(el, PRISM_OWNED_ATTRS[i])) return true;
-}
+if (hasAnyAttr(el, PRISM_OWNED_ATTRS)) return true;
 var tokens = preTokens || getClassTokens(el);
 for (var t = 0; t < tokens.length; t++) {
 var cls = tokens[t];
@@ -149,18 +165,18 @@ return hasMatchingAncestor(el, _ipos);
 }
 function _imsh(el, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
-return Boolean((tid && hasOwn.call(MODEL_SELECTOR_TESTIDS, tid)) || hasAttr(el, 'data-effort') || hasAttr(el, 'data-ag-cs-model-submenu') || hasAttr(el, 'data-ag-cs-orch-l2') || hasAttr(el, 'data-ag-cs-orch-l3') || hasAttr(el, 'data-ces-orch-row'));
+var tid = preTid !== undefined ? preTid : getTid(el);
+return Boolean((tid && hasOwn.call(MODEL_SELECTOR_TESTIDS, tid)) || hasAnyAttr(el, MODEL_SEL_ATTRS));
 }
 function _imss(el, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (!tid) return false;
 var r = getModelPanelRules();
 return Boolean(r && r.isScopedTid(tid));
 }
 function isModelSelectorSelf(el, preTid) { return _imsh(el, preTid) || _imss(el, preTid); }
-function isModelPanelPopupSelf(el) { return Boolean(el && el.nodeType === 1 && (getAttr(el, 'role') === 'tooltip' || hasAttr(el, 'data-hover-card-popup'))); }
+function isModelPanelPopupSelf(el) { return Boolean(el && el.nodeType === 1 && (getAttr(el, 'role') === 'tooltip' || hasHoverCard(el))); }
 function isModelSelectorElement(el) {
 return hasMatchingAncestor(el, isModelSelectorSelf);
 }
@@ -201,24 +217,22 @@ cur = nextElemSib(cur);
 }
 return 0;
 }
-var CONV_BULK_TESTIDS = toLookupMap(['conversation-view', 'autoscroll-viewport', 'turn-cards-container']);
-var STREAM_PROSE_TAGS = toLookupMap(['P', 'PRE', 'CODE', 'BLOCKQUOTE', 'STRONG', 'EM', 'B', 'I', 'S', 'DEL', 'UL', 'OL', 'LI', 'H1', 'H2', 'H3', 'H4', 'H5', 'H6', 'TABLE', 'THEAD', 'TBODY', 'TR', 'TD', 'TH']);
+var CONV_BULK_TESTIDS = toLookupMap('conversation-view|autoscroll-viewport|turn-cards-container');
+var STREAM_PROSE_TAGS = toLookupMap('P|PRE|CODE|BLOCKQUOTE|STRONG|EM|B|I|S|DEL|UL|OL|LI|H1|H2|H3|H4|H5|H6|TABLE|THEAD|TBODY|TR|TD|TH');
 function isChatProseSelf(el, preTokens, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (tid && hasOwn.call(CHAT_PROSE_TESTIDS, tid)) return true;
-for (var i = 0; i < CHAT_PROSE_ATTRS.length; i++) {
-if (hasAttr(el, CHAT_PROSE_ATTRS[i])) return true;
-}
+if (hasAnyAttr(el, CHAT_PROSE_ATTRS)) return true;
 var tokens = preTokens || getClassTokens(el);
 for (var t = 0; t < tokens.length; t++) {
 if (CHAT_PROSE_CLASS_MAP[tokens[t]]) return true;
 }
 return false;
 }
-var STEP_ARG_CLASS_MAP = toLookupMap(['font-mono', 'monospace', 'file-path', 'file-name', 'cmd-arg', 'command-text']);
-var STEP_ARG_ATTRS = ['data-path', 'data-filename', 'data-command', 'data-symbol', 'data-arg'];
-var STEP_VERB_SET = toLookupMap(['Read', 'Edited', 'Analyzed', 'Searched', 'Ran', 'Running', 'Viewed', 'Explored', 'Created', 'Updated', 'Deleted', 'Listed', 'Checked', 'Posted', 'Killed', 'Spawned', 'Spawning', '已读取', '已编辑', '已分析', '已搜索', '已运行', '正在运行', '已查看', '已探索', '已创建', '创建于', '已更新', '更新于', '已删除', '已列出', '已检查', '已发布', '已终止', '已派生', '正在派生', 'Okundu', 'Düzenlendi', 'Analiz edildi', 'Arandı', 'Çalıştırıldı', 'Çalışıyor', 'Görüntülendi', 'Keşfedildi', 'Oluşturuldu', 'Güncellendi', 'Silindi', 'Listelendi', 'Kontrol edildi', 'Gönderildi', 'Sonlandırıldı', 'İncelendi']);
+var STEP_ARG_CLASS_MAP = toLookupMap('font-mono|monospace|file-path|file-name|cmd-arg|command-text');
+var STEP_ARG_ATTRS = 'data-path|data-filename|data-command|data-symbol|data-arg'.split('|');
+var STEP_VERB_SET = toLookupMap('Read|Edited|Analyzed|Searched|Ran|Running|Viewed|Explored|Created|Updated|Deleted|Listed|Checked|Posted|Killed|Spawned|Spawning|已读取|已编辑|已分析|已搜索|已运行|正在运行|已查看|已探索|已创建|创建于|已更新|更新于|已删除|已列出|已检查|已发布|已终止|已派生|正在派生|Okundu|Düzenlendi|Analiz edildi|Arandı|Çalıştırıldı|Çalışıyor|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Gönderildi|Sonlandırıldı|İncelendi');
 function isStepPathSegChar(c) {
 return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 46 || c === 45;
 }
@@ -295,7 +309,7 @@ return txt === 'Task Log' || txt === '任务日志' || txt === 'Görev günlüğ
 }
 function _iucs(el, preTokens, preTid) {
 if (!el || el.nodeType !== 1) return false;
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (tid && hasOwn.call(USER_CONTENT_BOUNDARY.testids, tid)) return true;
 for (var i = 0; i < USER_CONTENT_BOUNDARY.attrs.length; i++) {
 var a = USER_CONTENT_BOUNDARY.attrs[i];
@@ -315,20 +329,20 @@ return hasMatchingAncestor(el, _iucs);
 }
 function _ics(el) {
 if (!el || el.nodeType !== 1) return false;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (tid === 'conversation-view' || tid === 'agent-input-box' || tid === 'agent-response') return true;
 return hasAttr(el, 'data-cascade-id');
 }
 function _istb(el) {
-return Boolean(el && el.nodeType === 1 && (hasAttr(el, 'data-step-rows') || hasAttr(el, 'data-step-index')));
+return Boolean(el && el.nodeType === 1 && hasStepRowAttr(el));
 }
 function _istc(el) {
 if (!el || el.nodeType !== 1) return false;
 var tag = tagOf(el);
 if (tag === 'BUTTON') return true;
 var role = getAttr(el, 'role');
-if (role === 'button' || role === 'menu' || role === 'menuitem' || role === 'tooltip' || role === 'toolbar' || role === 'tab' || role === 'tablist') return true;
-var tid = getAttr(el, 'data-testid');
+if (role && STEP_CTL_ROLES[role]) return true;
+var tid = getTid(el);
 return Boolean(tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid));
 }
 function _iicc(el, skipDirectCheck) {
@@ -339,9 +353,9 @@ return _istc(el) || _istb(el);
 function _ista(el) {
 if (!el || el.nodeType !== 1) return false;
 if (_istb(el) || isAllowedStaticUriLabel(el)) return false;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid)) return false;
-for (var ai = 0; ai < STEP_ARG_ATTRS.length; ai++) { if (hasAttr(el, STEP_ARG_ATTRS[ai])) return true; }
+if (hasAnyAttr(el, STEP_ARG_ATTRS)) return true;
 var tokens = getClassTokens(el);
 for (var ti = 0; ti < tokens.length; ti++) { if (STEP_ARG_CLASS_MAP[tokens[ti]]) return true; }
 var ttl = getAttr(el, 'title');
@@ -375,12 +389,12 @@ return true;
 }
 function findShallowThinkingTrigger(node) {
 if (!node || node.nodeType !== 1) return null;
-if (getAttr(node, 'data-testid') === 'thinking-collapsible-trigger') return node;
-if (hasAttr(node, 'data-step-index') || hasAttr(node, 'data-step-rows') || hasAttr(node, 'data-step-list') || _ics(node)) return null;
+if (getTid(node) === 'thinking-collapsible-trigger') return node;
+if (hasStepRowAttr(node) || hasAttr(node, 'data-step-list') || _ics(node)) return null;
 for (var ch = firstElemChild(node), n = 0; ch && n < 4; ch = nextElemSib(ch), n++) {
-if (getAttr(ch, 'data-testid') === 'thinking-collapsible-trigger') return ch;
+if (getTid(ch) === 'thinking-collapsible-trigger') return ch;
 for (var gc = firstElemChild(ch), gn = 0; gc && gn < 3; gc = nextElemSib(gc), gn++) {
-if (getAttr(gc, 'data-testid') === 'thinking-collapsible-trigger') return gc;
+if (getTid(gc) === 'thinking-collapsible-trigger') return gc;
 }
 }
 return null;
@@ -391,7 +405,7 @@ return Boolean(tr && (tr === node || hasNoFollowingBlockSib(tr, node)));
 }
 function _itps(el, tag, tid) {
 if (hasAttr(el, 'data-op-thought') || hasAttr(el, 'data-op-zh-ready')) return true;
-if (hasAttr(el, 'data-step-index') || hasAttr(el, 'data-step-rows')) return false;
+if (hasStepRowAttr(el)) return false;
 if (tid) {
 if (hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid) || tid === 'changed-files-card' || tid === 'turn-cards-container') return false;
 var tl = String(tid).toLowerCase();
@@ -402,7 +416,7 @@ if (findShallowThinkingTrigger(el)) return false;
 var prev = prevElemSib(el);
 for (var hops = 0; prev && hops < 2; hops++, prev = prevElemSib(prev)) {
 if (isThinkingTriggerHeader(prev)) return true;
-if (hasAttr(prev, 'data-step-index') || hasAttr(prev, 'data-step-rows')) break;
+if (hasStepRowAttr(prev)) break;
 if (isBlockTagName(tagOf(prev))) break;
 }
 var elId = el.id || getAttr(el, 'id');
@@ -419,11 +433,9 @@ function _iepo(el, preTid) {
 if (!el || el.nodeType !== 1) return false;
 var id = el.id || getAttr(el, 'id') || '';
 if (id && hasOwn.call(EXTERNAL_OWNED_IDS, id)) return true;
-var tid = preTid !== undefined ? preTid : (getAttr(el, 'data-testid') || '');
+var tid = preTid !== undefined ? preTid : (getTid(el) || '');
 if (tid && hasOwn.call(EXTERNAL_OWNED_TESTIDS, tid)) return true;
-for (var i = 0; i < EXTERNAL_OWNED_ATTRS.length; i++) {
-if (hasAttr(el, EXTERNAL_OWNED_ATTRS[i])) return true;
-}
+if (hasAnyAttr(el, EXTERNAL_OWNED_ATTRS)) return true;
 return false;
 }
 function isExternalOwnedElement(el) {
@@ -452,7 +464,7 @@ if (IGNORED_TAGS[tag]) return true;
 if (isEdEl(el)) return true;
 if (isFocusGuardSelf(el)) return true;
 var tokens = getClassTokens(el);
-var tid = preTid !== undefined ? preTid : getAttr(el, 'data-testid');
+var tid = preTid !== undefined ? preTid : getTid(el);
 if (_itps(el, tag, tid)) return true;
 if (_ipos(el, tokens)) return true;
 if (_iepo(el, tid)) return true;
@@ -468,7 +480,7 @@ if (!startEl || startEl.nodeType !== 1) return { blocked: false, canDescendConv:
 var cur = startEl, sawInteractiveChrome = false, sawConvStream = false, blockedByConvStream = false, sawPanel = false, sawPopup = false, inStep = false, inStepControl = false, stepChecked = false, depth = 0;
 while (cur && depth < _MSBD) {
 if (cur.nodeType === 1) {
-var tid = getAttr(cur, 'data-testid');
+var tid = getTid(cur);
 if (_idi(cur, tid)) return { blocked: true, canDescendConv: false, state: -1, remDepth: -1, inStep: inStep, inStepControl: inStepControl };
 if (isModelPanelPopupSelf(cur) && !sawPanel) sawPopup = true;
 if (_imss(cur, tid)) sawPanel = true;
@@ -522,7 +534,7 @@ return _ics(cur) || isChatProseSelf(cur);
 }
 function matchesChromeControl(el, tags, roles, tids) {
 if (!el || el.nodeType !== 1) return false;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (tid === 'sidebar-split' || tid === 'aux-pane-split' || _iucs(el, null, tid)) return false;
 var tag = tagOf(el);
 if (tags[tag]) return true;
@@ -530,13 +542,13 @@ var role = getAttr(el, 'role');
 if (role && roles[role]) return true;
 return Boolean(tid && tids[tid]);
 }
-var CHROME_TAGS = { NAV: 1, ASIDE: 1, HEADER: 1, BUTTON: 1 };
-var CHROME_ROLES = { tablist: 1, toolbar: 1, menubar: 1, menu: 1, tab: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1 };
-var LEAF_ROLES = { tab: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1 };
-var DELAYED_TAGS = { BUTTON: 1, NAV: 1, HEADER: 1 };
-var DELAYED_ROLES = { button: 1, menu: 1, menubar: 1, menuitem: 1, menuitemcheckbox: 1, menuitemradio: 1, tab: 1, tablist: 1, toolbar: 1 };
-var CHROME_TIDS = { 'permissions-selector-trigger': 1 };
-var LEAF_TIDS = { 'permissions-selector-trigger': 1, 'new-conversation-button': 1, 'settings-button': 1 };
+var CHROME_TAGS = toLookupMap('NAV|ASIDE|HEADER|BUTTON');
+var CHROME_ROLES = toLookupMap('tablist|toolbar|menubar|menu|tab|menuitem|menuitemcheckbox|menuitemradio');
+var LEAF_ROLES = toLookupMap('tab|menuitem|menuitemcheckbox|menuitemradio');
+var DELAYED_TAGS = toLookupMap('BUTTON|NAV|HEADER');
+var DELAYED_ROLES = toLookupMap('button|menu|menubar|menuitem|menuitemcheckbox|menuitemradio|tab|tablist|toolbar');
+var CHROME_TIDS = toLookupMap('permissions-selector-trigger');
+var LEAF_TIDS = toLookupMap('permissions-selector-trigger|new-conversation-button|settings-button');
 function isChromeControlElement(el) { return matchesChromeControl(el, CHROME_TAGS, CHROME_ROLES, CHROME_TIDS); }
 function isLeafChromeControl(el) { return matchesChromeControl(el, { BUTTON: 1 }, LEAF_ROLES, LEAF_TIDS); }
 function isExplicitDelayedChromeControl(el) { return matchesChromeControl(el, DELAYED_TAGS, DELAYED_ROLES, LEAF_TIDS); }
@@ -575,15 +587,30 @@ if (tokens[i] === token) return true;
 }
 return false;
 }
+function isAcePanelOnly(rootObj) {
+var objs = typeof globalThis !== 'undefined' && globalThis !== rootObj ? [rootObj, globalThis] : [rootObj];
+for (var i = 0; i < objs.length; i++) {
+var o = objs[i];
+if (!o) continue;
+try {
+if (o.__AGY_ZHCN_PANEL_ONLY__ === true || (o.__AGY_ZHCN__ && typeof o.__AGY_ZHCN__ === 'object' && o.__AGY_ZHCN__.strategy === 'panel-only')) return true;
+} catch (e) {}
+}
+return false;
+}
 function detectLayer1External(rootObj, doc) {
+var acePanelOnly = isAcePanelOnly(rootObj);
 if (rootObj) {
 for (var g = 0; g < EXTERNAL_GLOBAL_SIGNATURE_GROUPS.length; g++) {
 var grp = EXTERNAL_GLOBAL_SIGNATURE_GROUPS[g];
-for (var i = 0; i < grp.keys.length; i++) {
-var key = grp.keys[i];
+var provider = grp[0];
+if (provider === 'Ace2025001' && acePanelOnly) continue;
+var keys = grp[1].split('|');
+for (var i = 0; i < keys.length; i++) {
+var key = keys[i];
 try {
 if (rootObj[key]) {
-return { hit: true, provider: grp.provider, detail: 'global:' + key };
+return { hit: true, provider: provider, detail: 'global:' + key };
 }
 } catch (e) {}
 }
@@ -614,6 +641,7 @@ var l1DomRules = [
 ['script[src*="ag_agent_hanhua.js"]', 'cshitian', 'script:ag_agent_hanhua.js'],
 ];
 for (var lr = 0; lr < l1DomRules.length; lr++) {
+if (l1DomRules[lr][1] === 'Ace2025001' && acePanelOnly) continue;
 try { if (doc.querySelector(l1DomRules[lr][0])) return { hit: true, provider: l1DomRules[lr][1], detail: l1DomRules[lr][2] }; } catch (e) {}
 }
 }
@@ -1238,6 +1266,9 @@ return result;
 }
 return null;
 }
+function createEngineApi(dirName, translate, translateText, translateUnit) {
+return { direction: dirName, translate: translate, translateText: translateText, translateUnit: translateUnit, exactDict: exactLookup, patterns: patterns, crossNodeRules: crossNodeRules, patternIndex: { charBuckets: charBuckets, digitBucket: digitBucket, generalBucket: generalBucket, getCandidatesForText: getCandidatesForText }, translatedValues: translatedValues, cache: unitCache, unitCache: unitCache, maxCacheSize: MAX_UNIT_CACHE_SIZE, normalizeWhitespace: normalizeWhitespace };
+}
 if (direction === 'reverse') {
 function lookupReverseExactOrVariant(norm) {
 if (norm in exactLookup) return exactLookup[norm];
@@ -1291,7 +1322,9 @@ if (!parts.core) return null;
 var cr = translateReverseUnit(parts.core);
 return cr === null || cr === parts.core ? null : parts.leading + cr + parts.trailing;
 }
-return { direction: 'reverse', translate: translateReverseText, translateText: translateReverseText, translateUnit: translateReverseUnit, exactDict: exactLookup, reverseExact: exactLookup, patterns: patterns, crossNodeRules: crossNodeRules, patternIndex: { charBuckets: charBuckets, digitBucket: digitBucket, generalBucket: generalBucket, getCandidatesForText: getCandidatesForText }, translatedValues: translatedValues, cache: unitCache, unitCache: unitCache, maxCacheSize: MAX_UNIT_CACHE_SIZE, normalizeWhitespace: normalizeWhitespace };
+var revApi = createEngineApi('reverse', translateReverseText, translateReverseText, translateReverseUnit);
+revApi.reverseExact = exactLookup;
+return revApi;
 }
 function translateSingleUnit(rawStr) {
 if (!rawStr || typeof rawStr !== 'string' || rawStr.length > 512) return null;
@@ -1336,7 +1369,7 @@ if (!parts.core) return null;
 var cr = translateSingleUnit(parts.core);
 return cr === null || cr === parts.core ? null : parts.leading + cr + parts.trailing;
 }
-return { direction: 'forward', translate: translateSingleUnit, translateText: translateForwardText, translateUnit: translateSingleUnit, exactDict: exactLookup, patterns: patterns, crossNodeRules: crossNodeRules, patternIndex: { charBuckets: charBuckets, digitBucket: digitBucket, generalBucket: generalBucket, getCandidatesForText: getCandidatesForText }, translatedValues: translatedValues, cache: unitCache, unitCache: unitCache, maxCacheSize: MAX_UNIT_CACHE_SIZE, normalizeWhitespace: normalizeWhitespace };
+return createEngineApi('forward', translateSingleUnit, translateForwardText, translateSingleUnit);
 }
 function isPortalAttr(el) {
 return hasAttr(el, 'data-floating-ui-portal') || hasAttr(el, 'data-base-ui-portal');
@@ -1354,7 +1387,7 @@ function isWorkbenchOrRoot(el, doc) {
 if (!el || el.nodeType !== 1) return true;
 if (doc && (el === doc.body || el === doc.documentElement)) return true;
 if (el.id === 'workbench' || el.id === 'root' || el.id === 'app') return true;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (tid === 'sidebar-split' || tid === 'aux-pane-split') return true;
 var cls = typeof el.className === 'string' ? el.className : '';
 return Boolean(cls && cls.indexOf('monaco-workbench') !== -1);
@@ -1398,23 +1431,13 @@ return hasMatchingAncestor(el, function (cur) {
 return getAttr(cur, 'role') === 'dialog';
 }, 48);
 }
+var SMALL_HOVER_ROLES = toLookupMap('button|menuitem|menuitemcheckbox|menuitemradio|option|tab|switch|checkbox|combobox|tooltip');
 function isSmallHoverControlSelf(el) {
 if (!el || el.nodeType !== 1) return false;
 var tag = tagOf(el);
 if (tag === 'BUTTON' || tag === 'A' || tag === 'SUMMARY') return true;
 var role = getAttr(el, 'role');
-if (
-role === 'button' ||
-role === 'menuitem' ||
-role === 'menuitemcheckbox' ||
-role === 'menuitemradio' ||
-role === 'option' ||
-role === 'tab' ||
-role === 'switch' ||
-role === 'checkbox' ||
-role === 'combobox' ||
-role === 'tooltip'
-) {
+if (role && SMALL_HOVER_ROLES[role]) {
 return true;
 }
 if (
@@ -1469,9 +1492,10 @@ activeEngine = forwardEngine; translateSingleUnit = forwardEngine.translateUnit 
 }
 }
 var state = { active: false, mode: mode, locale: locale, status: 'off', reason: null, detectedProvider: null, yielded: false, destroyed: false };
-var TIER2_SKIP_ATTRS = [['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1']];
+var TIER2_SKIP_ATTRS = [['data-ag-localization-skip', 'true'], ['data-antigravity-zh-skip', '1'], ['data-agi18n-ignore', 'true']];
 var textSnapshots = new WeakMap(), textUntranslatedCache = new WeakMap(), attrSnapshots = new WeakMap(), _auc = new WeakMap();
 var _ecs = new WeakMap(), attrConflictStates = new WeakMap(), _t2ss = new WeakMap(), _opre = new WeakMap();
+if (win && _t2OwnIg && !win.__agPrismT2OwnIg) try { win.__agPrismT2OwnIg = _t2OwnIg; } catch (e) {}
 var exemptElements=new WeakSet(),exemptNodes=new WeakSet(),processedAlerts=new WeakSet(),_xa=new WeakMap();
 var _mTx = _cwnt(), _mAt = _cwnt(), _t2M = _cwnt(), _blkT = _cwnt(), _ancE = _cwnt();
 var tier1State = null, offRetryTimers = new Set(), inOffRetryPass = false;
@@ -1569,6 +1593,7 @@ for (var j = 0; j < TIER2_SKIP_ATTRS.length; j++) {
 var name = TIER2_SKIP_ATTRS[j][0], targetVal = TIER2_SKIP_ATTRS[j][1];
 if (getAttr(el, name) !== targetVal) { try { el.setAttribute(name, targetVal); } catch (e) {} }
 }
+if (_t2OwnIg && snap['data-agi18n-ignore'] === null) _t2OwnIg.add(el);
 _t2M.add(el);
 }
 function rollbackTier2Element(el) {
@@ -1583,6 +1608,7 @@ else if (isFn(el.setAttribute)) el.setAttribute(name, prevVal);
 }
 } catch (e) {}
 }
+if (_t2OwnIg) _t2OwnIg.delete(el);
 _t2ss.delete(el);
 }
 function countTranslatedUnits() {
@@ -1616,7 +1642,7 @@ if (hasElementChild(root) && !STREAM_PROSE_TAGS[tagOf(root)] && isFn(root.queryS
 }
 function getHostDomBus() { return (!customMutationObserver && win && (win.__agDomBus || win.__agPrismDomBus)) || null; }
 function _dObs(hard) { if (observer && (observing || hard)) { try { observer.disconnect(hard); } catch (e) {} observing = false; } if (hard) { _clrScChar(); lastFastPassAt = 0; lastFastPassCount = 0; sBC = new WeakMap(); } }
-function _rObs() { if (!state.destroyed && state.active && observer && !observing && doc && doc.documentElement) { try { observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'placeholder', 'aria-label', 'data-tooltip', 'aria-description'] }); observing = true; } catch (e) {} } }
+function _rObs() { if (!state.destroyed && state.active && observer && !observing && doc && doc.documentElement) { try { observer.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: FAST_ATTRS }); observing = true; } catch (e) {} } }
 function _dDrt() { if (dirtyObserver && _dpa) { try { dirtyObserver.disconnect(); } catch (e) {} } _dpa = false; }
 function _aDrt() {
 if (state.destroyed || !state.active || _dpa || !doc || !doc.documentElement) return;
@@ -1624,7 +1650,7 @@ var MOClass = customMutationObserver || (win && win.MutationObserver) || (typeof
 if (!MOClass) { _mwp = _hd = true; return; }
 try {
 if (!dirtyObserver) dirtyObserver = new MOClass(function () { _mwp = _hd = true; _dDrt(); });
-dirtyObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: ['title', 'placeholder', 'aria-label', 'data-tooltip', 'aria-description'] });
+dirtyObserver.observe(doc.documentElement, { childList: true, subtree: true, attributes: true, attributeFilter: FAST_ATTRS });
 _dpa = true;
 } catch (e) { _dpa = false; _mwp = _hd = true; }
 }
@@ -2128,7 +2154,7 @@ for (var rIdx = 0; rIdx < _acnr.length; rIdx++) {
 var rule = _acnr[rIdx];
 if (!rule) continue;
 if (rule.kind === 'testid-span-prefix') {
-if (getAttr(el, 'data-testid') === rule.testid && isFn(el.querySelector)) {
+if (getTid(el) === rule.testid && isFn(el.querySelector)) {
 var alertSpan = el.querySelector('span');
 if (alertSpan && !processedAlerts.has(alertSpan)) {
 for (var aCh = alertSpan.firstChild; aCh; aCh = aCh.nextSibling) {
@@ -2153,7 +2179,7 @@ _wrTx(revSw.tail, revSw.tail.nodeValue, rule.tailReplacement);
 }
 }
 }
-function isAgentInputBoxSelf(el) { return Boolean(el && el.nodeType === 1 && getAttr(el, 'data-testid') === 'agent-input-box'); }
+function isAgentInputBoxSelf(el) { return Boolean(el && el.nodeType === 1 && getTid(el) === 'agent-input-box'); }
 // 仅穿透翻译安全输入框的 placeholder（严守 value 保护与祖先 Prism/外部插件/data-uri 边界豁免）
 function _mtia(node, parentCtx) {
 if (!node || node.nodeType !== 1 || node.isConnected === false) return false;
@@ -2217,7 +2243,7 @@ if (state.mode === 'off') {
 _trAt(el, ctx);
 if (!isScopedChrome) _arcnr(el);
 } else {
-if (getAttr(el, 'data-testid') === 'plan-command-fyi-alert' && isFn(el.querySelector)) {
+if (getTid(el) === 'plan-command-fyi-alert' && isFn(el.querySelector)) {
 var alertSpan = el.querySelector('span');
 if (alertSpan && !processedAlerts.has(alertSpan)) {
 for (var alertChild = alertSpan.firstChild; alertChild; alertChild = alertChild.nextSibling) {
@@ -2264,7 +2290,7 @@ function isSidebarHeaderTestId(tid) {
 return tid === 'pinned-section-header' || tid === 'section-header' || tid === 'coordinator-section-header';
 }
 function isSidebarProtectedAttrSelf(el) {
-return hasAttr(el, 'data-resource-name') || hasAttr(el, 'data-uri') || hasAttr(el, 'data-file-path') || hasAttr(el, 'data-file-href') || hasAttr(el, 'data-omni-path');
+return hasAnyAttr(el, USER_CONTENT_BOUNDARY.attrs);
 }
 function _ssc(scope) {
 if (!state.active || state.destroyed || !doc || typeof doc.querySelectorAll !== 'function') return;
@@ -2279,7 +2305,7 @@ if (!el || el.nodeType !== 1 || el.isConnected === false || exemptElements.has(e
 if (isEdEl(el)) return;
 if (IGNORED_TAGS[String(el.tagName || '').toUpperCase()]) return;
 if (checkAncestors ? isPrismOwnedElement(el) || isExternalOwnedElement(el) : _ipos(el) || _iepo(el)) return;
-var tid = getAttr(el, 'data-testid');
+var tid = getTid(el);
 if (isSidebarUserTestId(tid) || isModelSelectorSelf(el, tid) || isSidebarProtectedAttrSelf(el)) return;
 _trAt(el);
 for (var ch = el.firstChild; ch; ch = ch.nextSibling) {
@@ -2296,12 +2322,12 @@ var item = items[b];
 if (!item || item.isConnected === false) continue;
 var insideUserRow = false;
 for (var cur = item; cur && cur !== listRoot; cur = cur.parentElement) {
-if (isSidebarUserTestId(getAttr(cur, 'data-testid'))) { insideUserRow = true; break; }
+if (isSidebarUserTestId(getTid(cur))) { insideUserRow = true; break; }
 }
 if (!insideUserRow) walkSubtree(item, true);
 }
 };
-var rootTid = rootScope !== doc ? getAttr(rootScope, 'data-testid') : '';
+var rootTid = rootScope !== doc ? getTid(rootScope) : '';
 try {
 if (isSidebarHeaderTestId(rootTid)) walkSubtree(rootScope, false);
 var headers = rootScope.querySelectorAll(SIDEBAR_HEADER_SEL);
@@ -2519,7 +2545,7 @@ var candidates = [], candidateSet = new Set();
 function addCandidate(el) {
 if (!el || el.nodeType !== 1 || el.isConnected === false || candidateSet.has(el) || exemptElements.has(el)) return;
 if (_idpw(el) || _idi(el)) return;
-if (hasAttr(el, 'data-hover-card-popup') || (isFn(el.querySelector) && isPortalAttr(el) && el.querySelector('[data-hover-card-popup]'))) return;
+if (hasHoverCard(el) || (isFn(el.querySelector) && isPortalAttr(el) && el.querySelector('[data-hover-card-popup]'))) return;
 candidateSet.add(el); candidates.push(el);
 }
 var hasFloatHint = Boolean(fullScan), tailDirty = false, bLen = doc.body.childNodes ? doc.body.childNodes.length : 0;
@@ -2722,7 +2748,6 @@ for (var i = 0; i < list.length; i++) if (list[i] && list[i].isConnected !== fal
 if (scheduled) _sf();
 }, 120);
 };
-var FAST_ATTRS = ['title', 'placeholder', 'aria-label', 'data-tooltip', 'aria-description'];
 var FAST_ATTR_SET = toLookupMap(FAST_ATTRS);
 function _ifcsp(el, memo, forChild) {
 if (!el || el.nodeType !== 1) return false;
@@ -2731,13 +2756,13 @@ var startTag = forChild && tagOf(el);
 var cur = el, hop = 0, sawCtl = false, res = false;
 while (cur && cur.nodeType === 1 && hop < 12) {
 var tg = tagOf(cur);
-if (IGNORED_TAGS[tg] || isEdEl(cur) || hasAttr(cur, 'data-prism-i18n') || hasAttr(cur, 'data-ag-owned') || hasAttr(cur, 'data-ag-no-i18n') || hasAttr(cur, 'data-markdown-root')) { res = true; break; }
+if (IGNORED_TAGS[tg] || isEdEl(cur) || hasAttr(cur, 'data-prism-i18n') || hasSkipI18nAttr(cur) || hasAttr(cur, 'data-markdown-root')) { res = true; break; }
 var toks = getClassTokens(cur);
 for (var ti = 0; ti < toks.length; ti++) { var tk = toks[ti]; if (tk === 'monaco-editor' || CHAT_PROSE_CLASS_MAP[tk]) { res = true; break; } }
 if (res) break;
-var tid = getAttr(cur, 'data-testid') || '';
+var tid = getTid(cur) || '';
 if (tid === 'planner-response-text') { res = true; break; }
-if (tg === 'BUTTON' || getAttr(cur, 'role') === 'button' || (tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid)) || hasAttr(cur, 'data-step-rows') || hasAttr(cur, 'data-step-index')) sawCtl = true;
+if (tg === 'BUTTON' || getAttr(cur, 'role') === 'button' || (tid && hasOwn.call(INTERACTIVE_CHAT_TESTIDS, tid)) || hasStepRowAttr(cur)) sawCtl = true;
 if (tid === 'agent-response') { res = !sawCtl && (!forChild || (cur !== el && Boolean(STREAM_PROSE_TAGS[startTag]))); break; }
 cur = cur.parentElement || cur.parentNode;
 hop++;
@@ -2817,7 +2842,7 @@ else if (ch.nodeValue && ch.nodeValue.trim()) al = false;
 } else if (ch.nodeType === 1) {
 al = false;
 var nc = advanceBoundaryForChild(ctx, ch);
-if (nc && (nc.state !== 1 || _iicc(ch, true) || String(getAttr(ch, 'data-testid') || '').indexOf('overview-panel') === 0)) {
+if (nc && (nc.state !== 1 || _iicc(ch, true) || String(getTid(ch) || '').indexOf('overview-panel') === 0)) {
 if (!walk(ch, nc, d + 1)) return false;
 } else if (!nc) {
 var ctg = tagOf(ch);
@@ -2885,7 +2910,7 @@ if (targetEl.closest(SIDEBAR_USER_SEL)) return;
 for (var sj = 0; sj < added.length; sj++) {
 var sn = added[sj];
 if (!sn || sn.nodeType !== 1 || sn.isConnected === false) continue;
-if (exemptElements.has(sn) || isSidebarUserTestId(getAttr(sn, 'data-testid'))) continue;
+if (exemptElements.has(sn) || isSidebarUserTestId(getTid(sn))) continue;
 if (_ipos(sn) || _iepo(sn)) continue;
 sidebarNodes.push(sn);
 }
@@ -2905,7 +2930,7 @@ continue;
 }
 if (isChatProseSelf(targetEl) || _ifcsp(targetEl, childProseMemo, true)) continue;
 if (_idi(targetEl)) {
-if (getAttr(targetEl, 'data-testid') === 'conversation-list-sidebar') {
+if (getTid(targetEl) === 'conversation-list-sidebar') {
 realMut = true;
 _cdscn(targetEl, added, true);
 }
@@ -2951,7 +2976,7 @@ if (inLayer2b && _iedm(addedNode)) return;
 if (!pausedNow) { _pendingScAttach.add(addedNode); bulkDeferred.push(addedNode); }
 continue;
 }
-} else if (convAddedCount > 16 || CONV_BULK_TESTIDS[getAttr(addedNode, 'data-testid')] || getChildElementCount(addedNode) >= 16) {
+} else if (convAddedCount > 16 || CONV_BULK_TESTIDS[getTid(addedNode)] || getChildElementCount(addedNode) >= 16) {
 realMut = true;
 if (inLayer2b && _iedm(addedNode)) return;
 if (!pausedNow) { _pendingScAttach.add(addedNode); bulkDeferred.push(addedNode); }
@@ -3177,20 +3202,21 @@ var inRow = false, inSidebar = false, cur = target;
 for (var d = 0; cur && cur.nodeType === 1 && d < 16; d++, cur = cur.parentElement) {
 if (cur === doc.body || cur === doc.documentElement) break;
 if (_ipos(cur) || _iepo(cur)) return { inRow: false, inSidebar: false };
-var tid = getAttr(cur, 'data-testid');
+var tid = getTid(cur);
 if (tid === 'conversation-view' || tid === 'agent-input-box') return { inRow: false, inSidebar: false };
 if (tid === 'conversation-row-sidebar') { inRow = inSidebar = true; }
 else if (tid === 'conversation-list-sidebar') { inSidebar = true; break; }
 }
 return { inRow: inRow, inSidebar: inSidebar };
 }
-var H_TAGS = { BUTTON: 1, A: 1, SUMMARY: 1, LABEL: 1, SELECT: 1, INPUT: 1 };
-var H_ROLES = { button: 1, menuitem: 1, tab: 1, option: 1, switch: 1, combobox: 1, tooltip: 1, menu: 1, listbox: 1, treeitem: 1 };
+var H_TAGS = toLookupMap('BUTTON|A|SUMMARY|LABEL|SELECT|INPUT');
+var H_ROLES = toLookupMap('button|menuitem|tab|option|switch|combobox|tooltip|menu|listbox|treeitem');
+var SVG_CHILD_TAGS = toLookupMap('PATH|CIRCLE|RECT|LINE|POLYLINE|POLYGON|ELLIPSE|G|DEFS|USE|STOP');
 var H_ATTRS = 'title|aria-label|aria-describedby|aria-controls|aria-haspopup|aria-expanded|data-tooltip-id|data-tooltip-content|data-state|data-radix-collection-item|data-base-ui-tooltip-trigger|data-floating-ui-portal|data-base-ui-portal|data-radix-popper-content-wrapper'.split('|');
 function isHoverTriggerNode(el) {
 if (!el || el.nodeType !== 1) return false;
 if (H_TAGS[String(el.tagName || '').toUpperCase()] || H_ROLES[getAttr(el, 'role')]) return true;
-for (var i = 0; i < H_ATTRS.length; i++) if (hasAttr(el, H_ATTRS[i])) return true;
+if (hasAnyAttr(el, H_ATTRS)) return true;
 return false;
 }
 var noopAdd = function () {};
@@ -3207,7 +3233,7 @@ if (isContextMenu) {
 if (e.defaultPrevented || exemptElements.has(target) || target.closest?.('.ag-cs-ctx-menu,.ag-cs-diff-ctx-menu,.ag-omni-menu,#ag-prism-overlay-portal,[data-ag-owned="1"],[data-ag-prism-overlay]')) return;
 _pffs = true;
 } else if (isClick) {
-if (exemptElements.has(target) || hasAttr(target, 'data-ag-owned') || hasAttr(target, 'data-ag-no-i18n')) return;
+if (exemptElements.has(target) || hasSkipI18nAttr(target)) return;
 var clickInfo = classifySidebarClickTarget(target);
 if (!clickInfo.inSidebar) return;
 _psrs = true; if (clickInfo.inRow) _pcvr = true; _pffs = true;
@@ -3215,9 +3241,9 @@ _psrs = true; if (clickInfo.inRow) _pcvr = true; _pffs = true;
 if (target === lHE && now - lHEAt < 60) return;
 lHE = target; lHEAt = now;
 var tg = String(target.tagName || '').toUpperCase();
-if (IGNORED_TAGS[tg] || tg === 'PATH' || tg === 'CIRCLE' || tg === 'RECT' || tg === 'LINE' || tg === 'POLYLINE' || tg === 'POLYGON' || tg === 'ELLIPSE' || tg === 'G' || tg === 'DEFS' || tg === 'USE' || tg === 'STOP') return;
+if (IGNORED_TAGS[tg] || SVG_CHILD_TAGS[tg]) return;
 if (!isHoverTriggerNode(target) && !isHoverTriggerNode(target.parentElement)) return;
-if (exemptElements.has(target) || hasAttr(target, 'data-ag-owned') || hasAttr(target, 'data-ag-no-i18n') || _idpw(target)) return;
+if (exemptElements.has(target) || hasSkipI18nAttr(target) || _idpw(target)) return;
 if (target.closest?.(SIDEBAR_USER_SEL + ',' + SIDEBAR_LIST_SEL + ',[data-testid="sidebar-split"]>div:first-child,[data-hover-card-popup]')) return;
 if (state.mode !== 'off' && hoverClean.get(target) === domMutSeq && !isBodyTailDirty() && domMutSeq === lastFloatSeq && !collectTriggerFloatingHint(target, noopAdd)) return;
 hoverBound = getHoverBoundary(target, now);

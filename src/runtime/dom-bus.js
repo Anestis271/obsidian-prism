@@ -30,7 +30,7 @@
   const CD_SKIP_TAG_RE = /^(?:CODE|PRE|TEXTAREA|INPUT|SCRIPT|STYLE)$/;
   const CD_SKIP_CLS_RE = /(?:^|\s)(?:monaco-editor|prose|markdown-body|rendered-markdown)(?:\s|$)/;
   const CD_CTL_TID_RE = /^(?:worked-for-collapsible|step-plan-chip|tool-group-collapsible|(?:thinking-collapsible|permissions-selector)-trigger|plan-command-fyi-alert|changed-files-card-header)$/;
-  const CD_SKIP_ATTRS = ['data-prism-i18n', 'data-ag-owned', 'data-ag-no-i18n', 'data-markdown-root'];
+  const CD_SKIP_ATTRS = ['data-prism-i18n', 'data-ag-owned', 'data-ag-no-i18n', 'data-agi18n-ignore', 'data-markdown-root'];
   const ED_CTL_RE = /^(?:BUTTON|STYLE|IFRAME|IMG)$/;
   const SCROLL_CLS_RE = /(?:^|\s)overflow-y-(?:auto|scroll)(?:\s|$)/;
   const isF = (v) => typeof v === 'function', isS = (v) => typeof v === 'string', isN = (v) => typeof v === 'number';
@@ -152,9 +152,10 @@
       T(() => s.h(b));
     }
     function isCdParentSkip(p) {
+      const t2Ig = getWin()?.__agPrismT2OwnIg;
       for (let cur = p, n = 0, sawCtl = 0; cur && cur.nodeType === 1 && n < 12; cur = cur.parentElement || cur.parentNode, n++) {
         const tg = cur.tagName, cls = cur.className;
-        if (CD_SKIP_TAG_RE.test(tg) || cur.isContentEditable === true || gA(cur, 'contenteditable') === 'true' || CD_SKIP_ATTRS.some((a) => hA(cur, a)) || (isS(cls) && cls && CD_SKIP_CLS_RE.test(cls))) return true;
+        if (CD_SKIP_TAG_RE.test(tg) || cur.isContentEditable === true || gA(cur, 'contenteditable') === 'true' || CD_SKIP_ATTRS.some((a) => hA(cur, a) && !(a === 'data-agi18n-ignore' && t2Ig && t2Ig.has(cur))) || (isS(cls) && cls && CD_SKIP_CLS_RE.test(cls))) return true;
         const tid = gA(cur, 'data-testid') || '';
         if (tid === 'planner-response-text') return true;
         if (tg === 'BUTTON' || gA(cur, 'role') === 'button' || (tid && CD_CTL_TID_RE.test(tid)) || hA(cur, 'data-step-rows') || hA(cur, 'data-step-index')) sawCtl = 1;

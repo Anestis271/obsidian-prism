@@ -909,7 +909,7 @@ test('#209 inline-fallback.js: telemetryModule="on" overrides external Pulse & "
   assert.equal(stAutoRecover.mountedFallback, false);
   assert.equal(stAutoRecover.yieldedToExternal, true);
 
-  // 3. User explicitly selects telemetryModule="on" -> disposes external runtime, holds __agPulseInlineInstalled=true guard, & offscreen-hides external bar!
+  // 3. User explicitly selects telemetryModule="on" -> NEVER destroys/disposes external runtime, holds __agPulseInlineInstalled=true guard, & offscreen-hides external bar!
   let pulseDisposed = 0;
   win.__agPulseDispose = () => {
     pulseDisposed += 1;
@@ -919,7 +919,7 @@ test('#209 inline-fallback.js: telemetryModule="on" overrides external Pulse & "
   const stForcedOn = ctl.sync({ telemetryModule: 'on' });
   assert.equal(stForcedOn.mountedFallback, true, 'telemetryModule="on" must force built-in fallback even when external exists');
   assert.equal(stForcedOn.yieldedToExternal, false);
-  assert.equal(pulseDisposed, 1, 'telemetryModule="on" must invoke win.__agPulseDispose()');
+  assert.equal(pulseDisposed, 0, 'telemetryModule="on" must NEVER invoke win.__agPulseDispose()');
   assert.equal(win.__agPulseInlineInstalled, true, '#285: must immediately pin __agPulseInlineInstalled=true to block external sidecar 2s CDP re-injection');
   assert.equal(extBar.getAttribute('data-ag-prism-hidden'), '1');
   assert.notEqual(extBar.style.display, 'none', 'Must NOT set display:none (avoids getClientRects()===0 forced-reflow loop)');
@@ -930,8 +930,9 @@ test('#209 inline-fallback.js: telemetryModule="on" overrides external Pulse & "
   assert.ok(fbNode);
   assert.equal(footer.children[footer.children.length - 1], rightSendSlot, 'Fallback bar must seat before trailing send controls');
 
+  delete win.__agPulseDispose;
   ctl.destroy();
-  assert.equal(win.__agPulseInlineInstalled, false, '#285: destroy()/showExt() must restore __agPulseInlineInstalled=false when external was disposed');
+  assert.equal(win.__agPulseInlineInstalled, false, '#285: destroy()/showExt() must restore __agPulseInlineInstalled=false when __agPulseDispose is absent');
   assert.equal(win.__agPrismMetricsBridge, undefined, 'destroy() must clean up __agPrismMetricsBridge');
 });
 

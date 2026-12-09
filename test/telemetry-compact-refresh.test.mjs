@@ -1999,7 +1999,8 @@ test('#352: telemetry-speed-card, inline-fallback, and pulse-vial-bridge never d
   // 3) pulse-vial-bridge also accepts sampledAt: null and still rejects finite older timestamps
   const envB = createCompactMockEnv({ cid: CID_1 });
   const extBar = envB.mkEl('div');
-  extBar.id = 'ag-pulse-status-bar';
+  extBar.id = 'ag-prism-pulse-bar';
+  extBar.setAttribute('data-ag-prism-fallback', '1');
   const extSr = extBar.attachShadow({ mode: 'open' });
   extSr.getElementById = (id) => extSr.querySelector(`#${id}`);
   const extPct = envB.mkEl('strong');

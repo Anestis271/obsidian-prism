@@ -12,7 +12,7 @@
   const TINT_ATTR = 'data-ag-wp-tint';
   const FORBIDDEN = new Set(['__proto__', 'constructor', 'prototype']);
   const MAX_RECIPES = 64;
-  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '']];
+  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true']];
   const L0_GLOW = ['196,210,232,0.58', '176,192,220,0.48', '164,178,204,0.38', '148,162,188,0.28'].map((v, i) => ['--ag-wp-glow-' + i, `rgba(${v})`]);
   const L0_VARS = ['opacity', 'blur', 'filter', 'blur-pad', 'dim', 'fit'].map((k) => '--ag-prism-wp-' + k).concat(L0_GLOW.map((p) => p[0]));
 

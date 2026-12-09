@@ -879,7 +879,7 @@ namespace AgyClaudeStyle
         public static Dictionary<string, object> CreateFreshInstallConfig()
         {
             Dictionary<string, object> d = CreateDefaultConfig();
-            d["configVersion"] = 2L; d["mascot"] = "off"; d["homeGlow"] = false; d["homeRipple"] = false; d["ripple"] = "off";
+            d["configVersion"] = 2L; d["compatSeeded"] = false; d["mascot"] = "off"; d["homeGlow"] = false; d["homeRipple"] = false; d["ripple"] = "off";
             d["convRipple"] = "off"; d["hiddenDockTabs"] = "wallpaper,mascot,ai";
             d["features"] = new Dictionary<string, object>(StringComparer.Ordinal) { { "wallpaper", false }, { "mascot", false }, { "ai", false } };
             return d;
@@ -1145,6 +1145,7 @@ namespace AgyClaudeStyle
                             if (kv.Value is bool) cfg[kv.Key] = kv.Value;
                             continue;
                         }
+                        if (kv.Key == "compatSeeded") { if (kv.Value is bool) cfg[kv.Key] = kv.Value; continue; }
                         if (kv.Key == "features")
                         {
                             Dictionary<string, object> normFeat;
@@ -1188,6 +1189,7 @@ namespace AgyClaudeStyle
             if (key == "pollIntervalMs") { long iv; return TryGetSchemaInteger(value, out iv) && iv >= 500L && iv <= 60000L; }
             if (key == "configVersion") { long iv; return TryGetSchemaInteger(value, out iv) && iv >= 1L && iv <= 10L; }
             if (key == "autoPromptCdpRelaunch" || key == "autoRelaunchOnBareLaunch") return value is bool;
+            if (key == "compatSeeded") return value is bool;
             object rule = null;
             if ((manifest == null || manifest.Validators == null || !manifest.Validators.TryGetValue(key, out rule)) && !BuiltinValidators.TryGetValue(key, out rule)) return false;
             string ruleStr = rule as string;

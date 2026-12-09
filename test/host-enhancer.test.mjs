@@ -852,10 +852,10 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
     '[data-ag-cs-accent="cobalt"]>body',
     '[data-ag-cs-accent="mono"]>body',
     '[data-ag-cs-palette="host"]>body',
-    '[data-ag-cs-telemetry="off"] :is(#ag-pulse-status-bar,[data-ag-pulse-bar="true"]){display:none !important;}',
-    '[data-ag-cs-composer="on"]:not([data-ag-cs-telemetry="off"]) .agy-composer-footer>:is(#ag-pulse-status-bar,',
+    '[data-ag-cs-telemetry="off"] :is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],[data-ag-prism-fallback="1"]){display:none !important;}',
+    '[data-ag-cs-composer="on"]:not([data-ag-cs-telemetry="off"]) .agy-composer-footer>:is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([hidden]):not([data-ag-prism-hidden="1"])',
     ':is(.agy-composer-footer,[data-testid="input-box-bottom-toolbar"]){position:relative !important;z-index:32 !important;}',
-    ':is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar],#ag-pulse-status-bar):not([data-layout="blocked"]){z-index:36 !important;}',
+    ':is(#ag-prism-pulse-bar,[data-ag-prism-pulse-bar]):not([data-layout="blocked"]){z-index:36 !important;}',
     '[data-ag-cs-composer="off"] .surface-composer-card>.ag-cs-prism-rim-cv{display:none !important;',
     '&:not([data-ag-cs-home="off"]) .agy-home{',
     '[data-ag-cs-sidebar="on"][data-ag-cs-sidebar-compact="on"]',
@@ -868,6 +868,11 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
   ]) {
     assert.ok(css.includes(contract), `Expected style.css to enforce #153 fix contract: ${contract}`);
   }
+  assert.equal(
+    css.includes('[data-ag-cs-telemetry="off"] :is(#ag-pulse-status-bar'),
+    false,
+    'telemetry="off" must never hide external #ag-pulse-status-bar'
+  );
 
   // 5) D11 dead-rule purge, high-frequency 5 native surfaces & hard redlines
   for (const dead of [
@@ -2083,7 +2088,7 @@ test('Wave D20: ui-runtime mounts bottom prism-reflect on interaction-takeover-c
     /& \.surface-composer-card\{z-index:auto\s*!important;?\}/,
     '.surface-composer-card must set z-index:auto !important to unseal Tailwind z-[1] stacking context'
   );
-  const pulseZMatch = css.match(/:is\(#ag-prism-pulse-bar,\[data-ag-prism-pulse-bar\],#ag-pulse-status-bar\):not\(\[data-layout="blocked"\]\)\{z-index:(\d+)\s*!important;?\}/);
+  const pulseZMatch = css.match(/:is\(#ag-prism-pulse-bar,\[data-ag-prism-pulse-bar\]\):not\(\[data-layout="blocked"\]\)\{z-index:(\d+)\s*!important;?\}/);
   const takeoverZMatch = css.match(/\[data-testid="interaction-takeover-card"[^\n{]*\{[^}]*z-index:(\d+)\s*!important;?/);
   assert.ok(pulseZMatch && takeoverZMatch, 'Both #ag-prism-pulse-bar and interaction-takeover-card z-index rules must exist');
   const pulseZ = Number(pulseZMatch[1]);

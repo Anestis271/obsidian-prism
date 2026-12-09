@@ -2466,7 +2466,7 @@ test('host-i18n runtime skips ag-pp- class prefix and #ag-prism-periodic-picker-
   const hostI18nMod = require(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-runtime.js'));
   const hostI18nSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'host-i18n', 'host-i18n-runtime.js'), 'utf8');
   assert.ok(hostI18nSrc.includes("'ag-pp-'"), "host-i18n-runtime.js must whitelist 'ag-pp-' class prefix");
-  assert.ok(hostI18nSrc.includes("'ag-prism-periodic-picker-root'"), "host-i18n-runtime.js must whitelist 'ag-prism-periodic-picker-root' ID");
+  assert.ok(hostI18nSrc.includes('ag-prism-periodic-picker-root'), "host-i18n-runtime.js must whitelist 'ag-prism-periodic-picker-root' ID");
 
   const mkNode = (tag, text) => {
     const attrs = new Map();
@@ -2897,10 +2897,10 @@ test('Issue #81: inline-fallback TIER_CSS uses --pt-c instead of --c so external
   try {
     ctl.sync({ telemetryModule: 'auto' });
     const ptStyle = extStyles.find((s) => s.getAttribute('data-pt') === '1');
-    assert.ok(ptStyle, 'external bar shadowRoot must receive style[data-pt="1"]');
-    assert.equal(/--c\s*:/.test(ptStyle.textContent), false, 'injected style[data-pt="1"] must not define --c:');
-    assert.ok(ptStyle.textContent.includes('--pt-c:'), 'injected style[data-pt="1"] must define --pt-c:');
-    assert.ok(ptStyle.textContent.includes('var(--pt-c)'), 'injected style[data-pt="1"] must reference var(--pt-c)');
+    assert.equal(ptStyle, undefined, 'v1.1.0: Prism must NEVER inject style[data-pt="1"] into external #ag-pulse-status-bar shadowRoot');
+    assert.equal(extBar.getAttribute('data-t'), null, 'v1.1.0: Prism must NEVER stamp data-t on external #ag-pulse-status-bar');
+    assert.equal(ctl.getState().hasExternal, true, 'auto mode must still yield to external #ag-pulse-status-bar');
+    assert.equal(ctl.getState().mountedFallback, false, 'auto mode must not mount Prism bar over external bar');
   } finally {
     ctl.destroy();
   }
@@ -3048,9 +3048,9 @@ test('Usage & Speed Monitor coexistence: container & body-mounted #ag-usage-moni
   // 3) Static exemptions in style.css (0 :has()), slider-coexist.js, omni-client.js, ui-runtime.js, and inline-fallback.js
   const cssSrc = fs.readFileSync(path.join(ROOT_DIR, 'style.css'), 'utf8');
   assert.equal(cssSrc.includes(':has('), false, 'style.css must have strictly 0 :has(');
-  const footerExcl = ':not(#ag-pulse-status-bar):not(#ag-usage-monitor-capsule):not(#ag-usage-monitor-portal)';
-  assert.ok(cssSrc.includes(`&>div:not(:first-child):not(#ag-prism-pulse-bar):not([data-ag-prism-pulse-bar])${footerExcl}{`), 'style.css footer direct-child rule must exempt usage-monitor capsule/portal');
-  assert.ok(cssSrc.includes(`&>div:not(:first-child):not(#ag-prism-pulse-bar):not([data-ag-prism-pulse-bar])${footerExcl}>div.flex{`), 'style.css footer flex-child rule must exempt usage-monitor capsule/portal');
+  assert.ok(cssSrc.includes('&>[data-ag-cs-native-footer-right="1"]{'), 'style.css footer right-group rule must positively target [data-ag-cs-native-footer-right="1"]');
+  assert.ok(cssSrc.includes('&>[data-ag-cs-native-footer-right="1"]>div.flex{'), 'style.css footer right flex rule must positively target [data-ag-cs-native-footer-right="1"]>div.flex');
+  assert.equal(cssSrc.includes(':not(#ag-usage-monitor-capsule)'), false, 'style.css must not rely on fragile negative exclusion chains in composer footer');
 
   const sliderSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'effort-slider', 'slider-coexist.js'), 'utf8');
   assert.ok(sliderSrc.includes(',#ag-usage-monitor-capsule,#ag-usage-monitor-portal'), 'slider-coexist IGNORED_CHAT_SEL must exempt usage-monitor capsule/portal');

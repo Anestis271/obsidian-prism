@@ -17,6 +17,7 @@ const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 
 const DICT_COMPRESS_THRESHOLD_BYTES = 420000;
+const isCompatBypassHostI18n = (cfg) => cfg?.compatSeeded === true && (cfg?.hostLocalization || 'auto') === 'off';
 
 function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, bundleCache }) {
   function matchSupportedHostLocale(locale) {
@@ -56,6 +57,7 @@ function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, 
 
   function getHostI18nDictionaryPath(config, hostLocaleHint = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
+    if (isCompatBypassHostI18n(cfg)) return '';
     const effective = resolveHostI18nLocale(cfg, hostLocaleHint);
     if (effective === 'tr') return path.join(rootDir, 'vendor', 'host-i18n', 'tr.json');
     if (effective === 'zh-CN') return path.join(rootDir, 'vendor', 'host-i18n', 'zh-CN.json');
@@ -73,6 +75,7 @@ function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, 
 
   function shouldEnableHostI18n(config, hostLocaleHint = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
+    if (isCompatBypassHostI18n(cfg)) return false;
     const mode = cfg.hostLocalization || 'auto';
     const effective = resolveHostI18nLocale(cfg, hostLocaleHint);
     if (effective === 'tr') {
@@ -89,6 +92,9 @@ function createI18nChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, 
     const rtPath = path.join(rootDir, 'vendor', 'host-i18n', 'host-i18n-runtime.js');
     const revPath = path.join(rootDir, 'vendor', 'host-i18n', 'reverse-patterns.js');
     const cfg = opts?.config && typeof opts.config === 'object' ? reconcileConfigAliases(opts.config) : readConfig();
+    if (isCompatBypassHostI18n(cfg)) {
+      return { minRuntime: '', dictRaw: '', codeHash: '' };
+    }
     const effectiveLang =
       resolveHostI18nLocale(cfg, opts?.hostLocaleHint || null) ||
       ((cfg.hostLocalization || 'auto') === 'off' ? 'zh-CN' : null);
@@ -268,6 +274,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
   function shouldEnableSwarmI18n(config, hostLocaleHint = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
+    if (isCompatBypassHostI18n(cfg)) return false;
     const mode = cfg.hostLocalization || 'auto';
     // 原生 Swarm 面板本身为英文：off 模式或无词库语种严格 0 附着 / 立即卸载还原英文
     if (mode === 'off') return false;
@@ -279,6 +286,9 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   function readCompiledSwarmI18nAssets(opts = null) {
     const rtPath = path.join(rootDir, 'vendor', 'host-i18n', 'swarm-i18n-runtime.js');
     const cfg = opts?.config && typeof opts.config === 'object' ? reconcileConfigAliases(opts.config) : readConfig();
+    if (isCompatBypassHostI18n(cfg)) {
+      return { minRuntime: '', dictRaw: '', codeHash: '' };
+    }
     const effectiveLang = resolveHostI18nLocale(cfg, opts?.hostLocaleHint || null);
     const dictPath = getSwarmI18nDictionaryPath(cfg, opts?.hostLocaleHint || null);
     if (!effectiveLang || !dictPath || !fs.existsSync(rtPath) || !fs.existsSync(dictPath)) {
@@ -417,6 +427,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     getHostI18nDictionaryPath,
     getSwarmI18nDictionaryPath,
     shouldEnableHostI18n,
+    readCompiledHostI18nAssets,
     buildHostI18nExpression,
     shouldEnableSwarmI18n,
     buildSwarmI18nExpression,

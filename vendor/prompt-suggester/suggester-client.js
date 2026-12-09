@@ -59,6 +59,7 @@
     ['data-agy-no-translate', 'true'],
     ['data-antigravity-zh-skip', '1'],
     ['data-ag-no-i18n', ''],
+    ['data-agi18n-ignore', 'true'],
   ];
 
   // 完整 8 语无障碍标签（去 yue，en/es/fr/de 严格 0 CJK）

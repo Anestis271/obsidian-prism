@@ -85,6 +85,7 @@
     ['data-agy-no-translate', 'true'],
     ['data-antigravity-zh-skip', '1'],
     ['data-ag-no-i18n', ''],
+    ['data-agi18n-ignore', 'true'],
   ];
 
   function markNoTrOwned(el) {

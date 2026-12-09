@@ -279,6 +279,7 @@
     const getDoc = () => deps.doc || (typeof document !== 'undefined' ? document : GT?.document || null);
     const getWin = () => deps.win || (typeof window !== 'undefined' ? window : GT?.window || GT || null);
     const getAi = () => (typeof deps.getAnimatedIcons === 'function' ? deps.getAnimatedIcons() : null) || GT?.__agAnimatedIcons || getWin()?.__agAnimatedIcons || api;
+    const getTpGuard = () => (typeof deps.getTpGuard === 'function' ? deps.getTpGuard() : null) || GT?.__agPrismThirdPartyGuard || getWin()?.__agPrismThirdPartyGuard || null;
     const isFn = (v) => typeof v === 'function';
     const isS = (v) => typeof v === 'string';
     const isA = Array.isArray;
@@ -319,7 +320,7 @@
     };
 
     const detectHostIconTarget = (btn) => {
-      if (!btn || clHas(btn, 'ag-prism-thought-raw-toggle') || cl(btn, '.ag-prism-thought-overlay')) return '';
+      if (!btn || clHas(btn, 'ag-prism-thought-raw-toggle') || cl(btn, '.ag-prism-thought-overlay') || getTpGuard()?.isForeignPluginNode?.(btn) || qs(btn, '[data-ag-icon-fallback]')) return '';
       const tid = lcw(tidOf(btn));
       if (/^(?:model-selector-trigger|app-icon-new-conversation-button|input-cancel-button|stop-button|sidebar-add-project-button|toggle-overview-panel)$/.test(tid)) return '';
       if (cl(btn, `${ignDlgSel},.ag-cs-home-panel,${oebSel},.ag-cs-crab,${EXT_ZH_UI_SEL}`)) return '';
@@ -330,13 +331,20 @@
       if (!cl(btn, '[data-side-panel-body]') && /^(?:sidebar-toggle|toggle-sidebar)(?:-button)?$/.test(tid)) return 'panel-left';
 
       const lc = (k) => lcw(ga(btn, k)).trim(), aria = lc('aria-label'), title = lc('title'), tip = lc('data-tooltip-id');
-      const origSvg = findOriginalHostSvg(btn), svgCls = lcw(ga(origSvg, 'class') || origSvg?.className);
+      const origSvg = findOriginalHostSvg(btn);
+      if (ha(origSvg, 'data-ag-icon-fallback')) return '';
+      const svgCls = lcw(ga(origSvg, 'class') || (isS(origSvg?.className) ? origSvg.className : origSvg?.className?.baseVal));
       const rawLbl = aria || title, okTxt = !/\blucide-/.test(svgCls) && rawLbl.length <= 32 && !/[:：\r\n]/.test(rawLbl) && !/[:：\r\n]/.test(tip);
       const shortMeta = `${tid} ${rawLbl} ${tip}`, labelMeta = `${rawLbl} ${tip}`;
 
       if (/\blucide-copy\b/.test(svgCls) || (okTxt && /\bcopy\b|复制|複製|コピー/.test(shortMeta))) return 'copy-check';
       if (!cl(btn, '[data-side-panel-body]') && (/\blucide-panel-left\b/.test(svgCls) || (okTxt && /(?:toggle|open|close|show|hide)\s+(?:the\s+)?(?:side\s*panel|sidebar)|切换侧边栏|切換側邊欄|折叠侧边栏|展开侧边栏|サイドバー/.test(labelMeta)))) return 'panel-left';
       const role = ga(btn, 'role');
+      const de = getDoc()?.documentElement, W = getWin();
+      let hiddenByExt = false;
+      try { hiddenByExt = !!(W?.getComputedStyle?.(btn)?.display === 'none'); } catch {}
+      const settingsHiddenByExt = (tid === 'settings-button' || tid === 'open-settings-button') && (ha(de, 'data-agy-account-switcher') || btn.hidden || ha(btn, 'hidden') || ga(btn, 'aria-hidden') === 'true' || gp(btn, 'display') === 'none' || hiddenByExt);
+      if (settingsHiddenByExt) return '';
       if (tid === 'settings-button' || tid === 'open-settings-button' || /\blucide-settings\b/.test(svgCls) || (okTxt && (/^(?:open\s+)?settings$|^(?:打开)?设置$|^設定$/.test(rawLbl) || (!rawLbl && /^(?:open[-_\s]?)?settings(?:\b|[-_])/.test(tip))) && role !== 'menuitem' && role !== 'tab')) return 'settings-gear';
       if (!cl(btn, '.agy-composer-footer') && cl(btn, `${ibSel},${ccSel}`) && !/\blucide-(?:x|trash|minus|circle-x)\b/.test(svgCls) && !/\b(?:remove|delete|close|clear|dismiss)\b|移除|删除|刪除|关闭|關閉/.test(shortMeta) && (/^(?:attachment|add-context|composer-plus|input-add)-button$/.test(tid) || /\blucide-plus\b/.test(svgCls) || (okTxt && /\battach|\badd\b|upload|context|附件|添加/.test(shortMeta)))) return 'plus-spin';
       return '';

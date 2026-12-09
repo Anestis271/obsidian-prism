@@ -46,6 +46,31 @@ export class RelaunchGuard {
     this._hostDetectCache = null;
   }
 
+  async detectHostCandidate({ maxAgeMs = 30000 } = {}) {
+    const cdp = this._getCdp?.();
+    const hasHook = typeof this._relaunchHooks?.detectHost === 'function';
+    if (!hasHook && isAutomatedTestRuntime() && process.env.PRISM_ENABLE_HOST_DETECT_IN_TEST !== '1' && cdp?._isMock !== true) {
+      return null;
+    }
+    const detectFn = hasHook
+      ? this._relaunchHooks.detectHost
+      : typeof cdp?.detectRunningAntigravityHost === 'function'
+      ? () => cdp.detectRunningAntigravityHost(this._portFile ? { portFile: this._portFile } : undefined)
+      : null;
+    if (!detectFn) return null;
+    const now = Date.now();
+    if (!hasHook && this._hostDetectCache && now - this._hostDetectCache.at < maxAgeMs) {
+      return this._hostDetectCache.host;
+    }
+    try {
+      const host = await detectFn();
+      this._hostDetectCache = { at: Date.now(), host: host || null };
+      return host || null;
+    } catch {
+      return null;
+    }
+  }
+
   setRootDir(dir) {
     this._rootDir = dir;
   }
@@ -166,26 +191,22 @@ export class RelaunchGuard {
     }
 
     const cdp = this._getCdp?.();
-    const detectFn =
-      typeof this._relaunchHooks?.detectHost === 'function'
-        ? this._relaunchHooks.detectHost
-        : typeof cdp?.detectRunningAntigravityHost === 'function'
-        ? () => cdp.detectRunningAntigravityHost()
-        : null;
-    if (!detectFn) return;
-
-    const useDetectCache = typeof this._relaunchHooks?.detectHost !== 'function';
-    const detectNow = Date.now();
-    let host = null;
-    if (useDetectCache && this._hostDetectCache && detectNow - this._hostDetectCache.at < 30000) {
-      host = this._hostDetectCache.host;
-    } else {
-      host = await detectFn();
-      if (useDetectCache) this._hostDetectCache = { at: Date.now(), host };
-    }
+    const host = await this.detectHostCandidate({ maxAgeMs: 30000 });
     if (!this._isRunning()) return;
     if (!host || !host.pid) {
       this._noPortSinceMs = Date.now();
+      return;
+    }
+
+    if (host.hasDebugPortSwitch || host.hasDebugPipeSwitch) {
+      return;
+    }
+
+    if (host.commandLineObservable === false) {
+      if (host.pid !== this._lastObservedHostPid) {
+        this._lastObservedHostPid = host.pid;
+        this._log(`[relaunch-guard] Host pid=${host.pid} cdp-port-unobservable; skipping relaunch prompt`);
+      }
       return;
     }
 
@@ -193,10 +214,6 @@ export class RelaunchGuard {
       this._lastObservedHostPid = host.pid;
       this._shortcutAllClean = false;
       this.maybeSyncShortcuts(true);
-    }
-
-    if (host.hasDebugPortSwitch) {
-      return;
     }
 
     const hostAgeMs = host.startMs > 0 ? Math.max(0, Date.now() - host.startMs) : now - this._noPortSinceMs;

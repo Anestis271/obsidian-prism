@@ -228,7 +228,7 @@
   function applyNoTranslateAttrs(el) {
     if (!el || !el.setAttribute) return el;
     el.setAttribute('data-ag-no-i18n', '');
-    for (const s of 'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1'.split(',')) {
+    for (const s of 'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1,data-agi18n-ignore=true'.split(',')) {
       const p = s.split('=');
       el.setAttribute(p[0], p[1]);
     }

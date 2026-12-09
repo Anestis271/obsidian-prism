@@ -5,7 +5,7 @@
   if (!G) return;
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const NO_TR_KEYS = ['translate:no', 'data-no-translate:true', 'data-ag-localization-skip:true', 'data-agy-no-translate:true', 'data-antigravity-zh-skip:1', 'data-ag-no-i18n:', 'data-ag-owned:1', 'data-ag-prism-pe-owned:1'];
+  const NO_TR_KEYS = ['translate:no', 'data-no-translate:true', 'data-ag-localization-skip:true', 'data-agy-no-translate:true', 'data-antigravity-zh-skip:1', 'data-ag-no-i18n:', 'data-agi18n-ignore:true', 'data-ag-owned:1', 'data-ag-prism-pe-owned:1'];
   const ENHANCER_CSS = [
     '.ag-pe-ctl,.ag-pe-c,.ag-pe-bg{--b1:var(--ag-cs-border-1,rgba(128,128,128,.28));--b2:var(--ag-cs-border-2,rgba(128,128,128,.46));--pbg:var(--ag-cs-pill-bg,rgba(128,128,128,.08));--hv:var(--secondary,rgba(128,128,128,.16))}',
     '.ag-pe-ctl,.ag-pe-c{display:inline-flex;align-items:center;gap:6px;margin-left:6px;vertical-align:middle;z-index:4}.ag-pe-ctl.is-float,.ag-pe-c.is-f{position:absolute;right:10px;bottom:8px;margin-left:0}',

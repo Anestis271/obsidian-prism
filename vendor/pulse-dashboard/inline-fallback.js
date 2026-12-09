@@ -20,8 +20,8 @@
   const togA = (e, k, on) => (on ? sA(e, k, '1') : rA(e, k));
   const qs = (e, s) => e?.querySelector?.(s), qsa = (e, s) => e?.querySelectorAll?.(s), cl = (e, s) => e?.closest?.(s);
   const qAll = (d, s) => {
-    const r = isFn(d?.querySelectorAll) ? Array.from(d.querySelectorAll(s)) : [];
-    if (!r.length && isFn(d?.querySelector)) { const o = d.querySelector(s); if (o) r.push(o); }
+    const r = [...(qsa(d, s) || [])];
+    if (!r.length) { const o = qs(d, s); if (o) r.push(o); }
     return r;
   };
   const gBR = (e) => e?.getBoundingClientRect?.();
@@ -37,8 +37,8 @@
 
   const BI = 'ag-pulse-status-bar', PI = 'ag-prism-pulse-bar', PA = 'data-ag-prism-pulse-bar', FA = 'data-ag-prism-fallback', HA = 'data-ag-prism-hidden', MB = '__agPrismMetricsCall';
   const WM = 1500, GM = 3500, SWM = 30, HOM = 180, HCM = 220, LMX = 32;
-  const GRE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-  const TA = 'data-t', TSA = 'data-pt', TVS = ['0', '1', '1 2', '1 2 3', '1 2 3 4', '1 2 3 4 5'], FVS = ['0', '1', '1 2'];
+  const GRE = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
+  const TA = 'data-t', TVS = ['0', '1', '1 2', '1 2 3', '1 2 3 4', '1 2 3 4 5'], FVS = ['0', '1', '1 2'];
   const CID_A = 'data-cascade-id', CID_S = `[${CID_A}]`, CV_S = tid('conversation-view'), AE_A = 'aria-expanded', IB_S = tid('agent-input-box'), MS_S = tid('model-selector-trigger');
   const SPB = '[data-side-panel-body]', SQ_S = tids('side-question-panel|side-question-tab-content'), AF = [CID_A, 'data-tab-id', 'data-active-tab-id'];
   const LE = 'local-estimate', RP = 'renderer-proxy', AG = 'data-ag-cs-', CK = 'conversationId', IK = 'includeConversations', QC = 'quotaContext';
@@ -52,14 +52,13 @@
   const BST = [450, 700, 900, 1100, 1400, 1800, 2200, 2500], BSY_S = tids('input-cancel-button|stop-button|cancel-button|stop-generation-button');
   const SND_S = tids('input-send-button|send-button') + ',' + IB_S + ' button[type="submit"]';
   const SLO_S = '[id^="typeahead-item-"][role="option"],' + tid('slash-command-menu') + ' [role="option"],[role="listbox"] [role="option"]';
-  const PT_S = tids('agy-context-ring-trigger|agy-speed-stats-trigger'), UM_S = '#ag-usage-monitor-capsule', CMP_RE = /^\/compact(?:\s|$)/i;
+  const PT_S = tids('agy-context-ring-trigger|agy-speed-stats-trigger'), UM_S = '#ag-usage-monitor-capsule,#ag-context-meter,#ag-om-main-capsule-host,#ag-session-status-pill-host,#agy-capsule-host,[data-agy-capsule-main],#acm-cdp-composer-host,#acm-cdp-topbar-host,[data-agy-telemetry-bar],[data-agy-quota-badge]', CMP_RE = /^\/compact(?:\s|$)/i;
   const MET_ATTR = AG + 'telemetry-metrics', SC_ATTR = AG + 'telemetry-speed-card', ORD_ATTR = AG + 'telemetry-card-order';
 
   const HOST_ATTRS = Object.freeze({
     [FA]: '1', [PA]: 'true', 'data-ag-owned': '1', 'data-ag-no-i18n': '', translate: 'no',
     'data-no-translate': 'true', 'data-ag-localization-skip': 'true', 'data-agy-no-translate': 'true', 'data-antigravity-zh-skip': '1',
   });
-  const HIDE_PROPS = 'position:fixed|left:-9999px|top:-9999px|width:1px|height:1px|opacity:0|pointer-events:none|visibility:hidden|overflow:hidden'.split('|').map((s) => s.split(':'));
 
   const depOf = (w, k, fb, own = !1) => (own && w && Object.hasOwn(w, k) ? w[k] : w?.[k] || globalRoot?.[k] || (typeof window < 'u' ? window[k] : null) || fb || null);
   const skinOf = (w) => depOf(w, '__agPrismCapsuleSkin', skinDep, !0);
@@ -219,7 +218,7 @@
       }
     };
     const syH = (h) => skinOf(gW())?.syncHostSkin?.(h, gD(), gW());
-    const syAH = () => { for (const it of iV()) syH(it.host); for (const b of findExtBars(gD())) syH(b); };
+    const syAH = () => { for (const it of iV()) syH(it.host); };
     const pRA = (tier) => {
       const r = tier?.sr?.getElementById?.('context-ring');
       if (!r) return;
@@ -249,15 +248,6 @@
           syncA(tier.host, TA, bT);
           if (pB && pB.includes('5') !== bT.includes('5')) pRA(tier);
           togA(tier.host, 'data-wide', iW); fitOpen();
-        }
-        return;
-      }
-      const ex = findExtBars(d), lc = ex.filter((b) => b && (ft.contains?.(b) || b.parentElement === ft)), tCss = skinOf(gW())?.TIER_CSS || '';
-      for (const b of (lc.length ? lc : ET.size <= 1 ? ex : [])) {
-        if (!b || gA(b, HA) === '1') continue;
-        syncA(b, TA, bT); syH(b);
-        if (tCss && b.shadowRoot && !qs(b.shadowRoot, `style[${TSA}="1"]`)) {
-          try { const st = d.createElement('style'); sA(st, TSA, '1'); st.textContent = tCss; b.shadowRoot.appendChild(st); } catch {}
         }
       }
     };
@@ -321,8 +311,8 @@
       for (const it of iV()) dtT(it);
       cET();
       if (wrOff) wrOff = cTry(wrOff);
-      for (const b of qsa(gD(), `#${PI},[${PA}],#${BI},[id^="${BI}"],[data-ag-pulse-bar]`) || []) {
-        try { rA(b, TA); rA(b, 'data-wide'); qs(b.shadowRoot, `style[${TSA}="1"]`)?.remove?.(); } catch {}
+      for (const b of qsa(gD(), `#${PI},[${PA}]`) || []) {
+        try { rA(b, TA); rA(b, 'data-wide'); } catch {}
       }
     };
     const eTO = () => {
@@ -494,8 +484,8 @@
       for (const e of qAll(d, PT_S)) if (usableExtBar(d, e)) { dAt = 0; return !0; }
       for (const e of qAll(d, UM_S)) if (usableExtBar(d, e, !0)) { dAt = 0; return !0; }
       if (sD) return !1;
-      const sg = [w.__agPulseRuntimeOwner ? String(w.__agPulseRuntimeOwner) : '', w.__agPulseRuntimeBridge ? 'b' : '', w.__agPulseInlineInstalled && !eGH ? '1' : '', w.agPulseHost && !w.agPulseHost.__prismFallback ? 'h' : ''].join('|');
-      if (sg !== '|||') {
+      const sg = [w.__agPulseRuntimeOwner || '', ...['__agPulseRuntimeBridge', '__AGContextMeter', '__AGUsageMonitorOverlay', '__agyCapsuleDeck', '__ACM_CDP_OVERLAY_V1__'].map((k) => +!!w[k]), +(!!w.__agPulseInlineInstalled && !eGH), +(!!(w.agPulseHost && !w.agPulseHost.__prismFallback))].join('|');
+      if (sg !== '|0|0|0|0|0|0|0') {
         const nw = now();
         if (sg !== lSg) { lSg = sg; dAt = nw; return !0; }
         if (!dAt) dAt = nw;
@@ -505,20 +495,14 @@
       return !1;
     };
     const setExt = (hide, dE = !1) => {
-      const w = gW(), d = gD();
-      if (hide && dE && w) { cTry(() => w.__agPulseDispose?.()); w.__agPulseInlineInstalled = !0; eGH = !0; }
+      if (hide && md === 'off') return;
+      const w = gW(), d = gD(), sk = skinOf(w);
+      if (hide && dE && w) { w.__agPulseInlineInstalled = !0; eGH = !0; }
       else if (!hide && eGH) { eGH = !1; if (w && !w.__agPulseDispose) w.__agPulseInlineInstalled = !1; }
       for (const b of findExtBars(d)) {
         if (!b || (hide ? gA(b, FA) === '1' : gA(b, HA) !== '1')) continue;
-        togA(b, HA, hide);
-        const s = b.style;
-        if (!s) continue;
-        s.removeProperty?.('display');
-        if (hide) {
-          if (isFn(s.setProperty)) for (const [p, v] of HIDE_PROPS) s.setProperty(p, v, 'important');
-          else Object.assign(s, { position: 'fixed', left: '-9999px', opacity: '0', pointerEvents: 'none' });
-        } else if (isFn(s.removeProperty)) for (const [p] of HIDE_PROPS) s.removeProperty(p);
-        else { s.display = ''; for (const [p] of HIDE_PROPS) s[p === 'pointer-events' ? 'pointerEvents' : p] = ''; }
+        if (sk?.syncExtBarHide) sk.syncExtBarHide(b, hide);
+        else if (!hide) rA(b, HA);
       }
     };
     const eBr = () => {
@@ -939,10 +923,9 @@
             if (sw) return;
           } else if (wTm === null && !hEx(gB(), !0) && hasAnyAnchor(dc, wn, !0)) { sH(!0); return; }
           if (hTm !== null) return;
-          const eMT = gB().some((b) => vB(b) && b.shadowRoot && !qs(b.shadowRoot, `style[${TSA}="1"]`));
           let dE = !1;
           for (const a of ET.keys()) if (!isConn(dc, a)) { dE = !0; break; }
-          if (dE || eMT || (md === 'on' && gB().some((b) => vB(b) && gA(b, FA) !== '1'))) sH(!1);
+          if (dE || (md === 'on' && gB().some((b) => vB(b) && gA(b, FA) !== '1'))) sH(!1);
         }, 'low');
       }
       if (!pOff) {
@@ -1047,12 +1030,12 @@
     };
     const getSnapshotForBar = (x) => (!x ? (actIn()?.snap || lS) : isStr(x) ? (SC.get(x) || (lS && isValidSnap(x, lS, null) && lS.speed?.[CK] === x ? lS : null)) : fSn(IH.get(x) || IH.get(gBV(x))));
     const getState = () => {
-      const n = lvI().length, m = n > 0 && hasSkin(gW()), bl = iBl();
+      const n = lvI().length, m = n > 0 && hasSkin(gW()), bl = iBl(), hx = hEx();
       if (m && bl && pTm !== null) { pSp = !0; cPl(); }
       return {
         mode: md, quotaMode: qm, telemetryMetrics: mStr, telemetrySpeedCard: scOn, telemetryCardOrder: ordStr,
         mountedFallback: m, mountedCount: n, waitingForExternal: wTm !== null,
-        yieldedToExternal: !!(md === 'auto' && (yld || hEx())), hasExternal: hEx(),
+        yieldedToExternal: !!(md === 'auto' && (yld || hx)), hasExternal: hx,
         pollSuspended: !!(m && (pSp || bl)), pollIntervalMs: m && pTm !== null ? gPM() : 0,
       };
     };

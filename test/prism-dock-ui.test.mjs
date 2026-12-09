@@ -5111,3 +5111,67 @@ test('Issue #373: Appearance exposes palette="host" in light mode while preservi
   const darkSearch = appMod.getSearchItems(makeCtx());
   assert.equal(darkSearch.some((item) => item.id === 'appearance:palette'), true);
 });
+
+test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle hints, and on-demand mutex banner (0 DOM when clean)', () => {
+  const { doc, sandbox } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
+    'dock-host-trigger.js', 'dock-tab-workspace.js', 'dock-tab-mascot.js',
+    'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
+    'dock-shell.js',
+  ]);
+  const bridges = sandbox.__agPrismDockBridges;
+  const packs = sandbox.__agPrismDockI18n?.packs || {};
+  const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  for (const loc of ['zh-CN', 'zh-TW', 'ja', 'ko', 'en', 'es', 'fr', 'de', 'tr']) {
+    assert.ok(String(packs[loc]?.tpSwitchHint || '').trim().length > 0, `tpSwitchHint missing for ${loc}`);
+    assert.ok(String(packs[loc]?.tpMutexWarn || '').trim().length > 0, `tpMutexWarn missing for ${loc}`);
+    if (['en', 'es', 'fr', 'de', 'tr', 'ko'].includes(loc)) {
+      assert.equal(CJK_RE.test(packs[loc].tpSwitchHint), false, `tpSwitchHint[${loc}] must have 0 Hanzi`);
+      assert.equal(CJK_RE.test(packs[loc].tpMutexWarn), false, `tpMutexWarn[${loc}] must have 0 Hanzi`);
+    }
+  }
+
+  // Trigger + Shell stamp data-agi18n-ignore="true"
+  const trigSrc = fs.readFileSync(path.join(DOCK_DIR, 'dock-host-trigger.js'), 'utf8');
+  const shellSrc = fs.readFileSync(path.join(DOCK_DIR, 'dock-shell.js'), 'utf8');
+  assert.ok(trigSrc.includes("'data-agi18n-ignore':'true'"), 'dock-host-trigger must stamp data-agi18n-ignore=true');
+  assert.ok(shellSrc.includes("'data-agi18n-ignore':'true'"), 'dock-shell must stamp data-agi18n-ignore=true');
+
+  const mkCtx = (lang = 'en', subtab = 'general') => {
+    const state = { lang, activeSubtab: subtab, config: { language: lang, mascot: 'crab' } };
+    return {
+      doc, win: sandbox, lang, state,
+      uiKit: sandbox.__agPrismDockUiKit, bridges, store: sandbox.__agPrismDockStore,
+      el: bridges.createEl(doc), t: bridges.createTranslator(state, { doc, win: sandbox }),
+      toast: () => {}, showHumanError: () => {}, refresh: () => {},
+      patchConfig: () => Promise.resolve({ ok: true }),
+      callDock: async () => ({ ok: true, modules: [], installed: [], packs: [] }),
+    };
+  };
+
+  // Workspace tab attaches tpSwitchHint on telemetryModule & omniModule
+  const wsHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.workspace.render(wsHost, mkCtx('en', 'telemetry'));
+  assert.ok(wsHost.querySelector('[data-prism-key="telemetryModule"]')?.textContent?.includes(packs.en.tpSwitchHint));
+  assert.ok(wsHost.querySelector('[data-prism-key="omniModule"]')?.textContent?.includes(packs.en.tpSwitchHint));
+
+  // Mascot tab attaches tpSwitchHint near mascot-disable
+  const masHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.mascot.render(masHost, mkCtx('en'));
+  assert.ok(masHost.querySelector('[data-prism-key="mascot-disable"]')?.textContent?.includes(packs.en.tpSwitchHint));
+
+  // System tab: clean state -> 0 banner DOM nodes; conflict -> renders 1 read-only banner with IDs; hostLocalization shows tpSwitchHint
+  sandbox.__agPrism = { getState: () => ({ thirdPartyDiagnostics: { ctx: [], i18n: [], omni: [], coexistB: [], mutex: [], heavyThemes: [] } }) };
+  const sysCleanHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.system.render(sysCleanHost, mkCtx('en', 'general'));
+  assert.equal(sysCleanHost.querySelector('[data-testid="prism-tp-mutex-banner"]'), null, 'Clean state must render 0 mutex banner DOM nodes');
+  assert.ok(sysCleanHost.querySelector('[data-prism-control="hostLocalization"]')?.textContent?.includes(packs.en.tpSwitchHint));
+
+  sandbox.__agPrism = { getState: () => ({ thirdPartyDiagnostics: { ctx: [], i18n: [], omni: [], coexistB: [], mutex: [{ id: 'agy-claude-style' }], heavyThemes: [{ id: 'chuanban' }] } }) };
+  const sysWarnHost = doc.createElement('div');
+  sandbox.__agPrismDockModules.system.render(sysWarnHost, mkCtx('zh-CN', 'general'));
+  const banner = sysWarnHost.querySelector('[data-testid="prism-tp-mutex-banner"]');
+  assert.ok(banner, 'Mutex/heavyThemes conflict must render 1 read-only banner');
+  assert.ok(banner.textContent.includes('agy-claude-style') && banner.textContent.includes('chuanban'));
+});

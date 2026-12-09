@@ -606,6 +606,9 @@ export class ChannelOrchestrator {
     }
     const current = cdp.readConfig();
     if (count === 0) return { ok: false, config: current, error: 'empty_config_patch' };
+    if (Object.prototype.hasOwnProperty.call(validPatch, 'compatSeeded') && validPatch.compatSeeded === true && current?.compatSeeded !== false) {
+      return { ok: true, config: current, seedSkipped: true };
+    }
     const cfgPath = path.join(this._rootDir, 'config.json');
     const expandedPatch = typeof cdp.reconcileConfigAliases === 'function' ? cdp.reconcileConfigAliases(validPatch) : validPatch;
     const next = syncMascotFeatureOnPatch(current, expandedPatch, { ...current, ...expandedPatch });

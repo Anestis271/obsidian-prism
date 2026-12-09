@@ -1006,3 +1006,133 @@ test('host-relaunch decodes real GBK CP936 tasklist /V buffer ("暂缺") & filte
   assert.ok(asyncHost);
   assert.equal(asyncHost.pid, 61004, 'Async host detection must skip GBK sidecar & system windows and select windowed main PID');
 });
+
+test('Non-0 --remote-debugging-port=N extraction, preservation & --remote-debugging-pipe detection', async () => {
+  assert.equal(cdp.extractRemoteDebuggingPort('--remote-debugging-port=9333'), 9333);
+  assert.equal(cdp.extractRemoteDebuggingPort('"/opt/Antigravity/antigravity" --remote-debugging-port "9444"'), 9444);
+  assert.equal(cdp.extractRemoteDebuggingPort('--remote-debugging-port=0'), 0);
+  assert.equal(cdp.extractRemoteDebuggingPort('--foo-bar'), null);
+
+  assert.equal(cdp.hasRemoteDebuggingPipeSwitch('Antigravity.exe --remote-debugging-pipe'), true);
+  assert.equal(cdp.hasRemoteDebuggingPipeSwitch('Antigravity.exe --remote-debugging-port=9333'), false);
+
+  const preserved = cdp.appendCdpFlagToArguments('--user-data-dir="D:\\AGY" --remote-debugging-port=9333');
+  assert.equal(preserved.changed, false, 'Non-0 --remote-debugging-port=9333 must never be overwritten');
+  assert.ok(preserved.args.includes('--remote-debugging-port=9333'));
+
+  const hostPort = await cdp.detectRunningAntigravityHost({
+    probeProcesses: () => [
+      { pid: 41234, imageName: 'Antigravity', startMs: Date.now() - 5000, exePath: '/usr/bin/antigravity', commandLine: '/usr/bin/antigravity --remote-debugging-port=9333' },
+    ],
+  });
+  assert.equal(hostPort?.debugPort, 9333);
+  assert.equal(hostPort?.hasDebugPortSwitch, true);
+  assert.equal(hostPort?.hasDebugPipeSwitch, false);
+
+  const hostPipe = await cdp.detectRunningAntigravityHost({
+    probeProcesses: () => [
+      { pid: 41235, imageName: 'Antigravity', startMs: Date.now() - 5000, exePath: '/usr/bin/antigravity', commandLine: '/usr/bin/antigravity --remote-debugging-pipe' },
+    ],
+  });
+  assert.equal(hostPipe?.debugPort, null);
+  assert.equal(hostPipe?.hasDebugPipeSwitch, true);
+  assert.equal(hostPipe?.commandLineObservable, true);
+});
+
+test('P1 #6: Windows bounded loopback discovery (EasyAntigravity 9333) & commandLineObservable=false marker', async () => {
+  const tmpDir = mkTempDir('prism-bounded-cdp-');
+  const missingPortFile = path.join(tmpDir, 'DevToolsActivePort-missing');
+  const stalePortFile = path.join(tmpDir, 'DevToolsActivePort-stale');
+  fs.writeFileSync(stalePortFile, '49123\n/devtools/browser/stale\n', 'utf8');
+
+  const csvSample = [
+    '"Antigravity.exe","71001","Console","1","310,000 K","Running","PC\\User","0:05:00","Workspace - Antigravity"',
+  ].join('\r\n');
+
+  try {
+    // 1) Synthetic Windows tasklist candidates are marked commandLineObservable: false
+    const syncBare = cdp.detectRunningAntigravityHostSync({
+      platformOverride: 'win32',
+      portFile: missingPortFile,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileSyncFn: () => csvSample,
+      probeLoopbackCdpVersionSync: () => false,
+    });
+    assert.ok(syncBare);
+    assert.equal(syncBare.pid, 71001);
+    assert.equal(syncBare.commandLineObservable, false);
+    assert.equal(syncBare.hasDebugPortSwitch, false);
+    assert.equal(syncBare.debugPort, null);
+
+    // 2) Missing DevToolsActivePort -> bounded probe discovers live EasyAntigravity 9333 (sync & async)
+    const syncProbed = [];
+    const syncFound = cdp.detectRunningAntigravityHostSync({
+      platformOverride: 'win32',
+      portFile: missingPortFile,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileSyncFn: () => csvSample,
+      probeLoopbackCdpVersionSync: (p) => {
+        syncProbed.push(p);
+        return p === 9333;
+      },
+    });
+    assert.deepEqual(syncProbed, [9333]);
+    assert.equal(syncFound?.debugPort, 9333);
+    assert.equal(syncFound?.hasDebugPortSwitch, true);
+    assert.equal(syncFound?.commandLineObservable, false);
+
+    // 3) Stale DevToolsActivePort (49123 dead) -> falls back to bounded probe [49123, 9333, 9222] and discovers 9333
+    const asyncProbed = [];
+    const asyncFound = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      portFile: stalePortFile,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, csvSample, ''),
+      probeLoopbackCdpVersionAsync: async (p) => {
+        asyncProbed.push(p);
+        return p === 9333;
+      },
+    });
+    assert.deepEqual(asyncProbed, [49123, 9333]);
+    assert.equal(asyncFound?.debugPort, 9333);
+    assert.equal(asyncFound?.hasDebugPortSwitch, true);
+    assert.equal(asyncFound?.commandLineObservable, false);
+
+    // 3b) When 9333 is closed and 9222 is open, bounded probe tries [9333, 9222] and discovers 9222
+    const probed9222 = [];
+    const found9222 = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      cdpPort: 0,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, csvSample, ''),
+      probeLoopbackCdpVersionAsync: async (p) => {
+        probed9222.push(p);
+        return p === 9222;
+      },
+    });
+    assert.deepEqual(probed9222, [9333, 9222]);
+    assert.equal(found9222?.debugPort, 9222);
+    assert.equal(found9222?.hasDebugPortSwitch, true);
+    assert.equal(found9222?.commandLineObservable, false);
+
+    // 4) disableBoundedPortScan=true skips 9333/9222 fallback when portFile is missing
+    const disabledProbed = [];
+    const disabledRes = await cdp.detectRunningAntigravityHost({
+      platformOverride: 'win32',
+      portFile: missingPortFile,
+      disableBoundedPortScan: true,
+      exePath: 'C:\\Programs\\antigravity\\Antigravity.exe',
+      execFileFn: (_bin, _args, _opts, cb) => cb(null, csvSample, ''),
+      probeLoopbackCdpVersionAsync: async (p) => {
+        disabledProbed.push(p);
+        return true;
+      },
+    });
+    assert.deepEqual(disabledProbed, []);
+    assert.equal(disabledRes?.debugPort, null);
+    assert.equal(disabledRes?.hasDebugPortSwitch, false);
+    assert.equal(disabledRes?.commandLineObservable, false);
+  } finally {
+    fs.rmSync(tmpDir, { recursive: true, force: true, maxRetries: 15, retryDelay: 50 });
+  }
+});

@@ -391,7 +391,7 @@ test('Issue #58 Bugs 3 & 5: focus outline suppression on conversation-view/autos
     assert.ok(focusRule.includes(sel), `composer footer :focus-visible rule must cover ${sel}`);
   }
 
-  const rightGroupLine = footerSlice.split('\n').find((l) => l.includes('>div:not(:first-child)') && l.includes('>div.flex{')) || '';
+  const rightGroupLine = footerSlice.split('\n').find((l) => l.includes('&>[data-ag-cs-native-footer-right="1"]>div.flex{')) || '';
   const gapMatch = rightGroupLine.match(/gap:(\d+(?:\.\d+)?)px/);
   assert.ok(gapMatch && Number(gapMatch[1]) >= 7, `composer footer right button group gap must be >= 7px, got ${rightGroupLine}`);
 

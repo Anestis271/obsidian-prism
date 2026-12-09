@@ -458,7 +458,7 @@ enum CdpHelper {
 
     static func createFreshInstallConfig() -> [String: JsonValue] {
         var d = createDefaultConfig()
-        d["configVersion"] = .int(2); d["mascot"] = .string("off"); d["homeGlow"] = .bool(false); d["homeRipple"] = .bool(false); d["ripple"] = .string("off")
+        d["configVersion"] = .int(2); d["compatSeeded"] = .bool(false); d["mascot"] = .string("off"); d["homeGlow"] = .bool(false); d["homeRipple"] = .bool(false); d["ripple"] = .string("off")
         d["convRipple"] = .string("off"); d["hiddenDockTabs"] = .string("wallpaper,mascot,ai")
         d["features"] = .object(["wallpaper": .bool(false), "mascot": .bool(false), "ai": .bool(false)])
         return d
@@ -661,6 +661,7 @@ enum CdpHelper {
                 if k == "pollIntervalMs" { if let iv = extractSchemaInteger(v), iv >= 500 && iv <= 60000 { cfg[k] = .int(iv) }; continue }
                 if k == "configVersion" { if let iv = extractSchemaInteger(v), iv >= 1 && iv <= 10 { cfg[k] = .int(iv) }; continue }
                 if k == "autoPromptCdpRelaunch" || k == "autoRelaunchOnBareLaunch" { if v.boolValue != nil { cfg[k] = v }; continue }
+                if k == "compatSeeded" { if v.boolValue != nil { cfg[k] = v }; continue }
                 if k == "features" { if let normFeat = validateFeaturesConfig(v) { cfg[k] = .object(normFeat) }; continue }
                 if (builtinValidators[k] == nil && manifest.validators[k] == nil) || validateConfigEntry(manifest: manifest, key: k, value: v) { cfg[k] = v }
             }
@@ -684,6 +685,7 @@ enum CdpHelper {
         if key == "pollIntervalMs" { guard let iv = extractSchemaInteger(value) else { return false }; return iv >= 500 && iv <= 60000 }
         if key == "configVersion" { guard let iv = extractSchemaInteger(value) else { return false }; return iv >= 1 && iv <= 10 }
         if key == "autoPromptCdpRelaunch" || key == "autoRelaunchOnBareLaunch" { if case .bool = value { return true }; return false }
+        if key == "compatSeeded" { if case .bool = value { return true }; return false }
         guard let rule = manifest.validators[key] ?? builtinValidators[key] else { return false }
         if let ruleStr = rule.stringValue {
             if ruleStr == "boolean" {

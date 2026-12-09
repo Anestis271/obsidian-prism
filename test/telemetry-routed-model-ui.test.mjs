@@ -431,14 +431,15 @@ test('S109-2 pulse-vial-bridge + telemetry-popover-layout end-to-end routed mode
     bridge.destroy();
   }
 
-  // External bar without pre-existing #context-route-mm: lazily injected on mismatch and removed on destroy()
+  // Prism bar without pre-existing #context-route-mm: lazily injected on mismatch and removed on destroy(), while external #ag-pulse-status-bar stays untouched (#291)
   const extEnv = createMockUiEnv();
   const extConv = extEnv.doc.createElement('div');
   extConv.setAttribute('data-testid', 'conversation-view');
   extConv.setAttribute('data-cascade-id', '11111111-aaaa-4111-8111-111111111111');
   extEnv.doc.body.appendChild(extConv);
   const extHost = extEnv.doc.createElement('div');
-  extHost.setAttribute('id', 'ag-pulse-status-bar');
+  extHost.setAttribute('id', 'ag-prism-pulse-bar');
+  extHost.setAttribute('data-ag-prism-fallback', '1');
   const extSr = extHost.attachShadow({ mode: 'open' });
   const extBar = extEnv.doc.createElement('div');
   extBar.className = 'bar';
@@ -451,6 +452,14 @@ test('S109-2 pulse-vial-bridge + telemetry-popover-layout end-to-end routed mode
   extSr.appendChild(extBar);
   extSr.appendChild(extCard);
   extConv.appendChild(extHost);
+
+  const realExtHost = extEnv.doc.createElement('div');
+  realExtHost.setAttribute('id', 'ag-pulse-status-bar');
+  const realExtSr = realExtHost.attachShadow({ mode: 'open' });
+  const realExtChip = extEnv.doc.createElement('button');
+  realExtChip.setAttribute('data-card', 'context');
+  realExtSr.appendChild(realExtChip);
+  extConv.appendChild(realExtHost);
 
   extEnv.win.agPulseHost = {
     getMetrics: async () => ({
@@ -471,12 +480,13 @@ test('S109-2 pulse-vial-bridge + telemetry-popover-layout end-to-end routed mode
   const extBridge = bridgeMod.mountPulseVialBridge({ win: extEnv.win, doc: extEnv.doc, autoPoll: false, allowMultiple: true });
   await extBridge.sync();
   const injMm = extSr.getElementById('context-route-mm');
-  assert.ok(injMm, 'external bar must lazily inject #context-route-mm on mismatch');
+  assert.ok(injMm, 'Prism bar must lazily inject #context-route-mm on mismatch');
   assert.equal(injMm.hidden, false);
   assert.equal(extChip.getAttribute('data-route-mismatch'), '1');
   assert.equal(extChip.getAttribute('title'), 'Selected: Gemini 4 | Routed: gemini-4-carbon (MODEL_PLACEHOLDER_M530)');
+  assert.equal(realExtSr.getElementById('context-route-mm'), null, 'External #ag-pulse-status-bar ShadowRoot must stay untouched (#291)');
   extBridge.destroy();
-  assert.equal(extSr.getElementById('context-route-mm'), null, 'destroy() must remove lazily injected #context-route-mm on external bar');
+  assert.equal(extSr.getElementById('context-route-mm'), null, 'destroy() must remove lazily injected #context-route-mm on Prism bar');
 });
 
 test('S109-3 clickable Cache KPI toggles latest <-> avg via click & Enter/Space, persists in localStorage, localizes all 9 locales, and blocks bindD drag', async () => {

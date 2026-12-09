@@ -8,7 +8,7 @@
   const SIDEBAR_STUDIO_CLIENT_V2 = '2.4.0';
   const STYLE_ID = 'ag-prism-sidebar-studio-css';
   const ROOT_ATTR = 'data-ag-prism-sidebar-owned';
-  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1']];
+  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-agi18n-ignore', 'true']];
   function markOwnedRoot(n) {
     if (n && n.setAttribute) { n.setAttribute(ROOT_ATTR, '1'); for (const [k, v] of NO_TR_ATTRS) n.setAttribute(k, v); }
     return n;

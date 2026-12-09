@@ -59,6 +59,7 @@
     const NO_TR_ATTRS = [
       ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
       ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '1'],
+      ['data-agi18n-ignore', 'true'],
     ];
 
     // 42 个打标属性统一由短后缀生成（避免 42 份 'data-ag-vtabs-' 长前缀重复字面量）

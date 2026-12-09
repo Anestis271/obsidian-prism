@@ -4,7 +4,7 @@
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
 
-  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', '']];
+  const NO_TR_ATTRS = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true']];
   const I18N_KEYS = 'title|desc|on|off|profilesLabel|defaultProfName|customProfPrefix|addProfile|delProfile|fieldName|fieldNamePh|fieldBaseUrl|fieldApiKey|fieldModel|fetchModels|saveBtn|testBtn|clearCacheBtn|clearKeyBtn|keyClearedBadge|keylessPh|keylessBadge|savedKeyPh|quickSelect|cacheBadge|fetchingModels|fetchOk|fetchErr|savingCfg|saveOk|saveErr|testingConn|testOk|testErr|clearOk|shareHint|ttlLabel|ttlFmt'.split('|');
 
   // 9 语词典（含 tr）

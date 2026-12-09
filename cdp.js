@@ -160,6 +160,8 @@ module.exports = {
   LINUX_DESKTOP_SHADOW_MARKER: linuxDesktop.LINUX_DESKTOP_SHADOW_MARKER,
   LINUX_GOMEMLIMIT_LINE_RE: linuxDesktop.LINUX_GOMEMLIMIT_LINE_RE,
   hasRemoteDebuggingPortSwitch: shortcutFlags.hasRemoteDebuggingPortSwitch,
+  hasRemoteDebuggingPipeSwitch: shortcutFlags.hasRemoteDebuggingPipeSwitch,
+  extractRemoteDebuggingPort: shortcutFlags.extractRemoteDebuggingPort,
   appendCdpFlagToArguments: shortcutFlags.appendCdpFlagToArguments,
   stripCdpFlagFromArguments: shortcutFlags.stripCdpFlagFromArguments,
   isAntigravityShortcutTarget: shortcutFlags.isAntigravityShortcutTarget,

@@ -16,7 +16,7 @@
   const VIEW_SEL = '[data-testid="conversation-view"],[data-cascade-id],.agy-conversation,[data-testid="chat-panel"]';
   const TURN_SEL = '[data-testid="user-message-content"],[data-testid="user-message-bubble"],[data-testid="planner-response-text"],[data-testid="agent-response"]';
   const EXCL_SEL = `[data-testid="${TID}panel"],[data-side-panel-focus-scope="true"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"]`;
-  const NO_TR = { translate: 'no', 'data-no-translate': 'true', 'data-ag-localization-skip': 'true', 'data-agy-no-translate': 'true', 'data-antigravity-zh-skip': '1', 'data-ag-no-i18n': '', 'data-ag-owned': '1', 'data-ag-prism-pe-owned': '1' };
+  const NO_TR = { translate: 'no', 'data-no-translate': 'true', 'data-ag-localization-skip': 'true', 'data-agy-no-translate': 'true', 'data-antigravity-zh-skip': '1', 'data-ag-no-i18n': '', 'data-agi18n-ignore': 'true', 'data-ag-owned': '1', 'data-ag-prism-pe-owned': '1' };
 
   const FALLBACK_LABELS = Object.freeze({
     button: 'Enhance', buttonTitle: 'Enhance prompt', loading: 'Enhancing...', cancel: 'Cancel',

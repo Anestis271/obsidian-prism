@@ -134,7 +134,7 @@
   const ra = (e, k) => { if (e && e.removeAttribute && hasAttr(e, k)) e.removeAttribute(k); };
   const raList = (e, ks) => { for (let i = 0; i < ks.length; i++) ra(e, ks[i]); };
   const markNoTr = (e) => {
-    for (const s of 'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1'.split(',')) { const p = s.split('='); sa(e, p[0], p[1]); }
+    for (const s of 'translate=no,data-no-translate=true,data-ag-localization-skip=true,data-agy-no-translate=true,data-antigravity-zh-skip=1,data-agi18n-ignore=true'.split(',')) { const p = s.split('='); sa(e, p[0], p[1]); }
     return e;
   };
   const ce = (d, t, cls) => { const e = d.createElement(t); if (cls) e.className = cls; return e; };
@@ -3135,6 +3135,7 @@ trackedWaitPanels.delete(panel);
  if (
  hasAttr(el, 'data-ag-prism-sidebar-owned') ||
  hasAttr(el, 'data-ag-no-i18n') ||
+ hasAttr(el, 'data-agi18n-ignore') ||
  hasAttr(el, 'data-file-href') ||
  hasAttr(el, 'data-file-path') ||
  hasAttr(el, 'data-omni-path') ||

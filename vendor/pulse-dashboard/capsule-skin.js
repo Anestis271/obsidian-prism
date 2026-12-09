@@ -16,7 +16,9 @@
   const WP_ATTRS = Object.freeze(['data-ag-wp-live', 'data-ag-wp-tint']);
   const OFF = Object.freeze({ on: false, sig: 'off', base: null, glow: null, hex: null, f32: null });
   const cache = new WeakMap();
-  const cl = (n) => Math.max(0, Math.min(255, Math.round(n)));
+  const isN = (v) => typeof v === 'number' && Number.isFinite(v), isS = (v) => typeof v === 'string', mx = Math.max, mn = Math.min, rd = Math.round, fx = (v, n = 1) => v.toFixed(n);
+  const gA = (e, k) => e?.getAttribute?.(k), sA = (e, k, v) => e?.setAttribute?.(k, String(v)), rA = (e, k) => e?.removeAttribute?.(k);
+  const cl = (n) => mx(0, mn(255, rd(n)));
   const toHex = (c) => '#' + c.map((n) => cl(n).toString(16).padStart(2, '0')).join('');
   const toF32 = (c) => new Float32Array([cl(c[0]) / 255, cl(c[1]) / 255, cl(c[2]) / 255]);
 
@@ -34,8 +36,8 @@
     return m ? [cl(+m[1]), cl(+m[2]), cl(+m[3])] : null;
   }
 
-  const liveOf = (h) => (h && (typeof h.hasAttribute === 'function' ? h.hasAttribute(WP_ATTRS[0]) : h.getAttribute?.(WP_ATTRS[0]) != null) ? (h.getAttribute?.(WP_ATTRS[0]) || '1') : '');
-  const isWpActive = (d) => Boolean(liveOf(d?.documentElement) && d?.documentElement?.getAttribute?.(WP_ATTRS[1]) !== '0');
+  const liveOf = (h) => (h && (typeof h.hasAttribute === 'function' ? h.hasAttribute(WP_ATTRS[0]) : gA(h, WP_ATTRS[0]) != null) ? (gA(h, WP_ATTRS[0]) || '1') : '');
+  const isWpActive = (d) => Boolean(liveOf(d?.documentElement) && gA(d?.documentElement, WP_ATTRS[1]) !== '0');
   const invalidateWpCache = (d) => { const r = cache.get(d || (typeof document !== 'undefined' ? document : null)); if (r) r.d = 1; };
 
   const SPECS = ['prism-0,vibrant,vibrant-hex', 'prism-1,prism-0,vibrant', 'glow-0,prism-2,prism-0', 'glow-1,prism-1', 'glow-2,prism-2'];
@@ -53,7 +55,7 @@
   function readWpVialState(doc, win) {
     const d = doc || (typeof document !== 'undefined' ? document : null), h = d?.documentElement;
     if (!h) return OFF;
-    const lv = liveOf(h), tt = h.getAttribute?.(WP_ATTRS[1]) ?? '';
+    const lv = liveOf(h), tt = gA(h, WP_ATTRS[1]) ?? '';
     let r = cache.get(d);
     if (r && !r.d && r.lv === lv && r.tt === tt) return r.v;
     if (!r) cache.set(d, r = { d: 1, lv: '', tt: '', v: OFF });
@@ -98,9 +100,9 @@
   }
 
   function isDark(host, doc) {
-    const s = host?.getAttribute?.('data-pulse-theme') || doc?.documentElement?.getAttribute?.('data-ag-cs-theme') || host?.style?.getPropertyValue?.('--pulse-scheme')?.trim?.();
+    const s = gA(host, 'data-pulse-theme') || gA(doc?.documentElement, 'data-ag-cs-theme') || host?.style?.getPropertyValue?.('--pulse-scheme')?.trim?.();
     if (s === 'light' || s === 'dark') return s === 'dark';
-    return !/(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test([doc?.body, doc?.documentElement].map((e) => e?.getAttribute?.('class')).join(' '));
+    return !/(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test([doc?.body, doc?.documentElement].map((e) => gA(e, 'class')).join(' '));
   }
 
   const DIAG = 'linear-gradient(-45deg,rgba(8,10,16,.44) 25%,$t 25% 50%,rgba(8,10,16,.44) 50% 75%,$t 75%)';
@@ -212,23 +214,23 @@
   );
 
   const WP_VARS = ['--g0', '--ac', '--em', '--pv-tint'];
-  const syncAttr = (el, k, v) => { if (el?.getAttribute?.(k) !== v) el?.setAttribute?.(k, v); };
+  const syncAttr = (el, k, v) => { if (gA(el, k) !== v) sA(el, k, v); };
   function syncHostSkin(host, doc, win) {
     const de = doc?.documentElement;
     if (!host || !de) return;
-    const th = de.getAttribute?.('data-ag-cs-theme');
+    const th = gA(de, 'data-ag-cs-theme');
     if (th === 'light') syncAttr(host, 'data-pv-light', '1');
-    else if (th === 'dark' && host.getAttribute?.('data-pv-light') === '1') host.removeAttribute?.('data-pv-light');
+    else if (th === 'dark' && gA(host, 'data-pv-light') === '1') rA(host, 'data-pv-light');
     for (const k of ['resizing', 'ignore-rm']) {
-      if (de.getAttribute?.('data-ag-cs-' + k) === '1') syncAttr(host, 'data-pv-' + k, '1');
-      else if (host.getAttribute?.('data-pv-' + k) != null) host.removeAttribute?.('data-pv-' + k);
+      if (gA(de, 'data-ag-cs-' + k) === '1') syncAttr(host, 'data-pv-' + k, '1');
+      else if (gA(host, 'data-pv-' + k) != null) rA(host, 'data-pv-' + k);
     }
-    const wp = readWpVialState(doc, win), st = host.style, br = host.getAttribute?.('data-pv-mode');
+    const wp = readWpVialState(doc, win), st = host.style, br = gA(host, 'data-pv-mode');
     if (wp?.on) {
       syncAttr(host, 'data-pv-wp', '1');
       if (!br && st?.setProperty) WP_VARS.forEach((p, i) => st.setProperty(p, wp.hex[i === 3 ? 0 : i]));
     } else if (wp && !br) {
-      if (host.getAttribute?.('data-pv-wp') != null) host.removeAttribute?.('data-pv-wp');
+      if (gA(host, 'data-pv-wp') != null) rA(host, 'data-pv-wp');
       if (st?.removeProperty) WP_VARS.forEach((p) => st.removeProperty(p));
     }
   }
@@ -262,13 +264,11 @@
 
   const resolveTelemetrySkinAssets = () => ({ TIER_CSS, SHADOW_CSS, FB_ROWS, FB_I18N });
 
-  const isN = (v) => typeof v === 'number' && Number.isFinite(v), isS = (v) => typeof v === 'string', mx = Math.max, mn = Math.min, rd = Math.round;
-  const gA = (e, k) => e?.getAttribute?.(k), sA = (e, k, v) => e?.setAttribute?.(k, String(v)), rA = (e, k) => e?.removeAttribute?.(k);
   const sOpt = (e, k, v) => (v ? sA(e, k, v) : rA(e, k));
   const routeTip = (rm, sm, me, fb = '—') => ((rm || sm || me) ? `Selected: ${sm || fb} | Routed: ${rm || fb}${me ? ` (${me})` : ''}` : '');
   const sT = (e, v) => { const s = String(v); if (e && e.textContent !== s) e.textContent = s; };
   const wLvl = (e, r) => (r <= 0.15 ? sA(e, 'data-warn', '2') : r <= 0.35 ? sA(e, 'data-warn', '1') : rA(e, 'data-warn'));
-  const fmtTok = (n) => (!isN(n) || n < 0 ? '—' : n >= 1e6 ? `${(n / 1e6).toFixed(1).replace(/\.0$/, '')}M` : n >= 1e3 ? `${rd(n / 1e3)}K` : String(rd(n)));
+  const fmtTok = (n) => (!isN(n) || n < 0 ? '—' : n >= 1e6 ? `${fx(n / 1e6).replace(/\.0$/, '')}M` : n >= 1e3 ? `${rd(n / 1e3)}K` : String(rd(n)));
   const qRt = (r) => { const ms = typeof r === 'number' ? (r > 1e11 ? r : r * 1e3) : Date.parse(r || ''); return isN(ms) ? ms : NaN; };
   const qEta = (r) => {
     const d0 = qRt(r) - Date.now();
@@ -283,7 +283,8 @@
     const n = +(b.remaining ?? b.remainingFraction);
     return isN(n) ? { r: mx(0, mn(1, n)), t } : null;
   };
-  const hasQWin = (g) => !!(qWin(g?.windows?.['5h'] || g?.fiveHour) || qWin(g?.windows?.weekly || g?.weekly));
+  const qW = (g0, k, a) => qWin(g0?.windows?.[k] || g0?.[a]);
+  const hasQWin = (g) => !!(qW(g, '5h', 'fiveHour') || qW(g, 'weekly', 'weekly'));
   const Q_AR = /argon|wtu/i, Q_CL = /claude|anthropic|gpt|openai/i, Q_GM = /gemini|google/i;
   const qKind = (g) => {
     if (!g || typeof g !== 'object') return 'other';
@@ -311,7 +312,7 @@
   const clearCardFit = (c) => {
     cfm.delete(c);
     const s = c?.style;
-    if (s?.removeProperty) { s.removeProperty('margin-right'); s.removeProperty('max-width'); }
+    if (s?.removeProperty) for (const p of ['margin-right', 'max-width']) s.removeProperty(p);
     else if (s) s.marginRight = s.maxWidth = '';
   };
   function fitCardPopup(it, c, win, convSel) {
@@ -341,7 +342,7 @@
     if (attrs) {
       for (const [k, v] of Object.entries(attrs)) {
         if (v == null) continue;
-        if (k === 'text') el.textContent = String(v);
+        if (k === 'text') sT(el, v);
         else if (k === 'cls') el.className = String(v);
         else if (k === 'hidden') el.hidden = !!v;
         else sA(el, k, v);
@@ -352,15 +353,14 @@
   }
   function applyFbLabels(sr, str) {
     if (!sr || !str) return;
-    const ns = sr.querySelectorAll?.('[data-fb-i18n]') || [];
-    for (let i = 0; i < ns.length; i++) { const k = gA(ns[i], 'data-fb-i18n'); if (k && isS(str[k])) sT(ns[i], str[k]); }
+    for (const n of sr.querySelectorAll?.('[data-fb-i18n]') || []) { const k = gA(n, 'data-fb-i18n'); if (k && isS(str[k])) sT(n, str[k]); }
   }
   function createFallbackDom(doc, hostAttrs, str) {
     const E = (t, a, k) => mkFbEl(doc, t, a, k), host = E('div', hostAttrs);
     if (typeof host.attachShadow !== 'function') return null;
     const sr = host.attachShadow({ mode: 'open' }), DI = 'data-i18n', FBI = 'data-fb-i18n', C2 = 'context-';
     sr.appendChild(E('style', { text: SHADOW_CSS }));
-    const S0 = (id, cls) => E('strong', { id, text: '—', ...(cls ? { cls } : {}) });
+    const S0 = (id) => E('strong', { id, text: '—' });
     const btn = (c, k, ex) => E('button', { type: 'button', cls: 'chip', 'data-card': c, 'aria-expanded': 'false', ...ex }, k);
     const dl = (rs) => E('dl', null, rs.flatMap(([k, id]) => [E('dt', { [FBI]: k, text: str[k] }), E('dd', { id, text: '—' })]));
     const qC = (k, k2, id) => btn(k, [E('span', { [DI]: k, [FBI]: k2, text: str[k2] }), S0(id)], { hidden: true });
@@ -384,10 +384,10 @@
   function paintFallbackDom(it, sn, clr, opts) {
     const { win, str, mSet, qm, isLe, cardOpen } = opts;
     const sr = it.sr, fbEl = it.host, sp = sn?.speed || {}, ctx = sp.context || {}, gE = (id) => sr.getElementById(id), C2 = 'context-';
-    if (!clr && it.cid && !isLe) sA(fbEl, 'data-ag-prism-cid', it.cid); else rA(fbEl, 'data-ag-prism-cid');
+    sOpt(fbEl, 'data-ag-prism-cid', !clr && !isLe && it.cid);
     const mT = ctx.maxTokens > 0 ? ctx.maxTokens : null, uT = isN(ctx.usedTokens) ? ctx.usedTokens : null;
     const uf = isN(ctx.usedFraction) ? mx(0, mn(1, ctx.usedFraction)) : (uT !== null && mT ? mn(1, uT / mT) : null);
-    const uT0 = uT !== null ? uT : (uf !== null && mT ? rd(uf * mT) : null), pct = uf !== null ? rd(uf * 100) : null;
+    const uT0 = uT ?? (uf != null && mT ? rd(uf * mT) : null), pct = uf != null ? rd(uf * 100) : null;
     const okS = (v) => (isS(v) && (v = v.trim()) && v !== '—' ? v : '');
     const rm = okS(ctx.routedModel) || okS(sp.routedModel), sm = okS(ctx.selectedModel) || okS(sp.selectedModel), me = okS(ctx.modelEnum) || okS(sp.modelEnum);
     const mm = ctx.routeMismatch === true || sp.routeMismatch === true;
@@ -398,35 +398,37 @@
     const lh = isN(sp.latestCacheRate) ? sp.latestCacheRate : isN(ca?.latestHitRate) ? ca.latestHitRate : null, hit = isN(lh) ? lh : ch;
     const hS = isN(lh) && isN(ch) && Math.abs(lh - ch) >= 0.005;
     const hB = ca?.latestBreak === true && isN(hit) ? (hit < 0.45 ? '2' : '1') : '';
-    if (sn?.collection?.state === 'processing') sA(fbEl, 'data-collection', 'processing'); else rA(fbEl, 'data-collection');
+    sOpt(fbEl, 'data-collection', sn?.collection?.state === 'processing' && 'processing');
     applyFbLabels(sr, str);
+    const tps = isN(sp.tps) && sp.tps > 0 ? fx(sp.tps) : '';
     sT(gE('rounds'), sp.rounds > 0 ? sp.rounds + 'r' : '—');
-    sT(gE('tps'), isN(sp.tps) && sp.tps > 0 ? sp.tps.toFixed(1) : '—');
-    const kt = tot > 0 ? tot : uT0;
-    sT(gE('cache-total'), kt !== null ? `${fmtTok(kt)} tok` : '—');
-    sT(gE('cache-rate'), isN(hit) ? `${(hit * 100).toFixed(1)}%` : '—');
+    sT(gE('tps'), tps || '—');
+    const kt = tot > 0 ? tot : uT0, cS = subs > 0 ? str.agents(subs) : '';
+    sT(gE('cache-total'), kt != null ? `${fmtTok(kt)} tok` : '—');
+    const hP = isN(hit) ? `${fx(hit * 100)}%` : '';
+    sT(gE('cache-rate'), hP || '—');
     const sb = gE('subagent-badge');
-    if (sb) { sb.hidden = !(subs > 0); if (subs > 0) sT(sb, str.agents(subs)); }
-    sT(gE(C2 + 'percent'), pct !== null ? pct + '%' : '—');
-    const tfs = isN(sp.ttftSeconds) ? `${sp.ttftSeconds.toFixed(2)}s` : '—';
+    if (sb) { sb.hidden = !cS; cS && sT(sb, cS); }
+    sT(gE(C2 + 'percent'), pct != null ? pct + '%' : '—');
+    const tf = isN(sp.ttftSeconds) ? `${fx(sp.ttftSeconds, 2)}s` : '', tfs = tf || '—';
     sT(gE('ttft'), tfs); sT(gE('ttft-val'), tfs);
-    sT(gE('latest-rate'), isN(sp.latestTps) ? `${sp.latestTps.toFixed(1)} tok/s` : '—');
-    sT(gE(C2 + 'summary'), pct !== null ? str.summary(pct, mx(0, 100 - pct)) : '—');
-    sT(gE(C2 + 'tokens'), uT0 !== null && mT !== null ? `${fmtTok(uT0)} / ${fmtTok(mT)} tok` : uT0 !== null ? `${fmtTok(uT0)} tok` : '—');
+    sT(gE('latest-rate'), isN(sp.latestTps) ? `${fx(sp.latestTps)} tok/s` : '—');
+    sT(gE(C2 + 'summary'), pct != null ? str.summary(pct, mx(0, 100 - pct)) : '—');
+    sT(gE(C2 + 'tokens'), uT0 != null && mT != null ? `${fmtTok(uT0)} / ${fmtTok(mT)} tok` : uT0 != null ? `${fmtTok(uT0)} tok` : '—');
     const mEl = gE(C2 + 'model'), mmEl = gE(C2 + 'route-mm');
     sT(mEl, mm && rm ? `${sm && sm !== rm ? `${sm} \u2192 ` : ''}\u26a1 ${rm}` : dModel);
-    sOpt(mEl, 'data-mismatch', mm && rm ? '1' : ''); sOpt(mEl, 'title', rTip);
-    if (mmEl) { mmEl.hidden = !mm; sOpt(mmEl, 'title', mm ? rTip : ''); }
-    if (it.xC) { sOpt(it.xC, 'data-route-mismatch', mm ? '1' : ''); sOpt(it.xC, 'title', mm && !cardOpen ? rTip : ''); }
+    sOpt(mEl, 'data-mismatch', mm && rm && '1'); sOpt(mEl, 'title', rTip);
+    if (mmEl) { mmEl.hidden = !mm; sOpt(mmEl, 'title', mm && rTip); }
+    if (it.xC) { sOpt(it.xC, 'data-route-mismatch', mm && '1'); sOpt(it.xC, 'title', mm && !cardOpen && rTip); }
     const nE = gE(C2 + 'note');
     if (nE) { nE.hidden = true; if (nE.textContent) nE.textContent = ''; }
     const fl = gE(C2 + 'fill');
     if (fl?.style) fl.style.width = (pct ?? 0) + '%';
     gE(C2 + 'ring')?.style?.setProperty?.('--used-angle', rd((uf || 0) * 360) + 'deg');
-    if (!gA(fbEl, 'data-pv-mode')) { if (uf >= 0.85) syncAttr(fbEl, 'data-pv-crit', '1'); else if (gA(fbEl, 'data-pv-crit') === '1') rA(fbEl, 'data-pv-crit'); }
+    gA(fbEl, 'data-pv-mode') || sOpt(fbEl, 'data-pv-crit', uf >= 0.85 && '1');
     const qGs = Array.isArray(sn?.groups) && (sn.groups.length || (!clr && !isLe)) ? (it.lG = sn.groups) : it.lG;
     const g = resolveQuotaGroup(qGs, qModel, win), gn = g?.name || g?.id || '';
-    const w5 = qWin(g?.windows?.['5h'] || g?.fiveHour), wW = qWin(g?.windows?.weekly || g?.weekly);
+    const w5 = qW(g, '5h', 'fiveHour'), wW = qW(g, 'weekly', 'weekly');
     let s5 = !!w5, sW = !!wW;
     if (mSet) {
       if (mSet.has('auto') && !(mSet.has('five') && mSet.has('week'))) { if (w5 && wW) { if (wW.r < w5.r) s5 = false; else sW = false; } }
@@ -442,18 +444,17 @@
       const p = rd(w0.r * 100), e = qEta(w0.t), lb = `${gn ? gn + ' · ' : ''}${lbl} ${p}%${e ? ` (${e})` : ''}`;
       if (chip) {
         chip.hidden = !vis; sT(gE(id), p + '%'); wLvl(chip, w0.r); sA(chip, 'aria-label', lb);
-        if (!it.nT && !cardOpen) sA(chip, 'title', lb); else rA(chip, 'title');
+        sOpt(chip, 'title', !it.nT && !cardOpen && lb);
       }
       if (qEl) { sT(qEl, `${p}%${e ? ` · ${e}` : ''}`); wLvl(qEl, w0.r); }
     }
     sA(fbEl, 'data-quota-mode', qm);
-    const sR = isN(sp.tps) && sp.tps > 0 ? `${sp.tps.toFixed(1)} tok/s` : isN(sp.latestTps) && sp.latestTps > 0 ? `${sp.latestTps.toFixed(1)} tok/s` : '';
-    const sF = isN(sp.ttftSeconds) ? `TTFT ${sp.ttftSeconds.toFixed(2)}s` : '';
+    const sR = tps ? `${tps} tok/s` : isN(sp.latestTps) && sp.latestTps > 0 ? `${fx(sp.latestTps)} tok/s` : '';
+    const sF = tf ? `TTFT ${tf}` : '';
     sT(gE(C2 + 'speed'), sR && sF ? `${sR} · ${sF}` : sR || sF || '—');
-    const cH = isN(hit) ? (hS ? `${(hit * 100).toFixed(1)}% (${str.cum} ${(ch * 100).toFixed(1)}%)` : `${(hit * 100).toFixed(1)}%`) : '';
-    const cS = subs > 0 ? str.agents(subs) : '';
+    const cH = hP ? (hS ? `${hP} (${str.cum} ${fx(ch * 100)}%)` : hP) : '';
     sT(gE(C2 + 'cache'), cH && cS ? `${cH} · ${cS}` : cH || cS || '—');
-    for (const el of [it.cC, gE(C2 + 'cache')]) if (el) { if (hB) sA(el, 'data-warn', hB); else rA(el, 'data-warn'); }
+    for (const el of [it.cC, gE(C2 + 'cache')]) sOpt(el, 'data-warn', hB);
     return { s5, sW };
   }
 
@@ -467,13 +468,13 @@
       let k = m.get(h);
       if (!k) {
         if (!doc?.createElement) return;
-        const s = doc.createElement('style'); s.setAttribute('data-pv-static', '1'); rt.appendChild(s);
+        const s = doc.createElement('style'); sA(s, 'data-pv-static', '1'); rt.appendChild(s);
         m.set(h, k = { s, f: 0 });
       }
       if (frac != null) k.f = frac; else if (lb !== k.l) k.f = (parseFloat(lb) || 0) / 100;
       k.l = lb; k.w = warn ?? (k.w ? k.f > .78 : k.f >= .8);
       const wp = readWpVialState(doc).on, [b, t, e] = palette(isDark(h, doc), theme(), accent(), k.w, doc);
-      const css = CAP + (wp && k.w ? WCAP : '') + `#context-ring{--capsule-base:${b};--capsule-tint:${t}${e ? ';--capsule-em:' + e : ''};--capsule-fill:${Math.max(0, Math.min(100, k.f * 100)).toFixed(1)}%}`;
+      const css = CAP + (wp && k.w ? WCAP : '') + `#context-ring{--capsule-base:${b};--capsule-tint:${t}${e ? ';--capsule-em:' + e : ''};--capsule-fill:${fx(mx(0, mn(100, k.f * 100)))}%}`;
       if (k.s.textContent !== css) k.s.textContent = css;
     }
     return {
@@ -488,10 +489,35 @@
     };
   }
 
+  const OPX = 'data-ag-prism-orig-', HA = 'data-ag-prism-hidden', EXT_HP = 'position:fixed|left:-9999px|top:-9999px|width:1px|height:1px|opacity:0|pointer-events:none|visibility:hidden|overflow:hidden'.split('|').map((s) => s.split(':')), HP_KEYS = ['display', ...EXT_HP.map((x) => x[0])];
+  const syncExtBarHide = (b, hide) => {
+    const s = b?.style;
+    if (!b) return;
+    const ap = (p, v, r = '') => (s.setProperty ? s.setProperty(p, v, r) : (s[p === 'pointer-events' ? 'pointerEvents' : p] = v));
+    if (hide) {
+      if (gA(b, HA) !== '1' && s) {
+        const t = HP_KEYS.map((p) => { const v = s.getPropertyValue?.(p); return v && [p, v, s.getPropertyPriority?.(p) || '']; }).filter(Boolean);
+        if (t.length) sA(b, OPX + 'st', JSON.stringify(t));
+      }
+      sA(b, HA, '1');
+      if (s) { s.removeProperty?.('display'); for (const [p, v] of EXT_HP) ap(p, v, 'important'); }
+      return;
+    }
+    rA(b, HA);
+    const os = gA(b, OPX + 'st'), od = gA(b, OPX + 'disp'), op = gA(b, OPX + 'pos');
+    if (s) {
+      for (const p of HP_KEYS) s.removeProperty ? s.removeProperty(p) : ap(p, '');
+      let ok = 0;
+      if (os) try { for (const [p, v, r] of JSON.parse(os)) if (p) { ok = 1; ap(p, v ?? '', r || ''); } } catch {}
+      if (!ok) { od && ap('display', od); op && ap('position', op); }
+    }
+    for (const a of ['st', 'disp', 'pos']) rA(b, OPX + a);
+  };
   return {
     WP_EVENT, WP_ATTRS, wpCss, rmCss: RM_CSS, TIER_CSS, SHADOW_CSS, FB_ROWS, FB_I18N,
     parseRgb, isWpActive, invalidateWpCache, readWpVialState, palette, hostPal, bindWp, isDark,
     createStaticSkins, resolveTelemetrySkinAssets, syncHostSkin, hookHistory,
+    syncExtBarHide,
     qKind, chooseQuotaGroupFallback, resolveQuotaGroup, fmtTok, routeTip,
     clearCardFit, fitCardPopup, applyFbLabels, createFallbackDom, paintFallbackDom,
   };
