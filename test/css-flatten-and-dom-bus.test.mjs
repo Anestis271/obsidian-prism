@@ -494,10 +494,10 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     }
   }
 
-  // 4) Settings panel segmented selector updates ONLY performanceMode (never touches motion/fps/ripple/mascot)
+  // 4) Wave 0b: lightweight settings bridge mounts cleanly alongside domBus without mutating visual preferences
   const { doc: sDoc } = createSettingsMiniDom();
   const sState = {
-    ...settingsPanel.getDefaultSettingsPatch(),
+    ...cdp.DEFAULT_CONFIG,
     language: 'zh-CN',
     performanceMode: 'balanced',
     motionLevel: 'ultra',
@@ -506,7 +506,6 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
     convRipple: 'medium',
     mascot: 'crab',
   };
-  const savedKeys = [];
   const prevDoc = globalThis.document;
   const prevWin = globalThis.window;
   const prevBus = globalThis.__agPrismDomBus;
@@ -522,28 +521,13 @@ test('Lossless performanceMode: schema aliases, __agPrismPerfCaps() caps, zero m
   try {
     settingsPanel.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
-      lazyFold: false,
       getLang: () => sState.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => sState[k],
-      isSettingButtonMatch: (k, valJson, cur) => JSON.stringify(cur) === valJson,
-      saveSetting: (k, v) => { sState[k] = v; savedKeys.push([k, v]); },
-      saveSettingsBatch: (p) => Object.assign(sState, p),
-      getThoughtTranslateMode: () => 'off',
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
+      document: sDoc,
       runGuardedMut: (fn) => fn(),
     });
     const sec = sDoc.getElementById('ag-cs-settings-sec');
-    const perfRow = sec.querySelector('[data-ag-cs-row="performanceMode"]');
-    assert.ok(perfRow, 'Settings panel must mount performanceMode segmented row');
-    const perfBtn = perfRow.querySelector('button[data-ag-cs-ext-perf="performance"]');
-    assert.ok(perfBtn);
-    perfBtn.click();
-    assert.deepEqual(savedKeys, [['performanceMode', 'performance']]);
+    assert.ok(sec, 'Settings Dock bridge must mount');
+    sWin.__agPrismDomBus.applyPerformanceMode('performance', sDoc, sWin);
     assert.equal(sDoc.documentElement.getAttribute('data-ag-cs-perf-mode'), 'performance');
     assert.equal(sState.motionLevel, 'ultra');
     assert.equal(sState.targetFps, '180');

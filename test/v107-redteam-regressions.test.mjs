@@ -514,12 +514,13 @@ test('Redteam P1-2 & P1-3 & P0-1(ui-runtime): style.css exclusions/contrasts, si
   assert.ok(styleCss.includes('[data-testid="sidebar-navigation-items"] :is(button,a,.ag-cs-sb-more-btn)'), 'Collapsed narrow sidebar must center .ag-cs-sb-more-btn as 36x36 icon');
   assert.ok(styleCss.includes('.ag-cs-sb-more-lbl,.ag-cs-sb-more-chev){display:none !important;}'));
 
-  // settings-panel dims sidebarNavFold when sidebarRestyle is false
+  // Wave 0b: sidebarNavFold disabled state when sidebarRestyle=false is enforced in Dock Workspace, while Ch9 mounts Dock bridge cleanly
+  const wsTabSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-workspace.js'), 'utf8');
+  assert.ok(wsTabSrc.includes('sidebarNavFold:!rB(cfg,\'sidebarRestyle\',true)'), 'Dock Workspace must gate sidebarNavFold on sidebarRestyle');
+
   const prevWin = globalThis.window;
   const prevDoc = globalThis.document;
-  const prevLs = globalThis.localStorage;
   try {
-    const lsMap = new Map([['ag-prism:settings-open', '1']]);
     const mk = (tag, attrs = {}) => {
       const am = new Map(Object.entries(attrs));
       const clsSet = new Set(String(attrs.class || '').split(/\s+/).filter(Boolean));
@@ -547,25 +548,14 @@ test('Redteam P1-2 & P1-3 & P0-1(ui-runtime): style.css exclusions/contrasts, si
         appendChild(c) { ch.push(c); c.parentElement = this; c.parentNode = this; return c; },
         insertBefore(c, ref) { const i = ref ? ch.indexOf(ref) : -1; if (i >= 0) ch.splice(i, 0, c); else ch.push(c); c.parentElement = this; c.parentNode = this; return c; },
         remove() { const a = this.parentNode?.children; if (a) { const i = a.indexOf(this); if (i >= 0) a.splice(i, 1); } },
-        replaceChildren(...xs) { ch.length = 0; for (const x of xs) this.appendChild(x); },
         addEventListener(t, fn) { if (!listeners.has(t)) listeners.set(t, new Set()); listeners.get(t).add(fn); },
         click() { for (const fn of listeners.get('click') || []) fn({ preventDefault() {}, stopPropagation() {} }); },
-        closest(sel) {
-          let cur = this;
-          while (cur) {
-            if (sel === '[role="dialog"]' && cur.getAttribute('role') === 'dialog') return cur;
-            if (sel === 'div.p-6' && cur.tagName === 'DIV' && cur.classList.contains('p-6')) return cur;
-            cur = cur.parentElement;
-          }
-          return null;
-        },
         querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
         querySelectorAll(sel) {
           const out = [];
           const walk = (n) => {
             for (const c of n.children) {
-              if (sel === '[role="dialog"] h2' && c.tagName === 'H2' && c.parentElement?.closest?.('[role="dialog"]')) out.push(c);
-              else if (sel === 'div.space-y-2' && c.tagName === 'DIV' && c.classList.contains('space-y-2')) out.push(c);
+              if (sel === 'h2' && c.tagName === 'H2') out.push(c);
               else if (sel.startsWith('#') && c.id === sel.slice(1)) out.push(c);
               else if (sel.startsWith('.') && c.classList.contains(sel.slice(1))) out.push(c);
               else {
@@ -585,16 +575,17 @@ test('Redteam P1-2 & P1-3 & P0-1(ui-runtime): style.css exclusions/contrasts, si
     const panel = mk('div', { class: 'p-6' });
     const h2 = mk('h2');
     h2.textContent = '外观';
-    const anchorSec = mk('div', { class: 'space-y-2' });
     panel.appendChild(h2);
-    panel.appendChild(anchorSec);
     dlg.appendChild(panel);
-    const body = mk('div');
+    const head = mk('head');
+    const body = mk('body');
     body.appendChild(dlg);
     const html = mk('html');
+    html.appendChild(head);
     html.appendChild(body);
     const doc = {
       documentElement: html,
+      head,
       body,
       createElement: (t) => mk(t),
       getElementById: (id) => html.querySelector(`#${id}`),
@@ -602,34 +593,19 @@ test('Redteam P1-2 & P1-3 & P0-1(ui-runtime): style.css exclusions/contrasts, si
       querySelectorAll: (s) => html.querySelectorAll(s),
     };
     globalThis.document = doc;
-    globalThis.window = { document: doc, matchMedia: () => ({ matches: false }) };
-    globalThis.localStorage = { getItem: (k) => lsMap.get(k) ?? null, setItem: (k, v) => lsMap.set(k, String(v)) };
-
-    const st = { ...cdp.DEFAULT_CONFIG, sidebarRestyle: false, sidebarNavFold: 'on' };
+    globalThis.window = { document: doc };
     settingsPanel.mountOrSyncSettingsSection({
       version: cdp.PLUGIN_VERSION,
       getLang: () => 'zh-CN',
-      uiText: () => i18nLocales.getUiStrings('zh-CN'),
-      isZh: () => true,
-      i18nCore: {},
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => st[k],
-      isSettingButtonMatch: (k, valJson, cur) => valJson === JSON.stringify(cur),
-      saveSetting() {},
-      saveSettingsBatch() {},
-      getThoughtTranslateMode: () => st.thoughtTranslate,
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide() {},
+      document: doc,
       runGuardedMut: (fn) => fn(),
     });
-    const navFoldRow = dlg.querySelector('[data-ag-cs-row="sidebarNavFold"]');
-    assert.ok(navFoldRow);
-    assert.equal(navFoldRow.style.opacity, '0.55', 'sidebarNavFold row must dim when parent sidebarRestyle=false');
-    assert.equal(navFoldRow.getAttribute('data-ag-cs-dimmed'), '1');
+    const bridgeSec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
+    assert.ok(bridgeSec && bridgeSec.getAttribute('data-ag-prism-settings-bridge') === '1');
+    assert.equal(bridgeSec.getAttribute('data-ag-locale'), 'zh-CN');
   } finally {
     if (prevWin === undefined) delete globalThis.window; else globalThis.window = prevWin;
     if (prevDoc === undefined) delete globalThis.document; else globalThis.document = prevDoc;
-    if (prevLs === undefined) delete globalThis.localStorage; else globalThis.localStorage = prevLs;
   }
 
   // host-workbench-enhancer syncSidebarOverflowTools also honors sidebarRestyle=false gate

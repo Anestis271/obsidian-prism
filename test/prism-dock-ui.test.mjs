@@ -3480,7 +3480,7 @@ test('28. Redteam P1-2..P1-6 frontend regressions: AI draft retention & autoFetc
     assert.equal(eaErrs.length, 2, 'P1-A: runHumanErrorAction must surface error on rejection');
     assert.equal(eaErrs[1].code, 'host_bridge_unavailable');
 
-    // 3) Ch9 settings-panel.js [data-ag-cs-open-dock] keeps dialog open when Dock not ready, closes when open() returns true
+    // 3) Wave 0b settings-panel.js [data-ag-prism-open-dock-btn="1"] invokes __agPrismDock.open or falls back to CustomEvent('ag-prism-open-dock')
     const prevWindow = globalThis.window;
     const prevDocument = globalThis.document;
     const prevCustomEvent = globalThis.CustomEvent;
@@ -3489,17 +3489,12 @@ test('28. Redteam P1-2..P1-6 frontend regressions: AI draft retention & autoFetc
     try {
       delete globalThis.__agPrismDock;
       const runOpenDockCase = (dockObj) => {
-        const { doc, dialog } = createSettingsMiniDom();
-        let dialogClosedCount = 0;
-        const closeBtn = doc.createElement('button');
-        closeBtn.setAttribute('aria-label', 'Close');
-        closeBtn.addEventListener('click', () => { dialogClosedCount += 1; });
-        dialog.appendChild(closeBtn);
-
+        const { doc } = createSettingsMiniDom();
+        const events = [];
         const mockWin = {
           document: doc,
-          CustomEvent: class MockCustomEvent { constructor(type) { this.type = type; } },
-          dispatchEvent() {},
+          CustomEvent: class MockCustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+          dispatchEvent(ev) { events.push({ type: ev?.type, detail: ev?.detail }); },
           ...(dockObj !== undefined ? { __agPrismDock: dockObj } : null),
         };
         globalThis.window = mockWin;
@@ -3507,41 +3502,26 @@ test('28. Redteam P1-2..P1-6 frontend regressions: AI draft retention & autoFetc
         globalThis.CustomEvent = mockWin.CustomEvent;
 
         settingsPanel.mountOrSyncSettingsSection({
-          version: '1.0.8',
-          lazyFold: false,
+          version: '1.0.9',
           getLang: () => 'zh-CN',
-          isZh: () => true,
-          uiText: (l) => i18nLocales.getUiStrings(l),
-          formatSettingsSummary: () => 'Obsidian',
-          getThoughtTranslateMode: () => 'off',
-          handledGroupClicks: new WeakSet(),
-          runGuardedMut: (fn) => fn(),
-          saveSetting() {},
-          saveSettingsBatch() {},
-          resolveSettingRowActiveValue: (k) => schema.DEFAULT_CONFIG[k],
+          document: doc,
         });
 
         const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-        assert.ok(sec, 'P1-6: settings section must mount');
-        const banner = sec.querySelector('[data-ag-cs-migrate="1"]');
-        assert.ok(banner, 'P1-6: migration banner must render');
-        banner.querySelector('[data-ag-cs-open-dock]').click();
-        return { dialogClosedCount, banner };
+        assert.ok(sec, 'P1-6: settings bridge section must mount');
+        const btn = sec.querySelector('[data-ag-prism-open-dock-btn="1"]');
+        assert.ok(btn, 'P1-6: bridge Open Dock button must render');
+        btn.click();
+        return { sec, events };
       };
 
       const noDockRes = runOpenDockCase(undefined);
-      assert.equal(noDockRes.dialogClosedCount, 0, 'P1-6: missing __agPrismDock must keep dialog open');
-      assert.equal(noDockRes.banner.getAttribute('data-ag-dock-not-ready'), '1');
-      assert.equal(noDockRes.banner.textContent.includes('Alt+Shift+P'), true);
+      assert.deepEqual(noDockRes.events, [{ type: 'ag-prism-open-dock', detail: { tab: 'appearance' } }], 'P1-6: missing __agPrismDock must fall back to ag-prism-open-dock CustomEvent');
 
-      const falseOpenRes = runOpenDockCase({ open() { return false; } });
-      assert.equal(falseOpenRes.dialogClosedCount, 0, 'P1-6: __agPrismDock.open() returning false must keep dialog open');
-      assert.equal(falseOpenRes.banner.getAttribute('data-ag-dock-not-ready'), '1');
-      assert.equal(falseOpenRes.banner.textContent.includes('Alt+Shift+P'), true);
-
-      const trueOpenRes = runOpenDockCase({ open() { return true; } });
-      assert.equal(trueOpenRes.dialogClosedCount, 1, 'P1-6: __agPrismDock.open() returning true must close dialog');
-      assert.equal(trueOpenRes.banner.getAttribute('data-ag-dock-not-ready'), null);
+      let openedTab = null;
+      const openRes = runOpenDockCase({ open(o) { openedTab = o?.tab; return true; } });
+      assert.equal(openedTab, 'appearance', 'P1-6: __agPrismDock.open must be invoked with appearance tab');
+      assert.equal(openRes.events.length, 0);
     } finally {
       globalThis.window = prevWindow;
       globalThis.document = prevDocument;

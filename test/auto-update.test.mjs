@@ -728,7 +728,7 @@ test('PrismDaemon honors autoUpdate=off/on, exposes update-status/check-update/a
   }
 });
 
-test('settings-panel & 5-language i18n render autoUpdate(off default), update controls, hard-reload hint, and keep bundle < 690 KiB / <= 704,000 B', async () => {
+test('schema, 5-language i18n, and Dock system-about preserve autoUpdate(off default) & keep bundle <= 704,000 B', async () => {
   const requiredKeys = [
     'setAutoUpdateTitle',
     'setAutoUpdateDesc',
@@ -749,8 +749,7 @@ test('settings-panel & 5-language i18n render autoUpdate(off default), update co
   }
 
   assert.equal(cdp.DEFAULT_CONFIG.autoUpdate, 'off');
-  assert.equal(settingsPanel.PRISM_SETTINGS_SCHEMA.autoUpdate.default, 'off');
-  assert.deepEqual(settingsPanel.PRISM_SETTINGS_SCHEMA.autoUpdate.allowed, ['on', 'off']);
+  assert.deepEqual(cdp.CONFIG_SCHEMA.autoUpdate.values, ['on', 'off']);
 
   // Renderer bundle budget + zero renderer-side GitHub API calls
   const expr = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG);
@@ -761,122 +760,18 @@ test('settings-panel & 5-language i18n render autoUpdate(off default), update co
   assert.equal(ghApiRe.test(expr), false, 'Renderer bundle must NEVER reference api.github.com');
   assert.ok(fs.statSync(path.join(ROOT, 'pulse-vial-bridge.js')).size < 36864);
 
-  // Mock DOM mount test for Windows hot-reload flow and macOS manual link flow
-  const prevDoc = globalThis.document;
+  // Verify Dock owns updater controls while lightweight Ch9 bridge forwards system tab cleanly
+  const sysDockSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-system.js'), 'utf8') + '\n' + fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-tab-system-about.js'), 'utf8');
+  assert.ok(sysDockSrc.includes('autoUpdate') && sysDockSrc.includes('updateChannel'));
+  let dockTabOpened = null;
   const prevWin = globalThis.window;
-  const prevStorage = globalThis.localStorage;
-  const doc = makeMockDom();
-  const dialog = doc.createElement('div');
-  dialog.setAttribute('role', 'dialog');
-  const panel = doc.createElement('div');
-  const h2 = doc.createElement('h2');
-  h2.textContent = 'Appearance';
-  const anchor = doc.createElement('div');
-  anchor.className = 'space-y-2';
-  panel.appendChild(h2);
-  panel.appendChild(anchor);
-  dialog.appendChild(panel);
-  doc.body.appendChild(dialog);
-
-  const storageMap = new Map();
-  const storage = {
-    getItem: (k) => (storageMap.has(k) ? storageMap.get(k) : null),
-    setItem: (k, v) => storageMap.set(k, String(v)),
-    removeItem: (k) => storageMap.delete(k),
-  };
-
-  let mode = 'win';
-  const bridgeCalls = [];
-  const win = {
-    document: doc,
-    localStorage: storage,
-    __agPrismRepoBridge: (payload) => {
-      bridgeCalls.push(payload);
-      if (payload.action === 'update-status' || payload.action === 'check-update') {
-        if (mode === 'mac') {
-          return {
-            ok: true,
-            currentVersion: '1.0.3',
-            latestVersion: '1.0.4',
-            hasUpdate: true,
-            manualRequired: true,
-            mode: 'manual',
-            downloadUrl: 'https://github.com/RMvdesi/obsidian-prism/releases/download/v1.0.4/Obsidian-Prism-macOS-universal.dmg',
-            releaseUrl: 'https://github.com/RMvdesi/obsidian-prism/releases/tag/v1.0.4',
-          };
-        }
-        return {
-          ok: true,
-          currentVersion: '1.0.3',
-          latestVersion: '1.0.4',
-          hasUpdate: true,
-          manualRequired: false,
-          hotReloadCapable: true,
-          mode: 'installer',
-        };
-      }
-      if (payload.action === 'apply-update') {
-        return { ok: true, applied: true, hotReloadExpected: true, needsHardReloadHint: true };
-      }
-      return { ok: true };
-    },
-  };
-
-  globalThis.document = doc;
-  globalThis.window = win;
-  globalThis.localStorage = storage;
-
-  const state = settingsPanel.getDefaultSettingsPatch();
+  globalThis.window = { __agPrismDock: { open(o) { dockTabOpened = o?.tab; } } };
   try {
-    settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.3',
-      getLang: () => state.language,
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'summary',
-      resolveSettingRowActiveValue: (k) => state[k],
-      isSettingButtonMatch: (_k, valJson, cur) => JSON.parse(valJson) === cur,
-      saveSetting: (k, v) => { state[k] = v; },
-      saveSettingsBatch: (p) => Object.assign(state, p),
-      getThoughtTranslateMode: () => state.thoughtTranslate,
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
-      runGuardedMut: (fn) => fn(),
-    });
-
-    await new Promise((r) => setTimeout(r, 15));
-    const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
-    const badge = sec.querySelector('[data-ag-cs-update-badge="1"]');
-    const checkBtn = sec.querySelector('[data-ag-cs-update-check="1"]');
-    const applyBtn = sec.querySelector('[data-ag-cs-update-apply="1"]');
-    const noteEl = sec.querySelector('[data-ag-cs-update-note="1"]');
-    const autoOffBtn = sec.querySelectorAll('button[data-ag-cs-key="autoUpdate"]').find((b) => b.getAttribute('data-ag-cs-val') === '"off"');
-
-    assert.equal(autoOffBtn.getAttribute('aria-pressed'), 'true', 'autoUpdate must default to off in UI');
-    assert.equal(badge.hidden, false, 'Update badge must light up when update-status finds new version');
-    assert.equal(applyBtn.hidden, false, 'Hot-reload update button must show on Windows');
-    assert.ok(noteEl.textContent.includes('Ctrl+R'), 'Update note must mention Ctrl+R / Cmd+R hard reload hint');
-
-    applyBtn.click();
-    await new Promise((r) => setTimeout(r, 15));
-    assert.ok(bridgeCalls.some((c) => c.action === 'apply-update' && c.confirm === true));
-
-    // Switch to macOS manual mode and click Check Update -> must render safe external link
-    mode = 'mac';
-    checkBtn.click();
-    await new Promise((r) => setTimeout(r, 15));
-    const macLink = sec.querySelector('[data-ag-cs-update-link="1"]');
-    assert.ok(macLink, 'macOS update must render external download link');
-    assert.equal(macLink.getAttribute('rel'), 'noopener noreferrer');
-    assert.equal(applyBtn.hidden, true);
+    settingsPanel.openSettings('system');
+    assert.equal(dockTabOpened, 'system');
   } finally {
-    if (prevDoc === undefined) delete globalThis.document;
-    else globalThis.document = prevDoc;
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;
-    if (prevStorage === undefined) delete globalThis.localStorage;
-    else globalThis.localStorage = prevStorage;
   }
 });
 

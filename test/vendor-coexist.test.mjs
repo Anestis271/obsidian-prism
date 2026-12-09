@@ -304,7 +304,7 @@ test('Obsidian Prism brand compliance, GPL-3.0 LICENSE, NOTICE, CITATION.cff, TH
   const noticeSlugs = extractGithubRepoSlugs(noticesTxt);
   const readmeSlugs = extractGithubRepoSlugs(readmeTxt);
   const readmeZhSlugs = extractGithubRepoSlugs(readmeZhTxt);
-  const settingsSlugs = new Set((settingsPanelMod.UPSTREAM_CREDITS || []).map((c) => c.repo));
+  assert.ok(Buffer.byteLength(settingsPanelTxt, 'utf8') < 8192 && typeof settingsPanelMod.mountOrSyncSettingsSection === 'function', 'settings-panel.js must remain lightweight Dock bridge');
   const nineUpstreamSlugs = [
     '0DNANCY/agy-claude-style',
     'ATtacK030130/antigrative-dashboard',
@@ -321,12 +321,10 @@ test('Obsidian Prism brand compliance, GPL-3.0 LICENSE, NOTICE, CITATION.cff, TH
     assert.ok(noticeFileTxt.includes(slug), `NOTICE must credit ${slug}`);
     assert.ok(readmeSlugs.has(slug), `README.md must credit ${slug}`);
     assert.ok(readmeZhSlugs.has(slug), `docs/README.zh-CN.md must credit ${slug}`);
-    assert.ok(settingsSlugs.has(slug), `settings-panel.js must credit ${slug}`);
   }
   for (const holder of ['0DNANCY', 'AG Pulse contributors', 'LLYSH-HANNARI', 'Antigravity Chinese Localization Contributors', 'wp3171216237']) {
     assert.ok(noticesTxt.includes(holder), `THIRD_PARTY_NOTICES.md must retain MIT holder ${holder}`);
     assert.ok(noticeFileTxt.includes(holder), `NOTICE must retain MIT holder ${holder}`);
-    assert.ok(settingsPanelTxt.includes(holder), `settings-panel.js must retain MIT holder ${holder}`);
   }
   assert.ok(noticesTxt.includes('swarm-i18n-runtime.js') && noticesTxt.includes('swarm-zh-CN.json'), 'THIRD_PARTY_NOTICES.md §1.4 must document swarm-i18n-runtime.js & swarm-zh-CN.json');
   for (const contributor of ['@OyatsuSuki', '@yzd05', '@wanghaoyi216', '@Gruu6y']) {

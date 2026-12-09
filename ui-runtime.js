@@ -1279,29 +1279,26 @@ safe(() => motionEngine.glideIndicator(pill, pr || prevBtn, nr || nextBtn, { dur
 scCtl.scheduleTransient(() => pill.remove(), 240);
 };
 const SETTINGS_DLG_TITLES = new Set(['Appearance', '外观', '外觀', '外観', '외관', '모양', 'Apariencia', 'Apparence', 'Darstellung', 'Erscheinungsbild', 'Görünüm', 'Settings', '设置', '設定', '설정', 'Configuración', 'Paramètres', 'Einstellungen', 'Configurações', 'Настройки', 'Ayarlar']);
+const isHostSettingsFullPage = (el) => Boolean(el?.getAttribute && (el.getAttribute('data-testid') === 'settings-main-scroller' || el.getAttribute('data-testid') === 'settings-sidebar'));
 const isHostSettingsDialog = (dlg) => {
   if (!dlg) return false;
-  if (qs(dlg, '[data-prism-anchor="appearance"], #' + SETTINGS_SEC_ID)) return true;
-  for (const h2 of qa(dlg, 'h2')) { if (SETTINGS_DLG_TITLES.has(String(h2[K_TC] || '').trim())) return true; }
+  if (isHostSettingsFullPage(dlg) || qs(dlg, '[data-prism-anchor="appearance"]') || qs(dlg, '#' + SETTINGS_SEC_ID) || qs(dlg, '[data-testid="settings-main-scroller"]') || qs(dlg, '[data-testid="settings-sidebar"]')) return true;
+  for (const tag of ['h2', 'h1', 'h3']) {
+    for (const h of qa(dlg, tag)) { if (SETTINGS_DLG_TITLES.has(String(h[K_TC] || '').trim())) return true; }
+  }
   return false;
 };
 const hasSettingsDialogOpen = () => {
-  if (byId(SETTINGS_SEC_ID)) return true;
+  if (byId(SETTINGS_SEC_ID) || qsD('[data-testid="settings-main-scroller"]') || qsD('[data-testid="settings-sidebar"]')) return true;
   for (const dlg of qaD(S_DLG)) if (isHostSettingsDialog(dlg)) return true;
   return false;
 };
 const requestSettingsChannelIfDialogOpen = () => reqCh('request-settings-panel', hasSettingsDialogOpen);
   function ensureSettingsSection() {
-    const spm = gMod('__agPrismSettingsPanel'), loc = getLocalesMod();
-    if (!spm || !isFn(spm.mountOrSyncSettingsSection) || !(loc && (loc.__isFullLocales || loc.UI_TABLE))) return requestSettingsChannelIfDialogOpen();
-    const ext = gMod('__agPrismSettingsExtBeta4');
-    if (!ext || !isFn(ext.resolveSettingRowActiveValue) || !isFn(ext.isSettingButtonMatch)) requestSettingsChannelIfDialogOpen();
+    const spm = gMod('__agPrismSettingsPanel');
+    if (!spm || !isFn(spm.mountOrSyncSettingsSection) || (gMod('__agSettingsReady') === false)) return requestSettingsChannelIfDialogOpen();
     spm.mountOrSyncSettingsSection({
-      version: VERSION, getLang, uiText, isZh, i18nCore,
-      formatSettingsSummary: (lang, ui) => ext?.formatSettingsSummary?.(getEffPal(), getLightPreset(), getMotLvl(), ui) || '',
-      resolveSettingRowActiveValue: isFn(ext?.resolveSettingRowActiveValue) ? (key, lang) => ext.resolveSettingRowActiveValue(key, lang, cfg, normCfg) : (key, lang) => (key === 'language' ? lang : normCfg(cfg)?.[key]),
-      isSettingButtonMatch: isFn(ext?.isSettingButtonMatch) ? (key, btnValJson, curVal) => ext.isSettingButtonMatch(key, btnValJson, curVal) : undefined,
-      saveSetting, saveSettingsBatch, getConfig: () => ({ ...cfg }), getThoughtTranslateMode, handledGroupClicks, runSettingsGroupGlide, runGuardedMut,
+      version: VERSION, lang: getLang(), getLang, settings: { ...cfg }, document: D, runGuardedMut, runSettingsGroupGlide,
     });
   }
 
@@ -1725,7 +1722,7 @@ if (tid === 'status-loading-spinner' || incS(tid, 'stop') || incS(tid, 'cancel')
 if (COMP_TIDS.has(tid) || inc('surface-composer-card') || inc('agy-takeover-') || aComp || q(`${S_IB},${_ts('input-cancel-button')},${TK_SUB_SEL},${S_CC}`)) { df.c = df.r = true; if (ia) tb = true; }
 const isPulse = isPulseHostNode(el) || el.id === 'context-card' || q('#context-card');
 const isMdl = !isPulse && (tid === T_MS || aMdl || q(MODEL_PANEL_SEL));
-const isDR = role === 'dialog' || q(S_DLG);
+const isDR = role === 'dialog' || q(S_DLG) || isHostSettingsFullPage(el) || q('[data-testid="settings-main-scroller"]') || q('[data-testid="settings-sidebar"]');
 if (isPulse) { df.c = df.o = true; if (ia) tb = true; }
 else if (isMdl) { if (aMdl) df.mp = true; else df.o = true; }
 else if (isDR || aDlg) chkDlg(isDR);
@@ -2112,8 +2109,8 @@ return cv;
       const grp = cl(grpBtn, '[role="group"]'), gp = sc.heroState.lastGroupPress;
       if (gp?.group === grp && gp.prevBtn && gp.prevBtn !== grpBtn) runSettingsGroupGlide(grp, gp.prevBtn, grpBtn, gp.prevRect);
     }
-    const dlgHit = cl(t, `${S_DLG} button,${S_DLG} [role="tab"]`);
-    if (!byId(SETTINGS_SEC_ID) && dlgHit && !cl(t, '#' + SETTINGS_SEC_ID) && isHostSettingsDialog(cl(dlgHit, S_DLG))) { dirtyFlags.g = true; scheduleSync(); }
+    const dlgHit = cl(t, S_DLG + ' button') || cl(t, S_DLG + ' [role="tab"]') || cl(t, '[data-testid="settings-sidebar"] button') || cl(t, '[data-testid="settings-main-scroller"] button');
+    if (!byId(SETTINGS_SEC_ID) && dlgHit && !cl(t, '#' + SETTINGS_SEC_ID) && isHostSettingsDialog(cl(dlgHit, S_DLG) || cl(dlgHit, '[data-testid="settings-main-scroller"]') || cl(dlgHit, '[data-testid="settings-sidebar"]'))) { dirtyFlags.g = true; scheduleSync(); }
     if (cl(t, S_WF) && isCompOn()) sc.scheduleWorkedForClickSync?.();
     if (cl(t, _ts('toggle-overview-panel'))) { const q = () => { if (!destroyed) { dirtyFlags.o = true; scheduleSync(); } }; q(); ST(q, 80); }
     if (cl(t, _ts('holiday-frost-dismiss-button'))) { const q = () => { if (!destroyed) { dirtyFlags.c = true; scheduleSync(); } }; q(); ST(q, 60); }
@@ -2522,7 +2519,9 @@ qaE(D, `${S_OVL},.agy-fastpick,${_ts('context-menu-popup')},${_ts('context-menu-
 raCs('placeholder|orch-active|model-overlay|aux-dual|overview-shell|prism-mirror|prism-reflect|settings-dlg|settings-nav|nav-active|conv-seat|conv-ripple-host|vp-wrap|swapping|vp-live|home-sheet|row-running|menu-open|auto-unfolded|outer-open|caustic|fiber-camp|pane-camp|sonar|stage-glide|liftoff-bubble|thought-streaming|spark-streaming|prism-cv|code-folded|bg-cmd-wrap|input-layer|hdr-open|rich-pre|glide-item|crab-anchor|bleed|rz');
 for (const a of spB('has-sep|pv-warn|ag-sp-running|ag-no-thead')) raAll('data-' + a);
 safe(() => { getDomBus()?.dispose?.(D, W); getMascotHop()?.dispose?.(D); for (const k of ['FontCustomizer', 'ReducedMotionGuard', 'StrictInputFocus', 'BatteryPowerGuard']) wMod('__agPrism' + k)?.dispose?.(D, W); });
-rmAll(pfx('#ag-prism-', 'theme-toggle,overlay-portal,mascot-hop-style,periodic-picker-css,periodic-picker-root,custom-fonts-style,settings-ext-beta4-css,settings-v101-css,studio-v101-css,omni-css,motion-off-css,periodic-stub-css,project-partitions-css,part-hide-css,wallpaper-root,wallpaper-css,suggester-css') + ',.ag-prism-theme-toast,[data-ag-prism-partitions="1"],.ag-prism-mascot-hop-layer,.ag-pp-hold-ring,.ag-pp-mini-keycap,' + pfx('.ag-', 'omni-dock,omni-menu,prism-omni-menu,prism-omni-pane') + ',[data-ag-prism-omni-owned="1"],' + pfx('.ag-cs-', 'ctx-menu,ctx-toast,sb-more-wrap,code-fold-btn,nav-outline-popover,panel-row-glyph,orbital-backdrop,home-panel,home-panel-seat,liftoff-veil,sidebar-glide-pill,pill-glide,conv-aura-host,conv-glow,prism-rim-cv,snow-shed-cv,model-glyph,thinking-spark,perf-backdrop') + ',' + S_OEB + ',.ag-v2-habitat-prop,#' + SETTINGS_SEC_ID);
+try { gMod('__agPrismSettingsPanel')?.destroy?.(D); } catch {}
+try { delete W.__agSettingsReady; delete W.__agOpenSettings; delete W.__agToggleSettings; } catch {}
+rmAll(pfx('#ag-prism-', 'theme-toggle,overlay-portal,mascot-hop-style,periodic-picker-css,periodic-picker-root,custom-fonts-style,settings-bridge-css,settings-ext-beta4-css,settings-v101-css,studio-v101-css,omni-css,motion-off-css,periodic-stub-css,project-partitions-css,part-hide-css,wallpaper-root,wallpaper-css,suggester-css') + ',.ag-prism-theme-toast,[data-ag-prism-partitions="1"],.ag-prism-mascot-hop-layer,.ag-pp-hold-ring,.ag-pp-mini-keycap,' + pfx('.ag-', 'omni-dock,omni-menu,prism-omni-menu,prism-omni-pane') + ',[data-ag-prism-omni-owned="1"],' + pfx('.ag-cs-', 'ctx-menu,ctx-toast,sb-more-wrap,code-fold-btn,nav-outline-popover,panel-row-glyph,orbital-backdrop,home-panel,home-panel-seat,liftoff-veil,sidebar-glide-pill,pill-glide,conv-aura-host,conv-glow,prism-rim-cv,snow-shed-cv,model-glyph,thinking-spark,perf-backdrop') + ',' + S_OEB + ',.ag-v2-habitat-prop,#' + SETTINGS_SEC_ID);
 if (D.body) raCs('theme|theme-override', D.body);
 const html = de();
 if (html) {

@@ -1214,7 +1214,7 @@ test('wallpaper-settings-ui.js: 0 innerHTML, 8 locales + yue migration, 5+1 anti
   await new Promise((r) => setTimeout(r, 20));
   assert.ok(rpcLog.some((r) => r.action === 'save-config' && r.payload.blurPx === 12));
 
-  // Verify settings-panel.js mounts the slot inside Appearance group and invokes W.__prismMountWallpaperUi (including on lang switch)
+  // Verify Wave 0b settings-panel.js bridge mounts in Appearance and routes wallpaper settings directly to Prism Dock
   const dlg = env.makeNode('div', { role: 'dialog' });
   const panel = env.makeNode('div', { class: 'p-6 flex flex-col gap-4' });
   const h2 = env.makeNode('h2');
@@ -1227,62 +1227,35 @@ test('wallpaper-settings-ui.js: 0 innerHTML, 8 locales + yue migration, 5+1 anti
   dlg.appendChild(panel);
   env.body.appendChild(dlg);
 
-  let mountCalls = 0;
-  let capturedSlot = null;
-  let lastMountLang = '';
+  const dockOpens = [];
+  env.sandbox.__agPrismDock = { open: (opts) => dockOpens.push(opts) };
+  globalThis.__agPrismDock = env.sandbox.__agPrismDock;
   let activeLang = 'en';
-  globalThis.__prismMountWallpaperUi = (slotEl, ctx) => {
-    mountCalls += 1;
-    capturedSlot = slotEl;
-    lastMountLang = ctx?.lang || '';
-    return wallpaperSettingsUiMod.mountWallpaperUi(slotEl, { ...ctx, window: env.sandbox, document: env.doc });
-  };
   try {
     const origDoc = globalThis.document;
     globalThis.document = env.doc;
     const mountPanel = () =>
       settingsPanelMod.mountOrSyncSettingsSection({
-        version: '1.0.7-beta.3',
-        lazyFold: false,
+        version: '1.0.9',
         getLang: () => activeLang,
-        uiText: () => ({
-          grpAppearance: 'Appearance',
-          grpBeta: 'Beta Features',
-          betaPlaceholderNotice: 'Note: This section contains experimental features that are off by default and may evolve across versions.',
-          sectionTitle: 'Obsidian Prism',
-        }),
-        isZh: () => activeLang.startsWith('zh'),
-        resolveSettingRowActiveValue: (k) => cdp.DEFAULT_CONFIG[k],
-        isSettingButtonMatch: (_k, vj, cur) => vj === JSON.stringify(cur),
-        saveSetting: () => {},
-        saveSettingsBatch: () => {},
-        formatSettingsSummary: () => 'Obsidian',
-        getThoughtTranslateMode: () => 'off',
+        document: env.doc,
         runGuardedMut: (fn) => fn(),
       });
     try {
       mountPanel();
-      assert.ok(mountCalls >= 1, 'settings-panel.js must invoke __prismMountWallpaperUi');
-      assert.ok(capturedSlot, 'settings-panel.js must pass [data-testid="prism-wallpaper-slot"]');
-      assert.equal(capturedSlot.getAttribute('data-testid'), 'prism-wallpaper-slot');
-      assert.ok(capturedSlot.closest('[data-ag-cs-group="beta"]'), 'Wallpaper slot must live inside Beta group');
-      assert.equal(capturedSlot.closest('[data-ag-cs-group="appearance"]'), null, 'Wallpaper slot must no longer live inside Appearance group');
-      const betaNotice = env.doc.querySelector('[data-ag-cs-group="beta"] [data-testid="prism-beta-notice"]');
-      assert.ok(betaNotice && /experimental/i.test(betaNotice.textContent), 'Beta group must render explicit experimental notice');
-      assert.equal(lastMountLang, 'en');
-
-      // Switch language en -> ja and verify wallpaper UI remounts/syncs with ja locale
+      const bridgeSec = env.doc.getElementById('ag-cs-settings-sec');
+      assert.ok(bridgeSec && bridgeSec.getAttribute('data-ag-prism-settings-bridge') === '1');
+      assert.equal(bridgeSec.getAttribute('data-ag-locale'), 'en');
       activeLang = 'ja';
       mountPanel();
-      assert.equal(lastMountLang, 'ja');
-      assert.equal(
-        capturedSlot.querySelector('.ag-prism-wp-title').textContent,
-        wallpaperSettingsUiMod.WALLPAPER_I18N.ja.title
-      );
+      assert.equal(bridgeSec.getAttribute('data-ag-locale'), 'ja');
+      settingsPanelMod.openSettings('wallpaper');
+      assert.deepEqual(dockOpens, [{ tab: 'wallpaper' }]);
     } finally {
       globalThis.document = origDoc;
     }
   } finally {
+    delete globalThis.__agPrismDock;
     delete globalThis.__prismMountWallpaperUi;
     client.destroy();
   }
@@ -1883,7 +1856,7 @@ test('red-team #229 [P1-2] & #230 [P0-1, P1-7, P2-3, P2-4]: no bootWpCfg token i
   assert.equal(langHandle.root.querySelector('.ag-prism-wp-title').textContent, wallpaperSettingsUiMod.WALLPAPER_I18N.ja.title);
   langHandle.destroy();
 
-  // 5) #230 [P2-4]: settings-panel.js destroys old wpSlot handle before existing.remove() on lang switch
+  // 5) Wave 0b: settings-panel.js bridge updates locale cleanly on lang switch and destroys cleanly
   const dlg = env.makeNode('div', { role: 'dialog' });
   const panel = env.makeNode('div', { class: 'p-6 flex flex-col gap-4' });
   const h2 = env.makeNode('h2');
@@ -1896,43 +1869,26 @@ test('red-team #229 [P1-2] & #230 [P0-1, P1-7, P2-3, P2-4]: no bootWpCfg token i
   dlg.appendChild(panel);
   env.body.appendChild(dlg);
 
-  let destroyCount = 0;
   let activeLang = 'en';
-  globalThis.__prismMountWallpaperUi = (slotEl, ctx) => {
-    const h = wallpaperSettingsUiMod.mountWallpaperUi(slotEl, { ...ctx, window: env.sandbox, document: env.doc });
-    const origDestroy = h.destroy.bind(h);
-    h.destroy = () => {
-      destroyCount += 1;
-      origDestroy();
-    };
-    return h;
-  };
   const origDoc = globalThis.document;
   globalThis.document = env.doc;
   try {
     const mountPanel = () =>
       settingsPanelMod.mountOrSyncSettingsSection({
-        version: '1.0.7-beta.3',
-        lazyFold: false,
+        version: '1.0.9',
         getLang: () => activeLang,
-        uiText: () => ({ grpAppearance: 'Appearance', sectionTitle: 'Obsidian Prism' }),
-        isZh: () => activeLang.startsWith('zh'),
-        resolveSettingRowActiveValue: (k) => cdp.DEFAULT_CONFIG[k],
-        isSettingButtonMatch: (_k, vj, cur) => vj === JSON.stringify(cur),
-        saveSetting: () => {},
-        saveSettingsBatch: () => {},
-        formatSettingsSummary: () => 'Obsidian',
-        getThoughtTranslateMode: () => 'off',
+        document: env.doc,
         runGuardedMut: (fn) => fn(),
       });
     mountPanel();
-    assert.equal(destroyCount, 0);
+    assert.equal(env.doc.getElementById('ag-cs-settings-sec')?.getAttribute('data-ag-locale'), 'en');
     activeLang = 'zh-CN';
     mountPanel();
-    assert.equal(destroyCount, 1, 'Language switch rebuild must call old wpSlot.__agPrismWpUiHandle.destroy() before existing.remove()');
+    assert.equal(env.doc.getElementById('ag-cs-settings-sec')?.getAttribute('data-ag-locale'), 'zh-CN');
+    settingsPanelMod.destroy(env.doc);
+    assert.equal(env.doc.getElementById('ag-cs-settings-sec'), null);
   } finally {
     globalThis.document = origDoc;
-    delete globalThis.__prismMountWallpaperUi;
   }
 });
 

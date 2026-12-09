@@ -373,29 +373,39 @@ test('P0-1: host-i18n-runtime.js injects 0 Chinese into tr locale while preservi
   assert.ok(zhOut.incText.includes('在此项目中工作时，也包含'), `zh-CN sandwich rewrite must stay intact, got: ${zhOut.incText}`);
 });
 
-// ── P0-2: settings-panel.js STORAGE_WB_UI 9 语完备（含 tr）──
-test('P0-2: settings-panel.js STORAGE_WB_UI supports all 9 locales with 0 CJK in non-CJK locales', () => {
-  const src = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
-  const m = src.match(/const STORAGE_WB_UI = O\.freeze\(\{[\s\S]*?\n  \}\);\s*\n\s*const getStorageWbUi = [\s\S]*?\n  \};/);
-  assert.ok(m, 'STORAGE_WB_UI and getStorageWbUi must exist in settings-panel.js');
-  const ctx = { O: Object };
-  vm.runInNewContext(`${m[0]}\nthis.STORAGE_WB_UI = STORAGE_WB_UI; this.getStorageWbUi = getStorageWbUi;`, ctx);
-  const ui = ctx.STORAGE_WB_UI;
-  assert.equal(Object.prototype.hasOwnProperty.call(ui, 'yue'), false, 'no standalone yue in STORAGE_WB_UI');
-  const baseKeys = Object.keys(ui.en).sort();
-  assert.ok(baseKeys.length >= 10);
+// ── P0-2: Dock v2 i18n storage workbench & Ch9 Settings bridge 9 语完备（含 tr）──
+test('P0-2: Dock v2 storage workbench i18n and settings-panel.js bridge cover all 9 locales with 0 CJK in non-CJK locales', () => {
+  const ctx = {};
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-cjk.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-latin.js'), 'utf8'), ctx);
+  const packs = ctx.__agPrismDockI18n?.packs || {};
+  const wbKeys = [
+    'sysHealthTitle', 'sysHealthProbe', 'sysHealthSum', 'sysLsMem', 'sysRefresh',
+    'sysGoMemTitle', 'sysGoMemDesc', 'sysGoMemApply', 'sysGoMemClear', 'sysGoMemUnset', 'sysGoMemApplied',
+    'sysRestoreBtn', 'sysRestoreTitle', 'sysRestoreEmpty', 'sysRestoreRun', 'sysRestoreScript',
+    'sysStorageTools', 'sysPrepSub', 'sysPrepOldMain', 'sysScriptReady',
+  ];
+  assert.equal(Object.prototype.hasOwnProperty.call(packs, 'yue'), false, 'no standalone yue in dock-i18n-v2');
   for (const lang of LOCALES_9) {
-    assert.ok(ui[lang], `STORAGE_WB_UI missing ${lang}`);
-    assert.deepEqual(Object.keys(ui[lang]).sort(), baseKeys, `STORAGE_WB_UI keys mismatch for ${lang}`);
-    const dumped = JSON.stringify(ui[lang]);
-    assert.equal(BANNED_RE.test(dumped), false, `banned word in STORAGE_WB_UI.${lang}`);
-    if (NON_CJK_6.includes(lang)) {
-      assert.equal(CJK_RE.test(dumped), false, `CJK leak in STORAGE_WB_UI.${lang}: ${dumped}`);
+    const p = packs[lang];
+    assert.ok(p, `dock-i18n-v2 missing ${lang}`);
+    for (const k of wbKeys) {
+      const val = String(p[k] || '');
+      assert.ok(val.trim().length > 0, `dock-i18n-v2[${lang}].${k} missing`);
+      assert.equal(BANNED_RE.test(val), false, `banned word in dock-i18n-v2.${lang}.${k}`);
+      if (NON_CJK_6.includes(lang)) {
+        assert.equal(CJK_RE.test(val), false, `CJK leak in dock-i18n-v2.${lang}.${k}: ${val}`);
+      }
     }
-    assert.strictEqual(ctx.getStorageWbUi(lang), ui[lang], `getStorageWbUi(${lang}) must resolve to ui[${lang}]`);
   }
-  assert.notEqual(ui.tr.summary, ui.en.summary, 'tr STORAGE_WB_UI.summary must be localized Turkish');
-  assert.ok(ui.tr.summary.includes('Depolama'), 'tr STORAGE_WB_UI.summary should be Turkish');
+  assert.notEqual(packs.tr.sysHealthTitle, packs.en.sysHealthTitle, 'tr sysHealthTitle must be localized Turkish');
+  assert.ok(packs.tr.sysHealthTitle.includes('Depolama'), 'tr sysHealthTitle should be Turkish');
+
+  const sp = require(path.join(ROOT, 'settings-panel.js'));
+  for (const lang of LOCALES_9) {
+    assert.equal(sp.resolveLocale(lang), lang, `settings-panel resolveLocale(${lang}) mismatch`);
+  }
+  assert.equal(sp.resolveLocale('yue'), 'zh-CN');
 });
 
 // ── P0-3: usage-core.js 9 语全覆盖（含 tr）且 Ch12 不超预算 ──

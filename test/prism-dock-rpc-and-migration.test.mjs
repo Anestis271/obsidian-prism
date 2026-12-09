@@ -48,71 +48,61 @@ function makeTempDir(prefix = 'ag-prism-dock-rpc-') {
   return fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), prefix)));
 }
 
-test('Migration banner renders in nine locales and opens the Dock', () => {
+test('Migration bridge renders in nine locales and opens the Dock', () => {
   const spSize = fs.statSync(path.join(ROOT, 'settings-panel.js')).size;
-  assert.ok(spSize <= 187138);
+  assert.ok(spSize < 8 * 1024, `Wave 0b settings-panel.js must stay < 8 KB, got ${spSize} B`);
 
   const ch9Expr = cdp.buildSettingsChannelExpression(null, { noDiskCache: true });
   const ch9Bytes = Buffer.byteLength(ch9Expr, 'utf8');
-  assert.ok(ch9Bytes < 512000);
+  assert.ok(ch9Bytes > 0 && ch9Bytes <= 8 * 1024, `Ch9 compiled size must stay <= 8192 B, got ${ch9Bytes} B`);
 
   const prevWindow = globalThis.window;
   const prevDocument = globalThis.document;
   const prevCustomEvent = globalThis.CustomEvent;
   try {
-    for (const loc of CANONICAL_9_LOCALES) {
+    for (const loc of [...CANONICAL_9_LOCALES, 'yue']) {
       const dispatched = [];
-      let dockOpened = 0;
+      let dockOpenedTab = null;
       const { doc } = createSettingsMiniDom();
       const mockWin = {
         document: doc,
-        CustomEvent: class MockCustomEvent { constructor(type) { this.type = type; } },
-        dispatchEvent(ev) { dispatched.push(ev?.type || ''); },
-        __agPrismDock: { open() { dockOpened += 1; } },
+        CustomEvent: class MockCustomEvent { constructor(type, init) { this.type = type; this.detail = init?.detail; } },
+        dispatchEvent(ev) { dispatched.push({ type: ev?.type || '', detail: ev?.detail }); },
+        __agPrismDock: { open(opts) { dockOpenedTab = opts?.tab; } },
       };
       globalThis.window = mockWin;
       globalThis.document = doc;
       globalThis.CustomEvent = mockWin.CustomEvent;
 
-      settingsPanel.mountOrSyncSettingsSection({
+      const res = settingsPanel.mountOrSyncSettingsSection({
         version: cdp.PLUGIN_VERSION,
-        lazyFold: false,
         getLang: () => loc,
-        isZh: (l) => String(l || '').startsWith('zh'),
-        uiText: (l) => i18nLocales.getUiStrings(l),
-        formatSettingsSummary: () => 'Obsidian',
-        getThoughtTranslateMode: () => 'off',
-        handledGroupClicks: new WeakSet(),
-        runGuardedMut: (fn) => fn(),
-        saveSetting() {},
-        saveSettingsBatch() {},
-        resolveSettingRowActiveValue: (k) => cdp.DEFAULT_CONFIG[k],
+        document: doc,
       });
+      assert.equal(res.mounted, true);
 
       const sec = doc.getElementById(settingsPanel.SETTINGS_SEC_ID);
       assert.ok(sec);
-      const banner = sec.querySelector('[data-ag-cs-migrate="1"]');
-      const topDeck = sec.querySelector('[data-ag-cs-topdeck="1"]');
-      assert.ok(banner);
-      assert.ok(topDeck);
-      assert.equal(banner.innerHTML, '');
+      assert.equal(sec.getAttribute('data-ag-owned'), '1');
+      assert.equal(sec.getAttribute('data-ag-prism-settings-bridge'), '1');
+      assert.equal(sec.getAttribute('data-ag-locale'), loc === 'yue' ? 'zh-CN' : loc);
+      assert.equal(sec.innerHTML, '');
 
-      const foldBody = topDeck.parentElement;
-      assert.ok(foldBody.children.indexOf(banner) < foldBody.children.indexOf(topDeck));
-
-      const bannerText = banner.textContent;
-      assert.ok(bannerText.includes('v1.1.0'));
-      assert.ok(bannerText.includes('Alt+Shift+P'));
-      assert.equal(FORBIDDEN_TERM_RE.test(bannerText), false);
+      const bridgeText = sec.textContent;
+      assert.ok(bridgeText.includes('Prism Dock'));
+      assert.equal(FORBIDDEN_TERM_RE.test(bridgeText), false);
       if (NON_CJK_LOCALES.includes(loc)) {
-        assert.equal(CJK_RE.test(bannerText), false);
+        assert.equal(CJK_RE.test(bridgeText), false);
       }
 
-      const openBtn = banner.querySelector('[data-ag-cs-open-dock]');
+      const openBtn = sec.querySelector('[data-ag-prism-open-dock-btn="1"]');
       assert.ok(openBtn);
       openBtn.click();
-      assert.deepEqual(dispatched, ['ag-prism-open-dock'], `[${loc}] click must dispatch ag-prism-open-dock`);
-      assert.equal(dockOpened, 1);
+      assert.equal(dockOpenedTab, 'appearance', `[${loc}] click must call __agPrismDock.open({ tab: 'appearance' })`);
+
+      delete mockWin.__agPrismDock;
+      openBtn.click();
+      assert.deepEqual(dispatched, [{ type: 'ag-prism-open-dock', detail: { tab: 'appearance' } }], `[${loc}] fallback must dispatch ag-prism-open-dock`);
     }
   } finally {
     globalThis.window = prevWindow;

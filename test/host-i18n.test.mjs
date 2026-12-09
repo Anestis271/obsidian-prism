@@ -986,7 +986,8 @@ test('Channel 4 isolation: main bundle < 690 KiB without dict, shouldEnableHostI
   assert.equal(trEnv.doc.documentElement.getAttribute('lang'), 'en');
 });
 
-test('settings-panel renders hostLocalization 3-state control and displays yielded hint when data-ag-prism-host-i18n="yielded"', () => {
+test('settings-panel bridge mounts in Appearance and Dock System tab renders hostLocalization 3-state control with locale gating', async () => {
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
   const env = createTestEnv();
   const dialog = env.makeEl('div', { attrs: { role: 'dialog' } });
   const panel = env.makeEl('div', { className: 'p-6' });
@@ -995,44 +996,53 @@ test('settings-panel renders hostLocalization 3-state control and displays yield
   panel.append(h2, anchor);
   dialog.append(panel);
   env.doc.body.append(dialog);
-  env.doc.documentElement.setAttribute('data-ag-prism-host-i18n', 'yielded');
 
-  const saved = [];
   const origDoc = globalThis.document;
   globalThis.document = env.doc;
   try {
     settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.4',
+      version: cdp.PLUGIN_VERSION,
       getLang: () => 'zh-CN',
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'Obsidian · 白昼冷晶 · 完整',
-      resolveSettingRowActiveValue: (k) => (k === 'hostLocalization' ? 'auto' : undefined),
-      isSettingButtonMatch: (k, vJson, cur) => vJson === JSON.stringify(cur),
-      saveSetting: (k, v) => saved.push([k, v]),
-      saveSettingsBatch: () => {},
-      getThoughtTranslateMode: () => 'off',
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
+      document: env.doc,
       runGuardedMut: (fn) => fn(),
     });
-    env.doc.getElementById('ag-cs-settings-sec')?.__ensureFoldBody?.();
   } finally {
     globalThis.document = origDoc;
   }
+  assert.ok(env.doc.getElementById('ag-cs-settings-sec')?.getAttribute('data-ag-prism-settings-bridge') === '1');
 
-  const row = env.doc.querySelector('[data-ag-cs-row="hostLocalization"]');
-  assert.ok(row, 'hostLocalization row must be rendered in settings-panel');
-  const desc = row.querySelector('[data-k="d"]');
-  assert.equal(desc.textContent, '已检测外部汉化并自动礼让', `Expected yielded hint, got: ${desc.textContent}`);
-  const buttons = row.querySelectorAll('button[data-ag-cs-key="hostLocalization"]');
+  const { doc: sDoc } = createSettingsMiniDom();
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
+  const sb = {
+    document: sDoc,
+    console,
+    setTimeout,
+    clearTimeout,
+    navigator: { language: 'zh-CN', languages: ['zh-CN'] },
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  const ctxVm = vm.createContext(sb);
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+    vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), ctxVm);
+  }
+  const sysHost = sDoc.createElement('div');
+  const sysState = { lang: 'zh-CN', activeSubtab: 'general', config: { language: 'zh-CN', hostLocalization: 'auto' } };
+  const sysBridges = sb.__agPrismDockBridges;
+  sb.__agPrismDockModules.system.render(sysHost, {
+    doc: sDoc, win: sb, lang: 'zh-CN', uiKit: sb.__agPrismDockUiKit, bridges: sysBridges,
+    store: sb.__agPrismDockStore, el: sysBridges.createEl(sDoc), t: sysBridges.createTranslator(sysState, { doc: sDoc, win: sb }),
+    state: sysState, toast: () => {}, showHumanError: () => {},
+    patchConfig: (p) => { Object.assign(sysState.config, p); return Promise.resolve({ ok: true }); },
+    callDock: async () => ({ ok: true, snapshots: [] }),
+    callRepo: async () => ({ ok: true }),
+  });
+  const hlSeg = sysHost.querySelector('[data-dock-setting="hostLocalization"]');
+  assert.ok(hlSeg, 'hostLocalization segment must render in Dock System tab');
+  const buttons = Array.from(hlSeg.querySelectorAll('.dock-seg-btn'));
   assert.equal(buttons.length, 3);
-  assert.deepEqual(
-    buttons.map((b) => JSON.parse(b.getAttribute('data-ag-cs-val'))),
-    ['auto', 'on', 'off']
-  );
-  assert.equal(buttons[0].getAttribute('aria-pressed'), 'true');
+  assert.deepEqual(buttons.map((b) => b.getAttribute('data-value')), ['auto', 'on', 'off']);
+  assert.equal(buttons[0].getAttribute('aria-checked'), 'true');
 });
 
 
@@ -1688,41 +1698,39 @@ test('[P1-C, P1-D, P1-E, P1-F] hover trailing tooltip, post-1200ms observer hibe
   yInst2.destroy();
 });
 
-test('[P1-1 & P2-1] settings-panel shows yield hint only when mode=auto, and daemon verifyAndHealEntry heals missing hostI18nScriptId & checks evalRes.ok', () => {
-  const env = createTestEnv();
-  const dialog = env.makeEl('div', { attrs: { role: 'dialog' } });
-  const panel = env.makeEl('div', { className: 'p-6' });
-  panel.append(env.makeEl('h2', { text: 'Appearance' }), env.makeEl('div', { className: 'space-y-2' }));
-  dialog.append(panel);
-  env.doc.body.append(dialog);
-  env.doc.documentElement.setAttribute('data-ag-prism-host-i18n', 'yielded');
-
-  const origDoc = globalThis.document;
-  globalThis.document = env.doc;
-  try {
-    settingsPanel.mountOrSyncSettingsSection({
-      version: '1.0.4',
-      getLang: () => 'zh-CN',
-      uiText: (l) => i18nLocales.getUiStrings(l),
-      isZh: () => true,
-      i18nCore,
-      formatSettingsSummary: () => 'Obsidian · 白昼冷晶 · 完整',
-      resolveSettingRowActiveValue: (k) => (k === 'hostLocalization' ? 'off' : undefined),
-      isSettingButtonMatch: (k, vJson, cur) => vJson === JSON.stringify(cur),
-      saveSetting: () => {},
-      saveSettingsBatch: () => {},
-      getThoughtTranslateMode: () => 'off',
-      handledGroupClicks: new WeakSet(),
-      runSettingsGroupGlide: () => {},
-      runGuardedMut: (fn) => fn(),
-    });
-    env.doc.getElementById('ag-cs-settings-sec')?.__ensureFoldBody?.();
-  } finally {
-    globalThis.document = origDoc;
+test('[P1-1 & P2-1] Dock hostLocalization reflects off state without tpSwitchHint when off, and daemon verifyAndHealEntry heals missing hostI18nScriptId & checks evalRes.ok', async () => {
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
+  const { doc: sDoc } = createSettingsMiniDom();
+  sDoc.documentElement.setAttribute('data-ag-prism-host-i18n', 'yielded');
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
+  const sb = {
+    document: sDoc,
+    console,
+    setTimeout,
+    clearTimeout,
+    navigator: { language: 'en-US', languages: ['en-US'] },
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  const ctxVm = vm.createContext(sb);
+  for (const f of ['dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js', 'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js', 'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js']) {
+    vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), ctxVm);
   }
-
-  const descOff = env.doc.querySelector('[data-ag-cs-row="hostLocalization"] [data-k="d"]').textContent;
-  assert.equal(descOff.includes('自动礼让'), false, 'Yield hint must NOT appear when hostLocalization=off');
+  const sysHost = sDoc.createElement('div');
+  const sysState = { lang: 'en', activeSubtab: 'general', config: { language: 'auto', hostLocalization: 'off' } };
+  const sysBridges = sb.__agPrismDockBridges;
+  sb.__agPrismDockModules.system.render(sysHost, {
+    doc: sDoc, win: sb, lang: 'en', uiKit: sb.__agPrismDockUiKit, bridges: sysBridges,
+    store: sb.__agPrismDockStore, el: sysBridges.createEl(sDoc), t: sysBridges.createTranslator(sysState, { doc: sDoc, win: sb }),
+    state: sysState, toast: () => {}, showHumanError: () => {},
+    patchConfig: (p) => { Object.assign(sysState.config, p); return Promise.resolve({ ok: true }); },
+    callDock: async () => ({ ok: true, snapshots: [] }),
+    callRepo: async () => ({ ok: true }),
+  });
+  const hlSeg = sysHost.querySelector('[data-dock-setting="hostLocalization"]');
+  assert.ok(hlSeg);
+  assert.equal(hlSeg.getAttribute('aria-disabled'), 'true');
+  assert.equal(hlSeg.querySelector('[data-value="off"]')?.getAttribute('aria-checked'), 'true');
 
   const daemonHealSrc =
     fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'session-heal.mjs'), 'utf8') +

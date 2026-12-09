@@ -876,12 +876,16 @@ test('v1.0.7-beta.2 Task 7 (Issue #18 Layer A): vendor/host-i18n/zh-CN.json cove
   }
 });
 
-test('v1.0.7-beta.2 #192 [P2-3]: settings-panel.js remount & inject.js fallback remove expression both purge prism-thought-general-config companion card', () => {
-  const settingsSrc = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
+test('v1.0.7-beta.2 #192 [P2-3]: Channel 5 THOUGHT_REMOVE_EXPRESSION & inject.js fallback remove expression both purge prism-thought-general-config companion card', () => {
   const injectSrc = fs.readFileSync(path.join(ROOT, 'inject.js'), 'utf8');
   assert.ok(
-    settingsSrc.includes('[data-testid="prism-thought-ai-config"],[data-testid="prism-thought-general-config"]'),
-    'settings-panel.js mountThoughtUiIfReady must clean stale prism-thought-general-config alongside prism-thought-ai-config'
+    cdp.THOUGHT_REMOVE_EXPRESSION.includes('prism-thought-ai-config') &&
+      cdp.THOUGHT_REMOVE_EXPRESSION.includes('prism-thought-general-config'),
+    'THOUGHT_REMOVE_EXPRESSION must clean both prism-thought-ai-config and prism-thought-general-config'
+  );
+  assert.ok(
+    Buffer.byteLength(fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8'), 'utf8') <= 8192,
+    'Wave 0b settings-panel.js stays a lightweight Dock bridge without inline thought forms'
   );
   const fbMatch = injectSrc.match(/const FALLBACK_THOUGHT_REMOVE_EXPRESSION\s*=\s*("(?:\\.|[^"\\])*");/);
   assert.ok(fbMatch, 'inject.js must define FALLBACK_THOUGHT_REMOVE_EXPRESSION');

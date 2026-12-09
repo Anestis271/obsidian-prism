@@ -1974,7 +1974,6 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
 
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8'), sb);
   sb.__agAnimatedIcons = { ...sb.__agAnimatedIcons, renderIcon: (name) => `<svg class="ag-anim-icon" data-icon="${name}"></svg>` };
-  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'settings-ext-beta4.js'), 'utf8'), sb);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8'), sb);
   vm.runInNewContext(`(${uiMainFactory.toString()})(${JSON.stringify(cdp.DEFAULT_CONFIG)})`, sb);
   const api = sb.window.__agPrism;
@@ -1993,26 +1992,34 @@ test('perf guard 21: Issues #2/#3/#5/#7/#8 + PR #6 + #35 queued-message 3-gears 
   assert.equal(extZhBtn.hasAttribute('data-ag-cs-icon-injected'), false, 'External zh switcher must be skipped');
   assert.equal(realSetBtn.getAttribute('data-ag-cs-icon-injected'), 'settings-gear', 'Genuine settings button must still receive settings-gear');
 
-  // Verify Issue #7: clicking a setting button triggers ZERO iconFullRuns and <= 2 Read-then-Write rect reads (not 238x)
+  // Verify Issue #7: lightweight settings Dock bridge + saveSettingsBatch trigger ZERO iconFullRuns and <= 2 rect reads
   const fullRunsBefore = api.getState().perf.iconFullRuns;
   totalRectReads = 0;
   const sec = fakeDoc.getElementById('ag-cs-settings-sec');
-  assert.ok(sec, 'Settings section must be mounted');
-  const cobaltBtn = sec.querySelectorAll('button[data-ag-cs-key="accentTone"]').find((b) => b.getAttribute('data-ag-cs-val') === '"cobalt"');
-  assert.ok(cobaltBtn, 'accentTone=cobalt button must exist');
-  cobaltBtn.click();
+  assert.ok(sec, 'Settings Dock bridge section must be mounted');
+  assert.equal(sec.getAttribute('data-ag-prism-settings-bridge'), '1');
+  const openBtn = sec.querySelector('[data-ag-prism-open-dock-btn="1"]');
+  assert.ok(openBtn, 'Open Prism Dock button must exist');
+  openBtn.click();
+  api.saveSettingsBatch({ accentTone: 'cobalt' });
   flushRaf();
   assert.equal(api.getState().cfg.accentTone, 'cobalt');
-  assert.equal(api.getState().perf.iconFullRuns, fullRunsBefore, 'Issue #7: clicking setting row must NOT trigger full-app 600-button icon rescan');
-  assert.ok(totalRectReads <= 2, `Issue #7: clicking setting row must read <= 2 rects (Read-then-Write), got ${totalRectReads}`);
+  assert.equal(api.getState().perf.iconFullRuns, fullRunsBefore, 'Issue #7: settings actions must NOT trigger full-app 600-button icon rescan');
+  assert.ok(totalRectReads <= 2, `Issue #7: settings actions must read <= 2 rects, got ${totalRectReads}`);
 
-  // Clicking an already-selected setting button performs 0 rect reads and 0 extra syncs
+  // Repeating bridge sync with identical lang performs 0 rect reads and 0 extra runtime syncs
   totalRectReads = 0;
   const syncsBeforeRepeat = api.getState().perf.syncCount;
-  cobaltBtn.click();
+  sb.__agPrismSettingsPanel.mountOrSyncSettingsSection({
+    version: cdp.PLUGIN_VERSION,
+    lang: 'zh-CN',
+    getLang: () => 'zh-CN',
+    document: fakeDoc,
+    runGuardedMut: (fn) => fn(),
+  });
   flushRaf();
-  assert.equal(totalRectReads, 0, 'Re-clicking already active setting button must perform 0 rect reads');
-  assert.equal(api.getState().perf.syncCount, syncsBeforeRepeat, 'Re-clicking already active setting button must be a no-op');
+  assert.equal(totalRectReads, 0, 'Idempotent settings bridge sync must perform 0 rect reads');
+  assert.equal(api.getState().perf.syncCount, syncsBeforeRepeat, 'Idempotent settings bridge sync must be a no-op');
 
   // Plain dialog inner childList / attribute mutations must NOT dirty buttons or trigger icon rescans
   const innerSpan = makeDomNode('span');

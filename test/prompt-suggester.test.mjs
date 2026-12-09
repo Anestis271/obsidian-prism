@@ -514,14 +514,12 @@ test('Channel 1 stays strictly < 550,000 B and Channel 11 suggester sources obey
   const daemonActions = Array.from(allowMatch[1].matchAll(/'([^']+)'/g), (m) => m[1]).sort();
   assert.deepEqual(daemonActions, Array.from(ALLOWED_SUGGESTER_ACTIONS).sort());
 
-  // 确认 settings-panel.js 在 Beta 分组中挂载 prism-suggester-slot，且 Channel 9 按需加载包含 __prismMountSg 兜底
+  // 确认 Wave 0b settings-panel.js 为轻量 Dock 桥接且 Channel 11 suggester 独立保留 __prismMountSg 兜底与 AI Dock 面板
   const panelSrc = fs.readFileSync(path.join(ROOT_DIR, 'settings-panel.js'), 'utf8');
-  assert.ok(
-    /if\s*\(grp\.id\s*===\s*'beta'\)\s*\{\s*sgSlot\s*=/.test(panelSrc),
-    'prism-suggester-slot must be mounted inside the Beta settings group'
-  );
-  const ch9 = cdp.buildSettingsChannelExpression();
-  assert.ok(ch9.includes('__prismMountSg'), 'Channel 9 buildSettingsChannelExpression must call __prismMountSg fallback');
+  assert.ok(Buffer.byteLength(panelSrc, 'utf8') <= 8192, 'Wave 0b settings-panel.js must remain lightweight bridge');
+  assert.ok(fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prism-dock', 'dock-tab-ai.js'), 'utf8').includes('suggester'));
+  const ch11Src = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'builders-addons.cjs'), 'utf8');
+  assert.ok(ch11Src.includes('__prismMountSg'), 'Channel 11 builder must retain __prismMountSg fallback');
 });
 
 test('Fail-Closed: sanitizeSuggesterConfig({}) and empty/corrupt disk config strictly default to enabled: false', async () => {

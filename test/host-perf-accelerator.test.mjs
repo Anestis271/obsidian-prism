@@ -461,8 +461,10 @@ test('style.css & migrated channels (Ch1/Ch5/Ch9/Ch12) maintain reduced budgets 
   assert.ok(homeStudioText.includes('.ag-cs-home-stats{'));
 
   const settingsPanelText = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
-  assert.ok(Buffer.byteLength(settingsPanelText, 'utf8') <= 187138);
-  assert.ok(settingsPanelText.includes('.ag-cs-update-badge{'));
+  assert.ok(Buffer.byteLength(settingsPanelText, 'utf8') <= 8192);
+  assert.equal(settingsPanelText.includes('.ag-cs-update-badge{'), false);
+  assert.ok(settingsPanelText.includes('ag-prism-settings-bridge-css'));
+  assert.ok(settingsPanelText.includes('ag-prism-open-dock'));
 
   const thoughtText = fs.readFileSync(path.join(ROOT, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
   assert.ok(Buffer.byteLength(thoughtText, 'utf8') <= 172032);
