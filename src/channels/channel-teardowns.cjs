@@ -217,6 +217,9 @@ const INLINE_DIFF_REMOVE_EXPRESSION = `(() => {
   try { delete globalThis.__agPrismInlineDiff; } catch {}
   try { delete window.__agPrismInlineDiffFactory; } catch {}
   try { delete globalThis.__agPrismInlineDiffFactory; } catch {}
+  try { delete window.__agPrismInlineDiffI18n; } catch {}
+  try { delete window.__agPrismInlineDiffCss; } catch {}
+  try { delete window.__agPrismInlineDiffRenderer; } catch {}
   try { delete window.__agPrismInlineDiffResolve; } catch {}
   try { delete window.__agPrismResolveInlineDiff; delete globalThis.__agPrismResolveInlineDiff; } catch {}
   return { ok: true, status: 'off' };

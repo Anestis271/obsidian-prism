@@ -9,8 +9,7 @@ import {
 } from './constants.mjs';
 import { serializeJsonForEval, formatJsonArgForEval } from './fs-atomic.mjs';
 import { isAutomatedTestRuntime } from './pid-lock.mjs';
-import { INLINE_DIFF_MAX_PAYLOAD_BYTES, INLINE_DIFF_MAX_URI_LENGTH } from './inline-diff-filter.mjs';
-import { readSafeInlineDiff } from './inline-diff-service.mjs';
+import { handleInlineDiffRpcBinding } from './inline-diff-rpc.mjs';
 import { deliverPeriodicPickerFullToEntry } from './channel-sync-engine.mjs';
 import { buildMetricsBindingReply } from './metrics-delta.mjs';
 import { handleProjectPartitionsBinding } from './project-partitions-rpc.mjs';
@@ -338,48 +337,8 @@ async function handleUsageBinding(rpc, entry, payload, executionContextId) {
   }
 }
 
-async function handleInlineDiffBinding(_rpc, entry, payload, executionContextId) {
-  const initialCtx = typeof executionContextId === 'number' ? entry.contextFrames?.get(executionContextId) : undefined;
-  const expectedDocGen = typeof entry.sidebarDocument === 'number' ? entry.sidebarDocument : null;
-  const checkCtx = () =>
-    isTrustedHostContext(entry, executionContextId, expectedDocGen, {
-      expectedContext: initialCtx,
-      requireTrackedFrames: true,
-    });
-  if (!checkCtx()) return;
-  if (typeof payload !== 'string' || payload.length > INLINE_DIFF_MAX_PAYLOAD_BYTES) return;
-  if (Buffer.byteLength(payload, 'utf8') > INLINE_DIFF_MAX_PAYLOAD_BYTES) return;
-  let parsed;
-  try { parsed = JSON.parse(payload); } catch { return; }
-  if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) return;
-  if (!Number.isSafeInteger(parsed.id) || parsed.id < 0) return;
-  if (parsed.action !== 'readInlineDiff') return;
-  if (typeof parsed.uri !== 'string' || parsed.uri.length > INLINE_DIFF_MAX_URI_LENGTH) return;
-
-  const reqId = serializeJsonForEval(Math.trunc(Number(parsed.id)));
-  const hints =
-    parsed.hints && typeof parsed.hints === 'object' && !Array.isArray(parsed.hints)
-      ? {
-          additions: Number.isSafeInteger(parsed.hints.additions) && parsed.hints.additions >= 0 ? parsed.hints.additions : 0,
-          deletions: Number.isSafeInteger(parsed.hints.deletions) && parsed.hints.deletions >= 0 ? parsed.hints.deletions : 0,
-          ...(parsed.hints.isCreated === true ? { isCreated: true } : {}),
-        }
-      : undefined;
-  const rpcOpts = {};
-  if (hints) rpcOpts.hints = hints;
-  if (parsed.expand === true) rpcOpts.expand = true;
-  let resp;
-  try {
-    resp = await readSafeInlineDiff(parsed.uri, rpcOpts);
-  } catch {
-    resp = { ok: false, error: 'internal_error' };
-  }
-  if (checkCtx()) {
-    const resolveExpr = `window.__agPrismInlineDiffResolve?.(${reqId}, ${formatJsonArgForEval(resp)})`;
-    await sendFireAndForgetEval(entry.session, resolveExpr, executionContextId);
-  }
-  return resp;
-}
+const handleInlineDiffBinding = (rpc, entry, payload, executionContextId) =>
+  handleInlineDiffRpcBinding(rpc, entry, payload, executionContextId, PARTITIONS_RPC_HELPERS);
 
 async function handleOmniBinding(rpc, entry, payload, executionContextId) {
   if (typeof payload !== 'string' || payload.length > 65536) return;

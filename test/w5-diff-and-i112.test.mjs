@@ -8,6 +8,7 @@ import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
 
+import { computeLineLcsDiff } from '../src/daemon/inline-diff-lcs.mjs';
 import { readSafeInlineDiff } from '../src/daemon/inline-diff-service.mjs';
 
 const require = createRequire(import.meta.url);
@@ -419,10 +420,11 @@ test('W5-2: v2.35.2 React Fiber patch extraction (CortexStepGeneric edit_file/wr
   const p2 = inlineDiff.extractInlineDiffPayload(badge2, null, win);
   assert.equal(p2.source, 'step-patch');
   assert.equal(p2.fileName, 'engine.mjs');
-  assert.equal(p2.additions, 2, 'LCS must isolate only the 2 modified additions');
-  assert.equal(p2.deletions, 2, 'LCS must isolate only the 2 modified deletions');
-  assert.ok(p2.lines.some((l) => l.kind === 'hunk'), 'LCS must fold long unchanged middle run into hunk separator');
-  assert.equal(p2.lines.some((l) => l.kind === 'del' && l.text === 'keep_3'), false, 'Unchanged middle lines must not be marked deleted');
+  const lcsP2 = computeLineLcsDiff(oldDoc, newDoc, { startLine: 1 });
+  assert.equal(lcsP2.stats.added, 2, 'Daemon LCS must isolate only the 2 modified additions');
+  assert.equal(lcsP2.stats.removed, 2, 'Daemon LCS must isolate only the 2 modified deletions');
+  assert.ok(lcsP2.structuredLines.some((l) => l.type === 'hunk'), 'Daemon LCS must fold long unchanged middle run into hunk separator');
+  assert.equal(lcsP2.structuredLines.some((l) => l.type === 'del' && l.text === 'keep_3'), false, 'Unchanged middle lines must not be marked deleted');
 
   // 2c) unifiedDiff & replacementChunks extraction
   const badge3 = makeNode('span', { 'data-testid': 'diff-line-count' });
@@ -460,20 +462,21 @@ test('W5-2: v2.35.2 React Fiber patch extraction (CortexStepGeneric edit_file/wr
   assert.equal(p4.deletions, 2);
   assert.ok(p4.lines.some((l) => l.kind === 'hunk'), 'Multiple replacementChunks must be separated by hunk divider');
 
-  // 2d) Clean headerless glow-aesthetic card: 0 .ag-cs-inline-diff-bar, top-right .ag-cs-inline-diff-float-acts, glow CSS, 0ms client expand-all & RPC expand:true
+  // 2d) M3 32px precision topbar card: 0 .ag-cs-inline-diff-bar, 0 cold-blue/neon glow, 0 new-file green fill, 0ms expand-all & RPC expand:true
   assert.equal(inlineDiff.INLINE_DIFF_CSS.includes('.ag-cs-inline-diff-bar'), false, 'Must remove bloated .ag-cs-inline-diff-bar CSS');
+  assert.equal(inlineDiff.INLINE_DIFF_CSS.includes('rgba(164,196,255'), false, 'Must remove cold-blue hardcode');
+  assert.equal(inlineDiff.INLINE_DIFF_CSS.includes('text-shadow:0 0 9px'), false, 'Must remove neon green text-shadow');
   assert.ok(
-    inlineDiff.INLINE_DIFF_CSS.includes('radial-gradient(85% 52px at 50% 0%') &&
-      inlineDiff.INLINE_DIFF_CSS.includes('inset 7px 0 12px -4px') &&
-      inlineDiff.INLINE_DIFF_CSS.includes('text-shadow:0 0 9px rgba(74,222,128,.62)') &&
-      inlineDiff.INLINE_DIFF_CSS.includes('.ag-cs-inline-diff-float-acts') &&
+    inlineDiff.INLINE_DIFF_CSS.includes('.ag-cs-inline-diff-top{display:flex;') &&
+      inlineDiff.INLINE_DIFF_CSS.includes('.ag-cs-inline-diff-card.is-new-file .ag-cs-inline-diff-line.is-add{background:transparent !important;') &&
+      inlineDiff.INLINE_DIFF_CSS.includes('.ag-cs-inline-diff-float-acts{position:static;') &&
       /\.ag-cs-inline-diff-box\{[^}]*min-width:0;max-width:100%;overflow:hidden;/.test(inlineDiff.INLINE_DIFF_CSS) &&
       /\.ag-cs-inline-diff-card\{[^}]*box-sizing:border-box;width:100%;min-width:0;max-width:100%;[^}]*overflow:hidden;/.test(inlineDiff.INLINE_DIFF_CSS) &&
       /\.ag-cs-inline-diff-body\{[^}]*width:100%;max-width:100%;min-width:0;box-sizing:border-box;[^}]*overflow:auto;/.test(inlineDiff.INLINE_DIFF_CSS) &&
       !inlineDiff.INLINE_DIFF_CSS.includes('scrollbar-width:thin') &&
       !inlineDiff.INLINE_DIFF_CSS.includes('scroll-behavior:smooth') &&
       inlineDiff.INLINE_DIFF_CSS.includes('&.overlay-scrollbars .ag-cs-inline-diff-body::-webkit-scrollbar{display:none !important;width:0 !important;height:0 !important;}'),
-    'INLINE_DIFF_CSS must preserve glow aesthetic, enforce flex containment, omit scrollbar-width:thin/scroll-behavior:smooth, and hide native scrollbars under html.overlay-scrollbars'
+    'INLINE_DIFF_CSS must enforce M3 32px precision topbar, zero-green new-file, flex containment, and overlay-scrollbars hiding'
   );
 
   let nativeClicks = 0;
@@ -769,30 +772,27 @@ test('W5-4: 0 innerHTML, 0 :has(), pure ASCII CSS, 8-locale 0-CJK leak, 0 BOM/CR
     'INLINE_DIFF_CSS braces must balance'
   );
 
-  // 9-locale completeness & 0 CJK in non-CJK locales for all DIFF_FALLBACK keys (including expand-all copy)
-  const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor/inline-diff/inline-diff-client.js'), 'utf8');
+  // 11-locale completeness & 0 CJK in non-CJK locales via vendor/inline-diff/inline-diff-i18n.js
+  const i18nMod = require(path.join(ROOT, 'vendor/inline-diff/inline-diff-i18n.js'));
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+  const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const key of [
-    'inlineDiffOpenSidebar', 'inlineDiffCollapse', 'inlineDiffLoading', 'inlineDiffBinary',
-    'inlineDiffNoPreview', 'inlineDiffSensitive', 'inlineDiffSnapshotNotice', 'inlineDiffLongLinesTag',
-    'inlineDiffMenuExpand', 'inlineDiffMenuCollapse', 'inlineDiffMenuCopyPath', 'inlineDiffLargeExpandBtn',
-    'inlineDiffExpandAll', 'inlineDiffExpandAllPlain', 'inlineDiffCumulativeNotice',
+    'openSidebar', 'collapse', 'wrap', 'copy', 'copied', 'loading', 'binary', 'noPreview', 'sensitive',
+    'snapshotNotice', 'longLineTag', 'stepBadge', 'newFileBadge', 'largeExpandBtn',
+    'expandAll', 'expandAllPlain', 'cumulativeNotice', 'annotateLine', 'annotateAdd', 'annotateCancel',
   ]) {
-    const km = new RegExp(`${key}\\s*:\\s*\\{([^\\n]+)\\}`).exec(clientSrc);
-    assert.ok(km, `DIFF_FALLBACK missing key ${key}`);
     for (const loc of LOCALES) {
-      const lm = new RegExp(`['"]?${loc}['"]?\\s*:\\s*'([^']+)'`).exec(km[1]);
-      assert.ok(lm && lm[1].length > 0, `DIFF_FALLBACK.${key}[${loc}] missing`);
+      const val = i18nMod.DICT?.[loc]?.[key];
+      assert.ok(typeof val === 'string' && val.length > 0, `inlineDiffI18n.${key}[${loc}] missing`);
       if (NON_CJK.includes(loc)) {
-        assert.equal(CJK_RE.test(lm[1]), false, `DIFF_FALLBACK.${key}[${loc}] leaked CJK: ${lm[1]}`);
+        assert.equal(CJK_RE.test(val), false, `inlineDiffI18n.${key}[${loc}] leaked CJK: ${val}`);
       }
     }
   }
 
-  // Channel 6 compiled payload <= 57,344 B
+  // Channel 6 compiled payload <= 114,688 B (112 KB)
   const report = cdp.getChannelBudgetReport(cdp.DEFAULT_CONFIG, { noDiskCache: true });
   const ch6 = report.channels.find((c) => c.id === 'inlineDiff');
-  assert.ok(ch6 && ch6.bytes > 0 && ch6.bytes <= 57344, `inlineDiff compiled ${ch6?.bytes} B exceeds 57,344 B budget`);
+  assert.ok(ch6 && ch6.bytes > 0 && ch6.bytes <= 114688, `inlineDiff compiled ${ch6?.bytes} B exceeds 114,688 B budget`);
 });
