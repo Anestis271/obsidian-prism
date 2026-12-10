@@ -329,6 +329,10 @@ function getLlmService({ ctx, configDir }) {
   return entry.service;
 }
 
+export function getSharedLlmProfilesService(ctx, configDir) {
+  return getLlmService({ ctx, configDir });
+}
+
 export function refreshLegacyLlmState(ctx, configDir, thoughtMode) {
   getLlmService({ ctx, configDir }).loadStore(thoughtMode === 'ai' ? 'llm' : thoughtMode);
 }

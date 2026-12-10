@@ -253,12 +253,14 @@ test('Ch23 builder defaults off to 0B and round-trips mount/remove cleanly', () 
   assert.ok(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
   assert.ok(win.domBusCount === 1);
 
+  win.__agPrismPromptEnhancerChunk = () => {};
   const rmRes = vm.runInContext(builders.PROMPT_ENHANCER_REMOVE_EXPRESSION, ctx);
   assert.equal(rmRes.ok, true);
   assert.equal(ctx.__agPrismPromptEnhancer, undefined);
   assert.equal(ctx.__agPrismPromptEnhancerFactory, undefined);
   assert.equal(ctx.__agPrismPromptEnhancerPanelFactory, undefined);
   assert.equal(ctx.__agPrismPromptEnhancerI18n, undefined);
+  assert.equal(ctx.__agPrismPromptEnhancerChunk, undefined);
   assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]'), null);
   assert.equal(doc.getElementById('ag-prism-prompt-enhancer-css'), null);
   assert.equal(win.listenerBalance, 0);

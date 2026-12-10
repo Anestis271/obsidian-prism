@@ -335,11 +335,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
   function readCompiledSuggesterAssets(opts = null) {
     const clientPath = path.join(rootDir, 'vendor', 'prompt-suggester', 'suggester-client.js');
-    const settingsUiPath = path.join(rootDir, 'vendor', 'prompt-suggester', 'suggester-settings-ui.js');
-    if (!fs.existsSync(clientPath) || !fs.existsSync(settingsUiPath)) {
-      return { sig: '', minClient: '', minSettingsUi: '', codeHash: '' };
+    if (!fs.existsSync(clientPath)) {
+      return { sig: '', minRuntime: '', codeHash: '' };
     }
-    const sig = `${getFileSig(clientPath)}|${getFileSig(settingsUiPath)}`;
+    const sig = getFileSig(clientPath);
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('suggester');
     if (!cachePath && curMem && curMem.sig === sig && curMem.codeHash) {
@@ -350,26 +349,22 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       sig,
       fileEntries: [
         { rel: 'vendor/prompt-suggester/suggester-client.js', fullPath: clientPath },
-        { rel: 'vendor/prompt-suggester/suggester-settings-ui.js', fullPath: settingsUiPath },
       ],
       opts,
       compileFn: () => {
-        const minClient = minifySingleSource(fs.readFileSync(clientPath, 'utf8'), { allowMemberProps: false });
-        const minSettingsUi = minifySingleSource(fs.readFileSync(settingsUiPath, 'utf8'), { allowMemberProps: false });
-        const codeHash = computeHash(`${minClient}\n${minSettingsUi}`);
-        return { minClient, minSettingsUi, codeHash };
+        const minRuntime = minifySingleSource(fs.readFileSync(clientPath, 'utf8'), { allowMemberProps: false });
+        const codeHash = computeHash(minRuntime);
+        return { minRuntime, codeHash };
       },
       toCacheEntry: (assets, sourceHash) => ({
         sourceHash,
         codeHash: assets.codeHash,
-        minClient: assets.minClient,
-        minSettingsUi: assets.minSettingsUi,
-        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minClient}\0${assets.minSettingsUi}`),
+        minRuntime: assets.minRuntime,
+        payloadSha256: sha256Text(`${assets.codeHash}\0${assets.minRuntime}`),
         updatedAt: Date.now(),
       }),
       fromCacheEntry: (entry) => ({
-        minClient: entry.minClient,
-        minSettingsUi: entry.minSettingsUi,
+        minRuntime: entry.minRuntime,
         codeHash: entry.codeHash,
       }),
     });
@@ -385,7 +380,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     return cfg?.features?.ai !== false && !hidden.includes('ai');
   }
 
-  // 第十一通道独立注入（对话续写幽灵补全 + 8 语种 Beta 设置卡片）
+  // 第十一通道独立注入（末轮追问卡片）
   function buildSuggesterExpression(config = null, opts = null) {
     let resolvedCfg = config;
     let resolvedOpts = opts;
@@ -400,29 +395,22 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       resolvedOpts = config;
       resolvedCfg = null;
     }
-    const hasCustomSource = Boolean(
-      resolvedOpts &&
-        typeof resolvedOpts.customClientSource === 'string' &&
-        typeof resolvedOpts.customSettingsUiSource === 'string'
-    );
+    const hasCustomSource = Boolean(resolvedOpts && typeof resolvedOpts.customClientSource === 'string');
     const cfg = resolvedCfg && typeof resolvedCfg === 'object' ? reconcileConfigAliases(resolvedCfg) : readConfig();
     if (!hasCustomSource && !shouldEnableSuggesterCfg(cfg)) {
       return '';
     }
-    let minClient = '';
-    let minSettingsUi = '';
+    let minRuntime = '';
     let codeHash = '';
     if (hasCustomSource) {
-      minClient = resolvedOpts.customClientSource ? minifySingleSource(resolvedOpts.customClientSource, { allowMemberProps: false }) : '';
-      minSettingsUi = resolvedOpts.customSettingsUiSource ? minifySingleSource(resolvedOpts.customSettingsUiSource, { allowMemberProps: false }) : '';
-      codeHash = minClient && minSettingsUi ? computeHash(`${minClient}\n${minSettingsUi}`) : '';
+      minRuntime = resolvedOpts.customClientSource ? minifySingleSource(resolvedOpts.customClientSource, { allowMemberProps: false }) : '';
+      codeHash = minRuntime ? computeHash(minRuntime) : '';
     } else {
       const compiled = readCompiledSuggesterAssets(resolvedOpts);
-      minClient = compiled.minClient;
-      minSettingsUi = compiled.minSettingsUi;
+      minRuntime = compiled.minRuntime;
       codeHash = compiled.codeHash;
     }
-    if (!minClient || !minSettingsUi || !codeHash) {
+    if (!minRuntime || !codeHash) {
       return '';
     }
 
@@ -432,25 +420,12 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   try {
 ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
-    const mountSettingsSlot = () => {
-      try {
-        const sec = document.getElementById?.('ag-cs-settings-sec') || document.getElementById?.('ag-prism-settings-sec');
-        if (sec && typeof sec.__prismMountSg === 'function') {
-          sec.__prismMountSg();
-          return;
-        }
-        const slot = document.querySelector?.('[data-testid="prism-suggester-slot"]');
-        const fn = window.__prismMountSuggesterUi || globalThis.__prismMountSuggesterUi;
-        if (slot && typeof fn === 'function') fn(slot, {});
-      } catch {}
-    };
-
     const cleanupSuggester = () => {
       try { (window.__agPrismSuggester || globalThis.__agPrismSuggester)?.destroy?.(); } catch {}
       try { (window.__agPrismSuggesterBridge || globalThis.__agPrismSuggesterBridge)?.dispose?.(); } catch {}
       try { document.getElementById?.('ag-prism-suggester-css')?.remove?.(); } catch {}
       try { document.getElementById?.('ag-prism-model-dd-css')?.remove?.(); } catch {}
-      try { document.querySelectorAll?.('[data-testid="prism-suggest-trigger"], [data-testid="prism-ghost-overlay"]')?.forEach?.((n) => n.remove()); } catch {}
+      try { document.querySelectorAll?.('[data-testid="prism-followup-cards"], [data-testid="prism-suggest-trigger"], [data-testid="prism-ghost-overlay"]')?.forEach?.((n) => n.remove()); } catch {}
       try {
         document.querySelectorAll?.('[data-ag-prism-ghost-active]')?.forEach?.((el) => {
           el.removeAttribute('data-ag-prism-ghost-active');
@@ -485,22 +460,17 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         return { ok: false, status: 'skipped-non-host' };
       }
       const existing = window.__agPrismSuggester || globalThis.__agPrismSuggester;
-      const existingUi = window.__agPrismSuggesterSettingsUi || globalThis.__agPrismSuggesterSettingsUi;
       if (
         existing &&
         !existing.getDebugState?.()?.destroyed &&
-        existing.__prismCodeHash === targetHash &&
-        existingUi &&
-        existingUi.__prismCodeHash === targetHash
+        existing.__prismCodeHash === targetHash
       ) {
         try { existing.sync?.(); } catch {}
-        mountSettingsSlot();
         return { ok: true, reused: true, codeHash: targetHash };
       }
 
       cleanupSuggester();
-      ;${minClient};
-      ;${minSettingsUi};
+      ;${minRuntime};
 
       let mounted = window.__agPrismSuggester || globalThis.__agPrismSuggester;
       const factory = window.__agPrismSuggesterFactory || globalThis.__agPrismSuggesterFactory;
@@ -514,14 +484,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         try { window.__agPrismSuggester = mounted; } catch {}
         try { globalThis.__agPrismSuggester = mounted; } catch {}
       }
-      const mountedUi = window.__agPrismSuggesterSettingsUi || globalThis.__agPrismSuggesterSettingsUi;
-      if (mountedUi && typeof mountedUi === 'object') {
-        mountedUi.__prismCodeHash = targetHash;
-        try { window.__agPrismSuggesterSettingsUi = mountedUi; } catch {}
-        try { globalThis.__agPrismSuggesterSettingsUi = mountedUi; } catch {}
-      }
       try { mounted?.sync?.(); } catch {}
-      mountSettingsSlot();
       return { ok: true, status: 'mounted', codeHash: targetHash };
     };
 

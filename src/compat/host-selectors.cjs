@@ -334,6 +334,7 @@ const HOST_INTERACTION_SELECTORS = Object.freeze({
   thirdPartyMainAnchors: '.agy-composer-footer,[data-testid="agent-input-box"],[data-testid="home-greeting"],[data-testid="conversation-view"]',
   externalPluginSubtreeMirrors: '[role="menu"],div[role="dialog"],.ces-ag-effort-row,.agy-overlay,.surface-glass,[data-testid="context-menu-popup"],[data-testid="context-menu-submenu-popup"]',
   conversationMessageSubtrees: '[data-testid="agent-response"],[data-testid="planner-response-text"],[data-testid="user-message"]',
+  changedFilesCard: '[data-testid="changed-files-card"]',
 });
 
 module.exports = {

@@ -490,7 +490,6 @@ test('Channel 1 stays strictly < 550,000 B and Channel 11 suggester sources obey
 
   for (const rel of [
     'vendor/prompt-suggester/suggester-client.js',
-    'vendor/prompt-suggester/suggester-settings-ui.js',
     'vendor/prompt-suggester/suggester-service.mjs',
   ]) {
     const src = fs.readFileSync(path.join(ROOT_DIR, rel), 'utf8');
@@ -517,12 +516,13 @@ test('Channel 1 stays strictly < 550,000 B and Channel 11 suggester sources obey
   const daemonActions = Array.from(allowMatch[1].matchAll(/'([^']+)'/g), (m) => m[1]).sort();
   assert.deepEqual(daemonActions, Array.from(ALLOWED_SUGGESTER_ACTIONS).sort());
 
-  // 确认 Wave 0b settings-panel.js 为轻量 Dock 桥接且 Channel 11 suggester 独立保留 __prismMountSg 兜底与 AI Dock 面板
+  // 确认 Wave 0b settings-panel.js 为轻量 Dock 桥接且 Channel 11 suggester 已摘除废弃 suggester-settings-ui.js
   const panelSrc = fs.readFileSync(path.join(ROOT_DIR, 'settings-panel.js'), 'utf8');
   assert.ok(Buffer.byteLength(panelSrc, 'utf8') <= 8192, 'Wave 0b settings-panel.js must remain lightweight bridge');
   assert.ok(fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prism-dock', 'dock-tab-ai.js'), 'utf8').includes('suggester'));
+  assert.equal(fs.existsSync(path.join(ROOT_DIR, 'vendor', 'prompt-suggester', 'suggester-settings-ui.js')), false, 'Deprecated Ch9 suggester-settings-ui.js must be removed');
   const ch11Src = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'builders-addons.cjs'), 'utf8');
-  assert.ok(ch11Src.includes('__prismMountSg'), 'Channel 11 builder must retain __prismMountSg fallback');
+  assert.equal(ch11Src.includes('suggester-settings-ui.js'), false, 'Channel 11 builder must no longer bundle suggester-settings-ui.js');
 });
 
 test('Fail-Closed: sanitizeSuggesterConfig({}) and empty/corrupt disk config strictly default to enabled: false', async () => {
@@ -899,15 +899,9 @@ test('Auto-only Follow-up Cards UI: zero sparkle/ghost overlay, mounts cards aft
   assert.equal(evalRes.ok, true);
   await new Promise((r) => setTimeout(r, 20));
 
-  // 1) 零 ✨ 按钮与零旧幽灵层 + 设置卡片挂载完整
+  // 1) 零 ✨ 按钮与零旧幽灵层（旧 Ch9 suggester-settings-ui 卡片已下线，配置统一归 Prism Dock AI Tab）
   assert.equal(fakeDoc.querySelector('[data-testid="prism-suggest-trigger"]'), null);
   assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
-  assert.equal(sgSlot.hidden, false, 'Settings slot must be unhidden when UI mounts');
-  assert.equal(sgSlot.style.display, '', 'Settings slot display:none must be cleared');
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-suggester-card"]'), 'Settings card must be mounted');
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-sg-enable-off"]'), 'Off button must be mounted');
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-sg-ai-config"]'), 'Standard Thought-style AI config box must be mounted');
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-sg-fetch-models-btn"]'), 'Fetch models button must be mounted');
   assert.equal(suggestRpcCount, 0, 'Must NOT fire on static history load');
 
   // 2) 模拟主对话运行中 -> 完成状态切换
@@ -1273,9 +1267,9 @@ test('Follow-up card safety & primary anchor: mounts at autoscroll-viewport > mx
   fakeWin.__agPrismSuggester.destroy();
 });
 
-test('Zero style leak: #ag-prism-model-dd-css is completely removed by UI destroy(), SUGGESTER_REMOVE_EXPRESSION, and REMOVE_EXPRESSION', async () => {
+test('Zero style leak: #ag-prism-suggester-css and [data-testid="prism-followup-cards"] are completely removed by destroy(), SUGGESTER_REMOVE_EXPRESSION, and REMOVE_EXPRESSION', async () => {
   const dom = createFakeSuggesterDom({ lang: 'en' });
-  const { fakeDoc, fakeWin, sgSlot } = dom;
+  const { fakeDoc, fakeWin } = dom;
 
   fakeWin.__agPrismSuggestCall = (rawPayload) => {
     const msg = JSON.parse(rawPayload);
@@ -1292,83 +1286,42 @@ test('Zero style leak: #ag-prism-model-dd-css is completely removed by UI destro
   const ctx = vm.createContext(fakeWin);
   vm.runInContext(cdp.buildSuggesterExpression(), ctx);
   await new Promise((r) => setTimeout(r, 20));
-  assert.ok(fakeDoc.getElementById('ag-prism-model-dd-css'), 'Model dropdown CSS must be injected on settings mount');
   assert.ok(fakeDoc.getElementById('ag-prism-suggester-css'), 'Runtime CSS must be injected when enabled');
 
-  // 1) Settings UI handle.destroy() 彻底删除 #ag-prism-model-dd-css
-  assert.ok(sgSlot.__agPrismSgUiHandle, 'Expected mounted UI handle on slot');
-  sgSlot.__agPrismSgUiHandle.destroy();
-  assert.equal(fakeDoc.getElementById('ag-prism-model-dd-css'), null, 'Settings UI destroy() must remove #ag-prism-model-dd-css');
+  // 1) destroy() 彻底删除 #ag-prism-suggester-css
+  assert.ok(fakeWin.__agPrismSuggester, 'Expected __agPrismSuggester instance');
+  fakeWin.__agPrismSuggester.destroy();
+  assert.equal(fakeDoc.getElementById('ag-prism-suggester-css'), null, 'destroy() must remove #ag-prism-suggester-css');
 
-  // 2) 重新挂载后运行 SUGGESTER_REMOVE_EXPRESSION -> 同时删除 #ag-prism-model-dd-css 与 #ag-prism-suggester-css
-  fakeWin.__prismMountSuggesterUi(sgSlot, { lang: 'en' });
-  assert.ok(fakeDoc.getElementById('ag-prism-model-dd-css'));
-  vm.runInContext(cdp.SUGGESTER_REMOVE_EXPRESSION, ctx);
-  assert.equal(fakeDoc.getElementById('ag-prism-model-dd-css'), null, 'SUGGESTER_REMOVE_EXPRESSION must remove #ag-prism-model-dd-css');
-  assert.equal(fakeDoc.getElementById('ag-prism-suggester-css'), null, 'SUGGESTER_REMOVE_EXPRESSION must remove #ag-prism-suggester-css');
-  assert.equal(fakeWin.__agPrismSuggester, undefined);
-  assert.equal(fakeWin.__agPrismSuggesterSettingsUi, undefined);
-
-  // 3) 重新挂载后运行全量 REMOVE_EXPRESSION -> 同时删除 #ag-prism-model-dd-css、#ag-prism-suggester-css 及属性
+  // 2) 重新挂载并模拟残留 followup cards 节点后运行 SUGGESTER_REMOVE_EXPRESSION -> 全量清理
   vm.runInContext(cdp.buildSuggesterExpression(), ctx);
   await new Promise((r) => setTimeout(r, 20));
-  assert.ok(fakeDoc.getElementById('ag-prism-model-dd-css'));
+  const staleCards = fakeDoc.createElement('div');
+  staleCards.setAttribute('data-testid', 'prism-followup-cards');
+  fakeDoc.body.appendChild(staleCards);
+  assert.ok(fakeDoc.getElementById('ag-prism-suggester-css'));
+  vm.runInContext(cdp.SUGGESTER_REMOVE_EXPRESSION, ctx);
+  assert.equal(fakeDoc.getElementById('ag-prism-suggester-css'), null, 'SUGGESTER_REMOVE_EXPRESSION must remove #ag-prism-suggester-css');
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null, 'SUGGESTER_REMOVE_EXPRESSION must remove prism-followup-cards');
+  assert.equal(fakeWin.__agPrismSuggester, undefined);
+  assert.equal(fakeWin.__agPrismSuggesterFactory, undefined);
+
+  // 3) 重新挂载后运行全量 REMOVE_EXPRESSION -> 同时删除 #ag-prism-suggester-css、prism-followup-cards 及属性
+  vm.runInContext(cdp.buildSuggesterExpression(), ctx);
+  await new Promise((r) => setTimeout(r, 20));
+  const staleCards2 = fakeDoc.createElement('div');
+  staleCards2.setAttribute('data-testid', 'prism-followup-cards');
+  fakeDoc.body.appendChild(staleCards2);
   assert.ok(fakeDoc.getElementById('ag-prism-suggester-css'));
   vm.runInContext(cdp.REMOVE_EXPRESSION, ctx);
-  assert.equal(fakeDoc.getElementById('ag-prism-model-dd-css'), null, 'REMOVE_EXPRESSION must remove #ag-prism-model-dd-css');
   assert.equal(fakeDoc.getElementById('ag-prism-suggester-css'), null, 'REMOVE_EXPRESSION must remove #ag-prism-suggester-css');
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null, 'REMOVE_EXPRESSION must remove prism-followup-cards');
   assert.equal(fakeWin.__agPrismSuggester, undefined);
-  assert.equal(fakeWin.__prismMountSuggesterUi, undefined);
 });
 
-test('8-language alignment (no yue, 0 CJK leak in en/es/fr/de) and .bundle-cache.json channels.suggester disk cache hit', async () => {
-  // Part A: 8 语词典与规范化校验
-  const dom = createFakeSuggesterDom({ lang: 'en', withComposer: false });
-  const { fakeDoc, fakeWin, sgSlot } = dom;
-  fakeWin.__agPrismSuggestCall = (rawPayload) => {
-    const msg = JSON.parse(rawPayload);
-    setTimeout(() => {
-      fakeWin.__agPrismSuggesterResolve(msg.id, {
-        ok: true,
-        config: { enabled: false, ttlMinutes: 15 },
-        backend: { aiReady: false, profileName: '', model: '' },
-        profiles: [],
-      });
-    }, 5);
-  };
-  const ctx = vm.createContext(fakeWin);
-  vm.runInContext(cdp.buildSuggesterExpression(), ctx);
-  await new Promise((r) => setTimeout(r, 20));
-
-  const uiApi = fakeWin.__agPrismSuggesterSettingsUi;
-  assert.ok(uiApi, 'Expected __agPrismSuggesterSettingsUi');
-  assert.equal(uiApi.normalizeLang('yue'), 'zh-CN', 'yue must normalize to zh-CN');
-  assert.equal(uiApi.normalizeLang('zh-HK'), 'zh-TW', 'zh-HK must normalize to zh-TW');
-  assert.equal(uiApi.normalizeLang('zh-MO'), 'zh-TW', 'zh-MO must normalize to zh-TW');
-  assert.equal(uiApi.normalizeLang('xx-ZZ'), '', 'Unknown lang normalizes to empty string');
-  fakeDoc.documentElement.setAttribute('data-ag-cs-lang', 'xx-ZZ');
-  assert.equal(uiApi.resolveLang(fakeDoc, {}), 'en', 'Unknown language must fall back to en');
-
-  // 逐一验证全部 8 语渲染，其中 en/es/fr/de 严格 0 CJK 泄漏
-  const ALL_8_LANGS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de'];
-  const ZERO_CJK_LANGS = new Set(['en', 'es', 'fr', 'de']);
-  for (const lang of ALL_8_LANGS) {
-    sgSlot.__agPrismSgUiHandle.updateLang(lang);
-    const cardText = sgSlot.textContent;
-    assert.ok(cardText.length > 20, `Rendered card for ${lang} must be non-empty`);
-    if (ZERO_CJK_LANGS.has(lang)) {
-      assert.equal(
-        CJK_RE.test(cardText),
-        false,
-        `Language ${lang} must have 0 CJK leakage, got snippet: ${cardText.slice(0, 120)}`
-      );
-    }
-  }
-
-  // 静态验证两份前端源码词典不含 yue 键，且 FOLLOWUP_LABELS 覆盖完整 9 语
-  const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prompt-suggester', 'suggester-settings-ui.js'), 'utf8');
+test('9-language alignment (no yue, 0 CJK leak in non-CJK locales) and .bundle-cache.json channels.suggester disk cache hit', async () => {
+  // 静态验证客户端源码词典不含 yue 键，且 FOLLOWUP_LABELS 覆盖完整 9 语
   const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prompt-suggester', 'suggester-client.js'), 'utf8');
-  assert.equal(/^\s*['"]?yue['"]?\s*:/m.test(uiSrc), false, 'suggester-settings-ui.js must not declare yue locale key');
   assert.equal(/^\s*['"]?yue['"]?\s*:/m.test(clientSrc), false, 'suggester-client.js must not declare yue locale key');
   const FOLLOWUP_9_LANGS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
   const FOLLOWUP_ZERO_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
@@ -1382,7 +1335,6 @@ test('8-language alignment (no yue, 0 CJK leak in en/es/fr/de) and .bundle-cache
     assert.ok(m, `Expected FOLLOWUP_LABELS.${l}`);
     assert.equal(CJK_RE.test(m[1]), false, `FOLLOWUP_LABELS.${l} must have 0 CJK`);
   }
-  fakeWin.__agPrismSuggester.destroy();
 
   // Part B: .bundle-cache.json channels.suggester 磁盘缓存写入与冷重载命中
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-sg-cache-'));
@@ -1646,69 +1598,19 @@ test('P0 cross-card & cross-window profiles bidirectional sync across THOUGHT_BI
   }
 });
 
-test('UX regression: reusing mounted Suggester card on settings sync updates language without calling refreshState() or wiping unsaved form drafts', async () => {
-  const dom = createFakeSuggesterDom({ lang: 'en', withComposer: false });
-  const { fakeDoc, fakeWin, sgSlot } = dom;
-  let getConfigCalls = 0;
-
-  fakeWin.__agPrismSuggestCall = (rawPayload) => {
-    const msg = JSON.parse(rawPayload);
-    if (msg.action === 'get-config') getConfigCalls += 1;
-    setTimeout(() => {
-      fakeWin.__agPrismSuggesterResolve(msg.id, {
-        ok: true,
-        config: { enabled: true, ttlMinutes: 15, activeProfileId: 'default' },
-        backend: { aiReady: false, profileName: 'Default', model: 'gpt-4o-mini' },
-        profiles: [
-          {
-            id: 'default',
-            name: 'Default',
-            baseUrl: 'https://api.openai.com/v1',
-            model: 'gpt-4o-mini',
-            hasApiKey: false,
-            maskedKey: '',
-          },
-        ],
-      });
-    }, 5);
-  };
-
+test('Ch11 idempotent reuse: re-evaluating buildSuggesterExpression preserves existing instance by codeHash without remounting', async () => {
+  const dom = createFakeSuggesterDom({ lang: 'en' });
+  const { fakeWin } = dom;
   const ctx = vm.createContext(fakeWin);
-  vm.runInContext(cdp.buildSuggesterExpression(), ctx);
-  await new Promise((r) => setTimeout(r, 25));
-
-  const firstHandle = sgSlot.__agPrismSgUiHandle;
-  assert.ok(firstHandle, 'Expected mounted Suggester handle');
-  const callsBeforeSync = getConfigCalls;
-  assert.ok(callsBeforeSync >= 1, 'Initial mount should fetch config at least once');
-
-  const urlInput = sgSlot.querySelector('[data-testid="prism-sg-base-url"]');
-  const modelInput = sgSlot.querySelector('[data-testid="prism-sg-model-input"]');
-  const keyInput = sgSlot.querySelector('[data-testid="prism-sg-api-key"]');
-  assert.ok(urlInput && modelInput && keyInput, 'Expected baseUrl, model, and apiKey form inputs');
-
-  // Simulate user typing unsaved values into all three fields
-  urlInput.value = 'https://custom.proxy.local/v1';
-  urlInput.dispatchEvent(new fakeWin.Event('input'));
-  modelInput.value = 'gemini-2.5-flash-draft';
-  modelInput.dispatchEvent(new fakeWin.Event('input'));
-  keyInput.value = 'sk-unsaved-draft-key-999999';
-  keyInput.dispatchEvent(new fakeWin.Event('input'));
-
-  // Simulate repeated settings-panel sync calling mountSuggesterUi on existing slot (same lang & switched lang)
-  const reusedSameLang = fakeWin.__prismMountSuggesterUi(sgSlot, { lang: 'en' });
-  const reusedZh = fakeWin.__prismMountSuggesterUi(sgSlot, { lang: 'zh-CN' });
-  await new Promise((r) => setTimeout(r, 25));
-
-  assert.equal(reusedSameLang, firstHandle);
-  assert.equal(reusedZh, firstHandle);
-  assert.equal(getConfigCalls, callsBeforeSync, 'Reusing existingHandle must NEVER re-trigger refreshState()/get-config');
-  assert.equal(urlInput.value, 'https://custom.proxy.local/v1', 'Unsaved Base URL must be preserved');
-  assert.equal(modelInput.value, 'gemini-2.5-flash-draft', 'Unsaved Model must be preserved');
-  assert.equal(keyInput.value, 'sk-unsaved-draft-key-999999', 'Unsaved API Key draft must be preserved');
-  assert.equal(firstHandle.root.getAttribute('data-ag-cs-lang'), 'zh-CN', 'Language update must still apply cleanly');
-
-  fakeWin.__agPrismSuggester.destroy();
+  const expr = cdp.buildSuggesterExpression();
+  const first = vm.runInContext(expr, ctx);
+  assert.equal(first.status, 'mounted');
+  const inst = fakeWin.__agPrismSuggester;
+  assert.ok(inst);
+  const second = vm.runInContext(expr, ctx);
+  assert.equal(second.reused, true);
+  assert.equal(fakeWin.__agPrismSuggester, inst, 'Re-evaluating same hash must reuse existing instance');
+  inst.destroy();
 });
 
 test('ttlMinutes cache expiration: fresh entry hit keeps cachedAt, backdated entry is evicted and returns null', async (t) => {

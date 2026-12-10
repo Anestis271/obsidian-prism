@@ -492,7 +492,7 @@ const SUGGESTER_REMOVE_EXPRESSION = `(() => {
   try { (window.__agPrismSuggesterBridge || globalThis.__agPrismSuggesterBridge)?.dispose?.(); } catch {}
   try { document.getElementById?.('ag-prism-suggester-css')?.remove?.(); } catch {}
   try { document.getElementById?.('ag-prism-model-dd-css')?.remove?.(); } catch {}
-  try { document.querySelectorAll?.('[data-testid="prism-suggest-trigger"], [data-testid="prism-ghost-overlay"]')?.forEach?.((n) => n.remove()); } catch {}
+  try { document.querySelectorAll?.('[data-testid="prism-followup-cards"], [data-testid="prism-suggest-trigger"], [data-testid="prism-ghost-overlay"]')?.forEach?.((n) => n.remove()); } catch {}
   try {
     document.querySelectorAll?.('[data-ag-prism-ghost-active]')?.forEach?.((el) => {
       el.removeAttribute('data-ag-prism-ghost-active');

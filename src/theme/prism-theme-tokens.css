@@ -1,9 +1,9 @@
 /* Obsidian Prism Theme Token Semantic Contract Layer (L1) */
 html[data-ag-cs-style] {
-  --ag-prism-bg-canvas: #090b10;
-  --ag-prism-bg-elevated: #0f131ceb;
-  --ag-prism-bg-card: #131824db;
-  --ag-prism-bg-popover: #10141ef5;
+  --ag-prism-bg-canvas: #0e0e11;
+  --ag-prism-bg-elevated: #131418eb;
+  --ag-prism-bg-card: #15161be0;
+  --ag-prism-bg-popover: #17181ef5;
   --ag-prism-bg-pill: #ffffff0f;
   --ag-prism-bg-hover: #ffffff1a;
   --ag-prism-border-subtle: #ffffff14;

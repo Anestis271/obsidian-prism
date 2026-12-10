@@ -278,14 +278,13 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     cfgSig: (cfg) => (cfg?.features?.mascot === false || cfg?.mascot === 'off' || cfg?.mascot === false ? 'off' : String(cfg?.mascot || 'crab')),
   }),
   defineSpec({
-    id: 'suggester', cacheFormat: 'clientAndUi', channelNumber: 11, order: 110, tier: 'addon', topLevelPack: true,
+    id: 'suggester', channelNumber: 11, order: 110, tier: 'addon', topLevelPack: true,
     label: 'Prompt Suggester', configKeys: ['hiddenDockTabs'],
-    files: ['vendor/prompt-suggester/suggester-client.js', 'vendor/prompt-suggester/suggester-settings-ui.js'],
+    files: ['vendor/prompt-suggester/suggester-client.js'],
     mountGlobal: '__agPrismSuggester', bindingConst: 'SUGGESTER_BINDING',
-    probeHashKey: '', probeExtraKeys: ['hasSuggesterUi'], tracksSkippedNonHost: true, budgetBytes: 72 * 1024,
+    probeHashKey: '', tracksSkippedNonHost: true, budgetBytes: 72 * 1024,
     probeLines: [
       'hasSuggester: Boolean(window.__agPrismSuggester && !window.__agPrismSuggester.getDebugState?.()?.destroyed)',
-      "hasSuggesterUi: Boolean(typeof window.__prismMountSuggesterUi === 'function')",
     ],
     fieldOverrides: {
       sigField: 'lastSuggesterHash', scriptSigField: 'lastSuggesterScriptHash',
