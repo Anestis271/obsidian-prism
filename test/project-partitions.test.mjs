@@ -1154,7 +1154,7 @@ test('223 static invariants: zero String(fn) source sniffing, zero mask-image/CS
 
   const expr = cdp.buildProjectPartitionsExpression({ projectPartitions: 'on' }, { noDiskCache: true });
   const ch17Bytes = Buffer.byteLength(expr, 'utf8');
-  assert.ok(ch17Bytes <= 60000, `Ch17 compressed size ${ch17Bytes} must be <= 60000 B`);
+  assert.ok(ch17Bytes <= 88 * 1024, `Ch17 compressed size ${ch17Bytes} must be <= ${88 * 1024} B`);
 
   const uiMod = require(path.join(ROOT, 'vendor', 'project-partitions', 'partitions-ui.js'));
   const enKeys = Object.keys(uiMod.I18N.en || {});

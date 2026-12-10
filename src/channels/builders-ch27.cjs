@@ -24,6 +24,8 @@ const CH27_FILES = Object.freeze([
   'vendor/codex-flow/codex-flow-i18n.js',
   'vendor/codex-flow/codex-flow-styles.js',
   'vendor/codex-flow/codex-flow-gallery.js',
+  'vendor/codex-flow/codex-flow-antifrustration.js',
+  'vendor/codex-flow/codex-flow-customizations-nav.js',
   'vendor/codex-flow/codex-flow-client.js',
 ]);
 
@@ -38,8 +40,20 @@ const CH27_CONFIG_KEYS = Object.freeze([
 const CODEX_FLOW_CLEANUP_SNIPPET = `
       try { ((typeof window !== 'undefined' && window.__agPrismCodexFlowPending) || globalThis.__agPrismCodexFlowPending)?.(); } catch {}
       try { ((typeof window !== 'undefined' && window.__agPrismCodexFlow) || globalThis.__agPrismCodexFlow)?.destroy?.(); } catch {}
-      try { document.getElementById?.('ag-prism-codex-flow-css')?.remove?.(); } catch {}
-      try { document.querySelectorAll?.('[data-ag-prism-codex-flow-owned="1"]')?.forEach?.((n) => n.remove?.()); } catch {}
+      for (const id of ['ag-prism-codex-flow-css', 'ag-prism-antifrustration-css', 'ag-prism-cust-nav-css']) {
+        try { document.getElementById?.(id)?.remove?.(); } catch {}
+      }
+      try {
+        document.querySelectorAll?.('[data-ag-af-fold-bound],[data-ag-af-expanded]')?.forEach?.((n) => {
+          n.classList?.remove('ag-af-perm-folded', 'ag-af-perm-item-hidden');
+          n.removeAttribute?.('data-ag-af-fold-bound');
+          n.removeAttribute?.('data-ag-af-expanded');
+        });
+      } catch {}
+      try { document.querySelectorAll?.('.ag-af-perm-item-hidden')?.forEach?.((n) => n.classList?.remove('ag-af-perm-item-hidden')); } catch {}
+      try {
+        document.querySelectorAll?.('[data-ag-prism-codex-flow-owned="1"],.ag-cf-group-bar,.ag-af-new-out-pill,.ag-af-recall-btn,.ag-af-perm-toggle,.ag-af-side-bar,.ag-af-outline-pop,.ag-af-subagent-badge,.ag-cf-cust-back')?.forEach?.((n) => n.remove?.());
+      } catch {}
       try { document.documentElement?.removeAttribute?.('data-ag-prism-codex-flow'); } catch {}
       for (const k of [
         '__agPrismCodexFlow',
@@ -48,6 +62,8 @@ const CODEX_FLOW_CLEANUP_SNIPPET = `
         '__agPrismCodexFlowI18n',
         '__agPrismCodexFlowStyles',
         '__agPrismCodexFlowGallery',
+        '__agPrismCodexFlowAntiFrustration',
+        '__agPrismCodexFlowCustNav',
         '__agPrismCodexMediaResolve',
       ]) {
         try { if (typeof window !== 'undefined') delete window[k]; } catch {}

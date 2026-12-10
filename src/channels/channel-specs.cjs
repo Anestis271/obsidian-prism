@@ -333,8 +333,13 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
   defineSpec({
     id: 'projectPartitions', channelNumber: 17, order: 170, tier: 'addon', topLevelPack: true,
     label: 'Project Partitions 3-Level Hierarchy', configKeys: ['projectPartitions', 'language'],
-    files: ['vendor/project-partitions/partitions-ui.js', 'vendor/project-partitions/partitions-host.js', 'vendor/project-partitions/partitions-client.js'],
-    mountGlobal: '__agPrismProjectPartitions', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 64 * 1024,
+    files: [
+      'vendor/project-partitions/partitions-ui.js',
+      'vendor/project-partitions/partitions-host.js',
+      'vendor/project-partitions/partitions-dnd.js',
+      'vendor/project-partitions/partitions-client.js',
+    ],
+    mountGlobal: '__agPrismProjectPartitions', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 88 * 1024,
     probeLines: stdProbe('hasProjectPartitions', 'projectPartitionsCodeHash', '__agPrismProjectPartitions', "$g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: {
       skippedField: 'projectPartitionsSkipped',
@@ -503,10 +508,12 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
       'vendor/codex-flow/codex-flow-i18n.js',
       'vendor/codex-flow/codex-flow-styles.js',
       'vendor/codex-flow/codex-flow-gallery.js',
+      'vendor/codex-flow/codex-flow-antifrustration.js',
+      'vendor/codex-flow/codex-flow-customizations-nav.js',
       'vendor/codex-flow/codex-flow-client.js',
     ],
     mountGlobal: '__agPrismCodexFlow', bindingConst: 'CODEX_MEDIA_BINDING',
-    respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 80 * 1024,
+    respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 96 * 1024,
     probeLines: stdProbe('hasCodexFlow', 'codexFlowCodeHash', '__agPrismCodexFlow', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
     fieldOverrides: {
       skippedField: 'codexFlowSkipped',

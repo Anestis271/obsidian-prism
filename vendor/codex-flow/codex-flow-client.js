@@ -137,6 +137,8 @@
     const i18n = opts.i18n || G.__agPrismCodexFlowI18n || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-i18n.js') : null);
     const stylesMod = opts.styles || (G.__agPrismCodexFlowCss ? { STYLE_ID: G.__agPrismCodexFlowStyleId || 'ag-prism-codex-flow-css', CODEX_FLOW_CSS: G.__agPrismCodexFlowCss } : (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-styles.js') : null));
     const galleryMod = opts.galleryMod || G.__agPrismCodexFlowGallery || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-gallery.js') : null);
+    const antiMod = opts.antiFrustrationMod || win?.__agPrismCodexFlowAntiFrustration || G.__agPrismCodexFlowAntiFrustration || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-antifrustration.js') : null);
+    const custNavMod = opts.custNavMod || win?.__agPrismCodexFlowCustNav || G.__agPrismCodexFlowCustNav || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-customizations-nav.js') : null);
 
     let dead = false, observer = null, syncTimer = 0, syncRaf = 0, styleEl = null, groupSeq = 1;
     const userExpandedAnchors = new WeakSet(), managedBars = new Map();
@@ -144,6 +146,8 @@
     const getLang = () => (i18n ? i18n.resolveLang(doc, win, cfg) : 'en');
     const tr = (k, v) => (i18n ? i18n.t(getLang(), k, v) : k);
     const gallery = galleryMod?.createCodexFlowGallery ? galleryMod.createCodexFlowGallery({ win, doc, i18n, config: cfg, getLang }) : null;
+    const anti = antiMod?.createAntiFrustrationController ? antiMod.createAntiFrustrationController({ win, doc, getLang, config: cfg }) : null;
+    const custNav = custNavMod?.createCustomizationsNavController ? custNavMod.createCustomizationsNavController({ win, doc, getLang, config: cfg }) : null;
 
     function ensureStyle() {
       if (dead || !doc || !isFn(doc.createElement) || !stylesMod?.CODEX_FLOW_CSS) return null;
@@ -285,6 +289,8 @@
         if (!liveAnchors.has(anchor) || anchor.isConnected === false) detachBar(anchor);
       }
       if (gallery) gallery.syncTurns(turns);
+      if (anti) anti.sync();
+      if (custNav) custNav.sync();
     }
 
     function scheduleSync() {
@@ -320,6 +326,8 @@
       for (const anchor of [...managedBars.keys()]) detachBar(anchor);
       managedBars.clear();
       if (gallery) gallery.destroy();
+      if (anti) anti.destroy();
+      if (custNav) custNav.destroy();
       try { doc?.querySelectorAll?.('[' + ATTR_HIDDEN + ']')?.forEach?.((n) => ra(n, ATTR_HIDDEN)); } catch {}
       try { doc?.querySelectorAll?.('.ag-cf-group-bar')?.forEach?.((n) => n.remove()); } catch {}
       try { ra(doc?.documentElement, ATTR_FLOW_ON); } catch {}
@@ -332,7 +340,7 @@
     const api = {
       sync(nextCfg) { if (dead) return; if (isObj(nextCfg)) cfg = { ...cfg, ...nextCfg }; syncNow(); },
       destroy,
-      getDebugState: () => ({ destroyed: dead, groups: managedBars.size, styleMounted: Boolean(doc?.getElementById?.(stylesMod?.STYLE_ID || 'ag-prism-codex-flow-css')), gallery: gallery?.getStats?.() || null }),
+      getDebugState: () => ({ destroyed: dead, groups: managedBars.size, styleMounted: Boolean(doc?.getElementById?.(stylesMod?.STYLE_ID || 'ag-prism-codex-flow-css')), gallery: gallery?.getStats?.() || null, antiFrustration: anti?.getDebugState?.() || null, custNav: custNav?.getDebugState?.() || null }),
     };
 
     ensureStyle();
