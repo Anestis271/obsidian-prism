@@ -24,6 +24,10 @@ const RUNNING_SEL = [
 ].join(', ');
 const BASE_BLOCK_SELECTORS = [
  '[data-testid="interaction-takeover-card"]',
+ '[data-testid="ask-question-card"]',
+ '[data-testid="ask-question-writein"]',
+ '[data-testid="permissions-menu"]',
+ '[data-testid="permission-target-editor"]',
  '[data-testid="slash-command-menu"]',
  '#ag-prism-periodic-picker-root',
  '[data-testid="model-selector-panel"]',
@@ -60,7 +64,7 @@ const FOLLOWUP_LABELS = {
  tr: 'Şunlarla devam edebilirsiniz:|Takip önerileri',
 };
 const FOLLOWUP_CSS = [
- '.ag-prism-sg-wrap{--ag-prism-sg-bg:color-mix(in srgb,var(--foreground,#f2f2f5) 5%,var(--card,#141418));--ag-prism-sg-bg-h:color-mix(in srgb,var(--foreground,#f2f2f5) 10%,var(--card,#141418));--ag-prism-sg-fg:color-mix(in srgb,var(--foreground,#f2f2f5) 88%,var(--secondary-foreground,#c4c4ce));--ag-prism-sg-fg-h:var(--foreground,#f2f2f5);--ag-prism-sg-muted:var(--muted-foreground,#8a8a98);--ag-prism-sg-focus:color-mix(in srgb,var(--foreground,#f2f2f5) 55%,transparent);display:flex;flex-direction:column;gap:9px;width:100%;margin:14px 0 8px;padding:0;animation:agPrismSgFadeIn .18s cubic-bezier(.22,1,.36,1) both}',
+ '.ag-prism-sg-wrap{--ag-prism-sg-bg:color-mix(in srgb,var(--card,#141418) 88%,var(--background,#0b0b0e));--ag-prism-sg-bg-h:color-mix(in srgb,var(--foreground,#f2f2f5) 4%,var(--card,#141418));--ag-prism-sg-fg:var(--secondary-foreground,#c4c4ce);--ag-prism-sg-fg-h:var(--foreground,#f2f2f5);--ag-prism-sg-muted:var(--muted-foreground,#8a8a98);--ag-prism-sg-focus:color-mix(in srgb,var(--foreground,#f2f2f5) 55%,transparent);display:flex;flex-direction:column;gap:9px;width:100%;margin:14px 0 8px;padding:0;animation:agPrismSgFadeIn .18s cubic-bezier(.22,1,.36,1) both}',
  ':is(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-prism-sg-wrap{--ag-prism-sg-bg:var(--secondary,#eef1f5);--ag-prism-sg-bg-h:color-mix(in srgb,var(--foreground,#0f172a) 6%,var(--secondary,#eef1f5));--ag-prism-sg-fg:color-mix(in srgb,var(--foreground,#0f172a) 88%,var(--secondary-foreground,#334155));--ag-prism-sg-fg-h:var(--foreground,#0f172a);--ag-prism-sg-muted:var(--muted-foreground,#4b5b73);--ag-prism-sg-focus:color-mix(in srgb,var(--foreground,#0f172a) 48%,transparent)}',
  '.ag-prism-sg-label{font-size:12.5px;font-weight:500;letter-spacing:.01em;line-height:1.4;color:var(--ag-prism-sg-muted);user-select:none;padding:0 2px}',
  '.ag-prism-sg-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:10px;width:100%;align-items:stretch}',
@@ -680,6 +684,10 @@ function createPromptSuggesterRuntime(env = {}) {
   if (inflightByCascade.has(targetCascadeId)) return { ok: false, reason: 'already-loading' };
   const turns = extractTurnsFromView(snap.view);
   if (!turns.length || turns[turns.length - 1].role !== 'assistant') return { ok: false, reason: 'no-completed-assistant-turn' };
+  if (opts.fromAuto) {
+   if (String(turns[turns.length - 1].text || '').replace(/\s+/g, ' ').trim().length < 18) return { ok: false, reason: 'short-reply-silence' };
+   if (getComposerText(snap.editor).trim().length > 0) return { ok: false, reason: 'composer-non-empty' };
+  }
   const sigNow = computeTurnSig(turns), forceRefresh = Boolean(opts.forceRefresh), existing = sessionStore.get(targetCascadeId);
   if (!forceRefresh && existing && existing.turnSig === sigNow && existing.suggestions?.length && !existing.dismissed) {
    patchSnapshot({ status: 'ready', suggestions: [...existing.suggestions], errorCode: '', error: '' });

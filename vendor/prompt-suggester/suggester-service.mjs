@@ -27,6 +27,35 @@ const SYCO_RE = /^(?:(?:太厉害了|太棒了|太好了|太强了|非常好|非
 const PLACEHOLDER_RE = /\[[^\]\n]{1,24}(?:数据|结果|输出|日志|内容|路径|代码|data|result|output|log|path|here)[^\]\n]*\]/i;
 const SELF_VOICE_RE = /^(?:我(?:先|去|先去|现在去|去打开|去看看|去看下|去试下|去试试|自己去)|让我(?:先)?(?:去|自己去)|(?:let\s+me|i\s+will|i'll)\s+go\s+(?:check|look|test|try|open)\b)/i;
 const STOP_SUGGESTION_RE = /^(?:suggestion|suggestions|output|none|null|nothing|n\/a|empty|silence|无|暂无)\s*:?\.?$/i;
+const EN_STOP_WORDS = new Set(['the', 'a', 'an', 'to', 'of', 'for', 'in', 'on', 'at', 'by', 'with', 'and', 'or', 'is', 'are', 'be', 'it', 'this', 'that', 'next', 'please']);
+const extractDedupTokens = (s) => {
+  const lower = String(s || '').toLowerCase();
+  const set = new Set();
+  const zhRuns = lower.match(/[\u4e00-\u9fff]+/g) || [];
+  for (const run of zhRuns) {
+    if (run.length === 1) { set.add(`c:${run}`); continue; }
+    for (let i = 0; i < run.length - 1; i++) set.add(run.slice(i, i + 2));
+  }
+  const enWords = lower.match(/[a-z0-9]{2,}/g) || [];
+  for (let w of enWords) {
+    if (EN_STOP_WORDS.has(w)) continue;
+    if (w.length > 4 && w.endsWith('s') && !w.endsWith('ss')) w = w.slice(0, -1);
+    if (!EN_STOP_WORDS.has(w)) set.add(`w:${w}`);
+  }
+  return set;
+};
+const isHomogeneous = (tokens, seenTokens) => {
+  if (tokens.size < 2) return false;
+  for (const prev of seenTokens) {
+    const minSize = Math.min(tokens.size, prev.size);
+    if (minSize < 2) continue;
+    let inter = 0;
+    for (const t of tokens) if (prev.has(t)) inter++;
+    const union = tokens.size + prev.size - inter;
+    if ((union > 0 && inter / union >= 0.45) || (minSize >= 3 && inter / minSize >= 0.6)) return true;
+  }
+  return false;
+};
 const JSON_FRAG_RE = /^[\[{]|^[\]}]+$|^["']?(?:suggestions?|output|items|next)["']?\s*:/i;
 const INJECT_TAG_RE = /<\/?(?:current_draft|workspace_context|conversation_turn|conversation_context|thought_source|system_instruction|raw_prompt|recent_context)\b[^>]*>/gi;
 const LANG_LABELS = { 'zh-CN': 'Simplified Chinese (简体中文)', 'zh-TW': 'Traditional Chinese (繁體中文)', en: 'English', ja: 'Japanese', ko: 'Korean', es: 'Spanish', fr: 'French', de: 'German', tr: 'Turkish' };
@@ -85,7 +114,7 @@ export function parseSuggestions(rawText = '') {
     .replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?>/gi, '')
     .replace(/```[\w-]*|```/g, '')
     .trim();
-  if (!text) return [];
+  if (!text || /^(?:NOTHING|NONE|NULL)\b[\s.!。]*$/i.test(text)) return [];
   const clean = (s) =>
     String(s || '')
       .replace(/^\s*(?:[-*•]\s+|\d+[.)、:](?!\d)\s*)/, '')
@@ -107,13 +136,17 @@ export function parseSuggestions(rawText = '') {
     );
   const out = [];
   const seen = new Set();
+  const seenTokens = [];
   const pushItem = (raw) => {
     if (out.length >= 3 || typeof raw !== 'string') return;
     const c = clean(raw);
     if (!valid(c)) return;
     const key = c.toLowerCase();
     if (seen.has(key)) return;
+    const tokens = extractDedupTokens(c);
+    if (isHomogeneous(tokens, seenTokens)) return;
     seen.add(key);
+    seenTokens.push(tokens);
     out.push(c);
   };
   const tryJson = (raw, allowEmpty = false) => {
@@ -299,7 +332,7 @@ export class PromptSuggesterService {
     if (!turns.length && !draft && !contextText) return fail('empty_conversation', 'empty-conversation', { error: 'No conversation history yet' });
 
     const lang = detectConversationLang(turns.length ? turns : [{ role: 'user', text: draft || contextText }], input?.lang || 'en'), force = Boolean(input?.forceRefresh);
-    const cacheKey = crypto.createHash('sha256').update(JSON.stringify({ v: 10, turns, draft, contextText, lang, engine: `${ai.baseUrl}|${ai.model}|${ai.protocol}` })).digest('hex').slice(0, 24);
+    const cacheKey = crypto.createHash('sha256').update(JSON.stringify({ v: 11, turns, draft, contextText, lang, engine: `${ai.baseUrl}|${ai.model}|${ai.protocol}` })).digest('hex').slice(0, 24);
     if (!force) {
       const hit = this._getCache(cacheKey, cfg.ttlMinutes);
       const hitList = Array.isArray(hit?.suggestions) && hit.suggestions.length
@@ -331,7 +364,19 @@ export class PromptSuggesterService {
       const chatMessages = turns.map((t) => ({ role: t.role === 'user' ? 'user' : 'assistant', content: t.text }));
       if (chatMessages.at(-1)?.role === 'user') chatMessages.push({ role: 'assistant', content: '(Acknowledged.)' });
       const label = LANG_LABELS[normalizeLang(lang, 'en')] || LANG_LABELS.en;
-      const instr = `[SAMPLING_INSTRUCTION — DO NOT ANSWER AS ASSISTANT]\n[FOLLOW-UP MODE: Predict 2-3 complementary, concise follow-up messages the user might send next in ${label} — never invent unrelated tasks.]\nOutput a compact JSON array of 2-3 distinct follow-up prompts (["...", "...", "..."]) or 2-3 short lines, tight to the last assistant reply (verify, check edge case, or next step). Each <= 42 chars (English <= 12 words), no greeting/meta-talk/placeholders/JSON noise. Reply NOTHING only if completely done.`;
+      const instr = `[SAMPLING_INSTRUCTION — DO NOT ANSWER AS ASSISTANT]
+[SILENCE-FIRST & ORTHOGONAL FOLLOW-UP MODE: Target language = ${label}]
+Stage 1 — SILENCE CHECK (output ONLY the single word NOTHING if ANY applies):
+- Assistant just asked the user a question, offered choices/options, requested confirmation, or is waiting for user logs/screenshots/feedback.
+- Reply is only a greeting, brief acknowledgment, pleasantry, or clean task completion with no real next engineering thread.
+- You cannot find at least 2 genuinely distinct, high-value follow-up directions.
+
+Stage 2 — ORTHOGONAL FOLLOW-UPS (only when clear technical progress/next threads exist):
+Output a compact JSON array of 2-3 orthogonal user follow-up prompts (["...", "...", "..."]) strictly in ${label}:
+1. Advance/deepen: verify, test, or extend the current implementation path.
+2. Challenge/audit: probe edge cases, failure modes, or ask for a simpler alternative.
+3. Zoom out: connect to an adjacent module, integration impact, or next phase.
+Rules: Do NOT split sub-steps of the same action; self-deduplicate overlapping meanings; each <= 42 chars (English <= 12 words); no greeting, meta-talk, placeholders, or self-voice.`;
       chatMessages.push({ role: 'user', content: [contextText && `<workspace_context>\n${contextText}\n</workspace_context>`, draft && `<current_draft>\n${draft}\n</current_draft>`, instr].filter(Boolean).join('\n\n') });
 
       const lowEffort = buildNoThinkingParams(ai.model, ai.baseUrl) || (/^gemini-(?:2\.5|3)/i.test(String(ai.model || '').trim().toLowerCase()) ? { reasoning_effort: 'low' } : null);

@@ -1356,3 +1356,70 @@ test('parseSuggestions + PromptSuggesterService multi-suggestions (2-3 items) + 
   assert.equal(comp.ok, true);
   assert.deepEqual(capturedBodies[2].thinking, { type: 'disabled' }, 'Direct requestSuggesterCompletion must apply buildNoThinkingParams');
 });
+
+test('Ch11 parseSuggestions anti-homogeneity dedup + two-stage SILENCE-FIRST/ORTHOGONAL prompt & NOTHING handling', async (t) => {
+  // 1) Chinese 2-gram homogeneous paraphrase dedup keeps distinct orthogonal directions
+  assert.deepEqual(
+    parseSuggestions(JSON.stringify([
+      '补充单元测试覆盖边界场景',
+      '添加单元测试覆盖边界情况',
+      '核查渲染性能并跑门禁测试',
+    ])),
+    ['补充单元测试覆盖边界场景', '核查渲染性能并跑门禁测试']
+  );
+
+  // 2) English token-overlap paraphrase dedup keeps distinct orthogonal directions
+  assert.deepEqual(
+    parseSuggestions(JSON.stringify([
+      'Check error handling edge cases',
+      'Verify error handling edge cases',
+      'Benchmark card render throughput',
+    ])),
+    ['Check error handling edge cases', 'Benchmark card render throughput']
+  );
+
+  assert.deepEqual(parseSuggestions('NOTHING'), []);
+  assert.deepEqual(parseSuggestions('nothing.'), []);
+
+  const capturedPrompts = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      capturedPrompts.push(String(body.messages?.at(-1)?.content || ''));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: 'NOTHING' } }] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const port = server.address().port;
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-sg-ch11-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const llm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir });
+  llm.saveProfile({
+    id: 'glm', name: 'GLM-5', protocol: 'openai-compat',
+    baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: 'sk-ch11-1234',
+    defaultModel: 'glm-5.3-flash', useProxy: false, enabled: true,
+  });
+  llm.saveBindings({ suggester: { enabled: true, profileId: 'glm', modelOverride: '' } });
+
+  const sg = new PromptSuggesterService({ configDir: dir, llmProfilesService: llm });
+  t.after(() => sg.dispose());
+  sg.saveConfig({ enabled: true });
+
+  const silentRes = await sg.handleAction('suggest', {
+    turns: [
+      { role: 'user', text: '把配置存到默认目录吗？' },
+      { role: 'assistant', text: '请问你更偏向方案 A 还是方案 B？确认后我再继续。' },
+    ],
+    lang: 'zh-CN',
+  });
+  assert.equal(silentRes.ok, false);
+  assert.equal(silentRes.errorCode, 'no_suggestions');
+  assert.match(capturedPrompts[0], /SILENCE CHECK/);
+  assert.match(capturedPrompts[0], /ORTHOGONAL FOLLOW-UPS/);
+  assert.match(capturedPrompts[0], /NOTHING/);
+});

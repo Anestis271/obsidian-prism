@@ -12,15 +12,16 @@
 1. **彻底砍除便签 CRUD 与臃肿大面板**：
    - 已删除 `vendor/prompt-enhancer/enhancer-notes-store.mjs`，并清理 `vendor/prompt-enhancer/enhancer-service.mjs` 与 `src/daemon/prompt-enhancer-rpc.mjs` 中全部 `notes-*` 冗余处理及跨窗广播（RPC 回归 `PROMPT_ENHANCER_ALLOWED_ACTIONS` 6 动作 + 56ms 流式分片推送 + `cancel`）。
    - 双路接入 `buildNoThinkingParams(model, baseUrl)`（`vendor/prompt-enhancer/enhancer-helpers.mjs` 与 `vendor/prompt-suggester/suggester-llm-adapter.mjs`），在 `glm-5*` / `qwen3` / `deepseek` / OpenAI 推理模型 / Ollama `:11434` 自动抑思考提速，`enhancer-service.mjs` 非推理 `maxTokens` 下限提升至 `>= 1536`、流式总超时保持 `>= 55s`。
-2. **`Ch11` 重塑为 Gemini Web 末轮追问卡片**：
-   - 彻底取消输入框幽灵灰字叠加层与 `Tab` 键劫持，升级 `parseSuggestions`（一次返回 2–3 条互补追问，兼容 `parseSingleSuggestion`）并在 `[data-testid="autoscroll-viewport"] > div.mx-auto.w-full` 末端（含极简 DOM 兜底）渲染含 `↪` SVG 的轻量卡片，点击经 `allowReturnFocus` 直接填入输入框并聚焦。
+2. **`Ch11` 重塑为 Gemini Web 末轮追问卡片（强静默优先 × 正交多方向 × 抗同质化）**：
+   - 彻底取消输入框幽灵灰字叠加层与 `Tab` 键劫持，升级 `parseSuggestions`（一次返回 2–3 条互补追问，兼容 `parseSingleSuggestion`，内置零依赖中文 2-gram + 英文实词 `Jaccard >= 0.45 || overlap >= 0.6` 抗同质化去重）并在 `[data-testid="autoscroll-viewport"] > div.mx-auto.w-full` 末端（含极简 DOM 兜底）渲染含 `↪` SVG 的轻量卡片，点击经 `allowReturnFocus` 直接填入输入框并聚焦。
+   - **强静默优先闸门与两段式正交分流**：`suggester-service.mjs`（缓存键升至 `v11`）采用 `SILENCE CHECK → ORTHOGONAL FOLLOW-UPS` 两段式指令——当助手反问/给选项/索取日志反馈、纯寒暄结束、或无法给出 ≥2 条正交方向时直接输出 `NOTHING` 保持静默；仅在有实质工程推进时按「延续深化 / 反向边界审视 / 关联模块拓展」给出 2–3 条正交追问。`suggester-client.js` 在 `BASE_BLOCK_SELECTORS` 纳入 `ask-question-card` / `ask-question-writein` / `permissions-menu` / `permission-target-editor` 问卷与权限卡拦截，并在自动触发路径（`fromAuto`）对 `< 18` 字短回复及非空输入框自动静默（手动触发兼容保留）。
 3. **`Ch23` 重塑为零面板右侧背面微折耳（默认开启近 3 轮干净上下文消歧）**：
    - 挂载于 `.surface-composer` Shadow DOM（`z-index: 1` 物理退在积雪 `z:2` / 蟹猫 `z:22` / Dock `z:9992` 后方），宽窗贴右侧外缘 `bottom: 16px`，窄窗或右侧概览重叠时自动切顶缘微药丸并动态对齐 `[data-testid="holiday-frost-dismiss-button"]` 同高；单点/`Alt+Shift+E` 后台极速流式优化并原地替换草稿 + 零跳动侧挂「`↶ 撤回`」微胶囊，右键/`▾` 按需展开迷你风格菜单，冲突或安全拦截时仅弹轻量安全微卡。
    - **默认启用近 3 轮对话上下文**：`DEFAULT_PROMPT_ENHANCER_CONFIG`、`sanitizePromptEnhancerConfig`、`PromptEnhancerService.enhance()` 与 `prompt-enhancer-client.js` 默认 `includeRecentContext: true, recentContextCount: 3`（显式配置 `false` 或菜单关闭仍严格遵循）；空对话自动降级 `recentContext: []` 并省略 `<recent_context>`。
    - **对齐 `Ch11` 的干净递归子树提取**：`extractCleanNodeText` 与 `extractCleanContext` 位于 `prompt-enhancer-client.js`（`prompt-enhancer-panel.js` 保持兼容代理钩子并稳居 `< 40 KB`），自动去重嵌套 `user-message-bubble` / `user-message-content`、跳过 `worked-for-collapsible` / `tool-group-collapsible` / `changed-files-card` / `user-message-actions` / `step-plan` / `.ag-prism-thought-overlay` / `prism-followup-cards` 等噪声子树与流式节点，同时保留 `<br>` 与块级/代码块换行格式。
 4. **通道编译实测读数（28/28 门禁通过）**：
-   - `Ch11 suggester`：**`65,672 B / 73,728 B`**（`suggester-client.js = 52,931 B`，余量 `8,056 B`）；
-   - `Ch23 promptEnhancer`：**`59,664 B / 65,536 B`**（`prompt-enhancer-panel.js = 37,777 B`，余量 `5,872 B`）；
+   - `Ch11 suggester`：**`66,009 B / 73,728 B`**（`suggester-client.js = 53,321 B / 53,927 B`，`suggester-service.mjs = 26,210 B`，通道余量 `7,719 B`）；
+   - `Ch23 promptEnhancer`：**`59,903 B / 65,536 B`**（`prompt-enhancer-panel.js = 38,427 B / 40,960 B`，通道余量 `5,633 B`）；
    - 默认关闭态（`off`）维持 `0 B` 编译 / `0` 注入三零契约。
 
 ---
@@ -57,8 +58,11 @@
    - **0 彩色外发光**（移除全部呼吸光晕圈，运行态仅保留星标温和明暗脉冲）；
    - **0 侧边装饰彩条**（移除菜单 `inset 2px 0 0` / `inset 0 -2px 0` 竖条与底条）；
    - **0 塑料顶高光线**（移除卡片和菜单生硬 `inset 0 1px 0` 亮线）；
-   - **0 满屏蓝框蓝底块**（卡片改无框紧凑哑光 `border:0`；菜单单选改纯中性亮白字+小勾，开关改常显纯黑白滑动条 `.ag-pe-sw`）。
-2. **为何直连 `style.css` 原生炭黑系而非 `src/theme/prism-theme-tokens.css`（供主线 Wave 0a 后续参考）**：
+   - **0 满屏蓝框蓝底块**（卡片改无框紧凑哑光 `border:0`；菜单单选改原生 6% 微灰选中态+柔和白勾，开关改柔和中灰滑动条 `.ag-pe-sw`）。
+2. **二轮原生质感精修（Native V2 定案，已通过 4 主题 2× 实拍与 `perceptual_lens.py` 0 红牌验收）**：
+   - **暗色追问卡压黑融入画布**：`FOLLOWUP_CSS` 暗色静置底色压黑至 `color-mix(in srgb,var(--card,#141418) 88%,var(--background,#0b0b0e))`（Obsidian 约 `#131317`、Warm 落深暖炭 `#1A1917`），悬停柔和微抬至 `color-mix(in srgb,var(--foreground,#f2f2f5) 4%,var(--card,#141418))`（约 `#1C1C20`）并提亮文字到 `var(--foreground)`；
+   - **右键菜单 1:1 回归 Antigravity 原生浮层格式**：`EAR_CSS` 底面对齐 `var(--ag-cs-popover-bg, #17181eed)`（浅色 `#fffffff5`）+ 极轻顶部柔光泽 + `blur(16px) saturate(135%)` + 原生多层柔影与渐隐分隔线；`.ag-pe-sw` 开关改用温润中灰轨（暗色 `rgba(255,255,255,.26)` + `#e4e6ec` 柔亮钮，浅色 `rgba(15,23,42,.38)` + `#ffffff` 钮），彻底消除死黑底面与过曝纯白开关。
+3. **为何直连 `style.css` 原生炭黑系而非 `src/theme/prism-theme-tokens.css`（供主线 Wave 0a 后续参考）**：
    - 实机复验发现 `src/theme/prism-theme-tokens.css` 中 Obsidian 默认底面 `--ag-prism-bg-card: #131824db` 与 `--ag-prism-bg-popover: #10141ef5` 偏向冷海军蓝，且自带 `#60a5fa` 蓝框与光晕，与 `style.css` 真实渲染的主画布/输入框炭黑色系（`#0E0E11` / `--card: #141418`）产生明显色温断层；
    - 因此 `FOLLOWUP_CSS` 与 `EAR_CSS` 直接消费 `style.css` 原生宿主变量（`--card`、`--secondary`、`--ag-cs-menu-bg(-l)`、`--foreground`、`--secondary-foreground`、`--muted-foreground`、`--ag-cs-border-1/2`、`--ag-cs-hover-wash`），天然无缝适配 Obsidian 暗炭 / Warm 暖炭 / Crystal 浅纸 / Alabaster 暖石浅纸 / Host。主线后续修订 Wave 0a 令牌层时建议同步将 `prism-theme-tokens.css` 的 Obsidian 默认底色对齐回中性炭黑。
 

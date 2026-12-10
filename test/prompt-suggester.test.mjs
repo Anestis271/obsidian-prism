@@ -471,7 +471,8 @@ function createFakeSuggesterDom(opts = {}) {
       insertedBuffer = '';
       if (lexicalEl) {
         lexicalEl.__lexicalTextContent = '';
-        lexicalEl.textContent = '';
+        lexicalEl.__lexicalTextContent = '';
+  lexicalEl.textContent = '';
       }
     },
   };
@@ -914,7 +915,7 @@ test('Auto-only Follow-up Cards UI: zero sparkle/ghost overlay, mounts cards aft
 
   const aMsg = fakeDoc.createElement('div');
   aMsg.setAttribute('data-testid', 'planner-response-text');
-  aMsg.appendChild(fakeDoc.createTextNode('跑完后把对照表发给我就够了。'));
+  aMsg.appendChild(fakeDoc.createTextNode('跑完基准测试后把对照表发给我就够了，顺便核对延迟数据。'));
   convView.appendChild(aMsg);
   cancelBtn.remove();
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
@@ -1758,4 +1759,90 @@ test('buildSuggesterExpression emits 0B no-op early-exit guard when features.ai=
     hiddenDockTabs: [],
   });
   assert.ok(enabledExpr.length > 10000, 'Enabled prompt-suggester expression must include full runtime');
+});
+
+test('Ch11 silence gate: fromAuto skips <18 char reply, non-empty composer, and ask-question/permission cards while manual trigger remains intact', async () => {
+  const dom = createFakeSuggesterDom({ lang: 'zh-CN' });
+  const { fakeDoc, fakeWin, convView, lexicalEl, footer } = dom;
+  let suggestRpcCount = 0;
+
+  fakeWin.__agPrismSuggestCall = (rawPayload) => {
+    const msg = JSON.parse(rawPayload);
+    if (msg.action === 'suggest') suggestRpcCount += 1;
+    setTimeout(() => {
+      if (msg.action === 'get-config') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          config: { enabled: true, ttlMinutes: 15 },
+          backend: { aiReady: true, profileName: 'Default', model: 'glm-5.3-flash' },
+        });
+      } else if (msg.action === 'suggest') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          engine: 'ai',
+          suggestions: ['补充边界异常用例测试', '对比优化前后的延迟分布'],
+          suggestion: '补充边界异常用例测试',
+        });
+      } else {
+        fakeWin.__agPrismSuggesterResolve(msg.id, { ok: true });
+      }
+    }, 5);
+  };
+
+  const ctx = vm.createContext(fakeWin);
+  vm.runInContext(cdp.buildSuggesterExpression(), ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1) Short assistant reply (< 18 chars) via running -> idle transition: auto skips with 0 RPC
+  const cancelBtn = fakeDoc.createElement('button');
+  cancelBtn.setAttribute('data-testid', 'input-cancel-button');
+  footer.appendChild(cancelBtn);
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+
+  const shortMsg = fakeDoc.createElement('div');
+  shortMsg.setAttribute('data-testid', 'planner-response-text');
+  shortMsg.appendChild(fakeDoc.createTextNode('好的，已收到处理完毕。'));
+  convView.appendChild(shortMsg);
+  cancelBtn.remove();
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+  await new Promise((r) => setTimeout(r, 820));
+  assert.equal(suggestRpcCount, 0, 'Auto settle must skip <18 char assistant reply');
+
+  const shortDirect = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+  assert.equal(shortDirect.ok, false);
+  assert.equal(shortDirect.reason, 'short-reply-silence');
+  assert.equal(suggestRpcCount, 0);
+
+  // 2) Substantive assistant reply (>= 18 chars) while composer has user draft: auto skips with 0 RPC
+  lexicalEl.__lexicalTextContent = '我想先改一下缓存策略';
+  lexicalEl.textContent = '我想先改一下缓存策略';
+  const longMsg = fakeDoc.createElement('div');
+  longMsg.setAttribute('data-testid', 'planner-response-text');
+  longMsg.appendChild(fakeDoc.createTextNode('已完成缓存键升级并同步清理了旧条目，请确认边界。'));
+  convView.appendChild(longMsg);
+  const draftDirect = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+  assert.equal(draftDirect.ok, false);
+  assert.equal(draftDirect.reason, 'composer-non-empty');
+  assert.equal(suggestRpcCount, 0);
+
+  // Manual trigger (without fromAuto) still fires cleanly once blocking UI is closed
+  const manualRes = await fakeWin.__agPrismSuggester.triggerSuggest();
+  assert.equal(manualRes.ok, true);
+  assert.equal(suggestRpcCount, 1);
+
+  // 3) Ask-question / permission blocking cards block triggerSuggest cleanly
+  lexicalEl.__lexicalTextContent = '';
+  lexicalEl.textContent = '';
+  for (const tid of ['ask-question-card', 'ask-question-writein', 'permissions-menu', 'permission-target-editor']) {
+    const blocker = fakeDoc.createElement('div');
+    blocker.setAttribute('data-testid', tid);
+    fakeDoc.body.appendChild(blocker);
+    const blocked = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+    assert.equal(blocked.ok, false, `${tid} must block suggester`);
+    assert.equal(blocked.reason, 'agent-running', `${tid} must trigger blocking guard`);
+    blocker.remove();
+  }
+  assert.equal(suggestRpcCount, 1);
+
+  fakeWin.__agPrismSuggester.destroy();
 });

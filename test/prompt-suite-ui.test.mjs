@@ -732,7 +732,7 @@ test('8. E2E Ch11 Gemini Web follow-up cards + Ch23 one-click enhance & undo loo
   sgRt.checkAgentStateTransition();
 
   const aMsg = dom.makeEl('div'); aMsg.setAttribute('data-testid', 'planner-response-text');
-  aMsg.appendChild(dom.doc.createTextNode('已完成 Ch23 极简折耳初版。'));
+  aMsg.appendChild(dom.doc.createTextNode('已完成 Ch23 极简折耳初版，请检查折耳尺寸和边界回退逻辑。'));
   turnsBox.appendChild(aMsg);
   stopBtn.remove();
   sgRt.checkAgentStateTransition();
