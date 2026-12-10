@@ -1230,18 +1230,30 @@ test('Follow-up card safety & primary anchor: mounts at autoscroll-viewport > mx
   assert.equal(innerWrap.childNodes[innerWrap.childNodes.length - 1], cardsWrap, 'Cards must mount at the very end outside turns array and fieldset');
   assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null, 'Ghost overlay must not exist');
 
-  // Blocking UI removes cards and keeps composer untouched; removing blocker restores them cleanly
+  // In-flow takeover card hides cards and restores cleanly on close; overlay menus / ctx-menu / picker do NOT remove cards
   fakeDoc.documentElement.setAttribute('data-ag-pp-open', '1');
-  fakeWin.__agPrismSuggester.checkAgentStateTransition();
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null, 'Cards must hide when Periodic Picker is open');
-  fakeDoc.documentElement.removeAttribute('data-ag-pp-open');
-
   fakeDoc.documentElement.setAttribute('data-ag-cs-model-menu', '1');
+  const ctxPortal = fakeDoc.createElement('div');
+  ctxPortal.id = 'ag-prism-overlay-portal';
+  const ctxMenu = fakeDoc.createElement('div');
+  ctxMenu.className = 'ag-cs-ctx-menu';
+  ctxMenu.setAttribute('data-ag-prism-ctx-menu', '1');
+  ctxPortal.appendChild(ctxMenu);
+  fakeDoc.body.appendChild(ctxPortal);
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null, 'Cards must hide when model menu is open');
+  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), 'Cards must remain visible when context menu or overlay pickers open');
+  ctxPortal.remove();
+  fakeDoc.documentElement.removeAttribute('data-ag-pp-open');
   fakeDoc.documentElement.removeAttribute('data-ag-cs-model-menu');
+
+  const askCard = fakeDoc.createElement('div');
+  askCard.setAttribute('data-testid', 'ask-question-card');
+  fakeDoc.body.appendChild(askCard);
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), 'Cards restore once blocking UI closes');
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null, 'Cards must hide when ask-question-card is open');
+  askCard.remove();
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), 'Cards restore once in-flow blocking card closes');
 
   // Tab is NEVER hijacked on composer OR external button
   lexicalEl.focus();
@@ -1743,18 +1755,32 @@ test('Ch11 silence gate: fromAuto skips <6 char / tail-silence replies, non-empt
   assert.equal(manualRes.ok, true);
   assert.equal(suggestRpcCount, 1);
 
-  // 3) Ask-question / permission blocking cards block triggerSuggest cleanly
+  // 3) Only in-flow takeover cards block triggerSuggest; overlay menus (ctx-menu / permissions-menu) do NOT block; hidden takeover cards via checkVisibility({checkOpacity,checkVisibilityCSS}) do NOT block
   lexicalEl.__lexicalTextContent = '';
   lexicalEl.textContent = '';
-  for (const tid of ['ask-question-card', 'ask-question-writein', 'permissions-menu', 'permission-target-editor']) {
+  for (const tid of ['interaction-takeover-card', 'ask-question-card', 'ask-question-writein']) {
     const blocker = fakeDoc.createElement('div');
     blocker.setAttribute('data-testid', tid);
     fakeDoc.body.appendChild(blocker);
     const blocked = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
     assert.equal(blocked.ok, false, `${tid} must block suggester`);
     assert.equal(blocked.reason, 'agent-running', `${tid} must trigger blocking guard`);
+    blocker.checkVisibility = (opts) => !(opts && opts.checkOpacity && opts.checkVisibilityCSS);
+    const unblockedHidden = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+    assert.notEqual(unblockedHidden.reason, 'agent-running', `${tid} hidden via opacity/visibility CSS must not block`);
     blocker.remove();
   }
+  const ctxBlocker = fakeDoc.createElement('div');
+  ctxBlocker.className = 'ag-cs-ctx-menu';
+  fakeDoc.body.appendChild(ctxBlocker);
+  const permMenu = fakeDoc.createElement('div');
+  permMenu.setAttribute('data-testid', 'permissions-menu');
+  fakeDoc.body.appendChild(permMenu);
+  assert.equal(fakeWin.__agPrismSuggester.getDebugState().blocked, undefined);
+  const afterOverlays = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+  assert.notEqual(afterOverlays.reason, 'agent-running', 'Context menu and permissions-menu must not trigger blocking guard');
+  ctxBlocker.remove();
+  permMenu.remove();
   assert.equal(suggestRpcCount, 1);
 
   fakeWin.__agPrismSuggester.destroy();

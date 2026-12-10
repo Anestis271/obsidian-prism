@@ -345,12 +345,16 @@ test('suggester-client performs tail-scan pruning, drains MutationObserver via t
   env.doc.hidden = false;
   env.doc.dispatchEvent({ type: 'visibilitychange' });
 
-  // 5) Clearing follow-up cards via blocking UI drains takeRecords()
+  // 5) Clearing follow-up cards via in-flow blocking UI drains takeRecords()
   const takeBeforeClear = env.getTakeRecordsCalls();
-  env.html.setAttribute('data-ag-pp-open', '1');
-  mo.cb([{ type: 'attributes', target: env.html, attributeName: 'data-ag-pp-open' }]);
+  const askCard = env.makeEl('div');
+  askCard.setAttribute('data-testid', 'ask-question-card');
+  env.doc.body.appendChild(askCard);
+  mo.cb([{ type: 'childList', target: env.doc.body, addedNodes: [askCard], removedNodes: [] }]);
+  await new Promise((r) => setTimeout(r, 200));
   assert.equal(env.doc.querySelector('[data-testid="prism-followup-cards"]'), null);
   assert.ok(env.getTakeRecordsCalls() > takeBeforeClear, 'removeFollowupCardsDom must drain MutationObserver via takeRecords()');
+  askCard.remove();
 
   env.win.__agPrismSuggester.destroy();
   assert.equal(mo.disconnected, true);

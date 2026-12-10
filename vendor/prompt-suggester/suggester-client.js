@@ -22,10 +22,7 @@ const RUNNING_SEL = [
  ...RUNNING_TESTIDS.map((tid) => `[data-testid="${tid}"]`),
  '[data-testid="thinking-collapsible-trigger"][data-op-thought-state="streaming"]',
 ].join(', ');
-const BLOCKING_UI_SEL = [
- ...'interaction-takeover-card,ask-question-card,ask-question-writein,permissions-menu,permission-target-editor,slash-command-menu,model-selector-panel'.split(',').map((t) => `[data-testid="${t}"]`),
- '#ag-prism-periodic-picker-root,.ag-omni-menu,.ag-cs-ctx-menu,.ag-prism-sidebar-modal,[role="dialog"],#ag-cs-settings-sec,[id^="typeahead-item-"][role="option"],html[data-ag-pp-open="1"],html[data-ag-cs-model-menu]',
-].join(', ');
+const BLOCKING_UI_SEL = '[data-testid="interaction-takeover-card"], [data-testid="ask-question-card"], [data-testid="ask-question-writein"]';
 const NO_TR_ATTRS = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:1,data-ag-owned:1,data-ag-prism-suggester-owned:1'.split(',').map((s) => s.split(':'));
 const FOLLOWUP_LABELS = {
  'zh-CN': '你可以接着问：|后续追问建议',
@@ -127,7 +124,7 @@ function isVisibleNode(el) {
  const st = el.style;
  if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
  if (isFn(el.closest) && el.closest('[hidden], .hidden')) return false;
- if (isFn(el.checkVisibility) && !el.checkVisibility()) return false;
+ if (isFn(el.checkVisibility) && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
  return true;
 }
 function getActiveMainCascade(doc) {
@@ -143,7 +140,7 @@ function getActiveMainCascade(doc) {
 }
 function extractCleanNodeText(node) {
  if (!node) return '';
- const SKIP_SEL = '[data-testid="worked-for-collapsible"], [data-testid="tool-group-collapsible"], [data-testid="changed-files-card"], [data-testid="user-message-actions"], [data-testid="step-plan"], .ag-prism-thought-overlay, .ag-prism-thought-raw-toggle, button, script, style, svg, [aria-hidden="true"]';
+ const SKIP_SEL = '[data-testid="worked-for-collapsible"], [data-testid="tool-group-collapsible"], [data-testid="changed-files-card"], [data-testid="user-message-actions"], [data-testid="step-plan"], .ag-prism-thought-overlay, .ag-prism-thought-raw-toggle, [data-ag-owned], [data-ag-cf-owned], [data-ag-prism-ctx-menu], button, script, style, svg, [aria-hidden="true"]';
  const BLOCK_TAGS = /^(?:P|DIV|LI|PRE|H[1-6]|BLOCKQUOTE|SECTION|ARTICLE)$/;
  const walk = (n) => {
   if (!n) return '';
@@ -228,12 +225,6 @@ function hasScopedIndicator(scopeEl, selector) {
 }
 function hasBlockingUiOpen(doc) {
  if (!doc) return false;
- const de = doc.documentElement;
- if (de?.getAttribute) {
-  if (de.getAttribute('data-ag-pp-open') === '1') return true;
-  const m = de.getAttribute('data-ag-cs-model-menu');
-  if (m !== null && m !== '0' && m !== 'off' && m !== 'false') return true;
- }
  return hasScopedIndicator(doc, BLOCKING_UI_SEL);
 }
 function getComposerText(edEl) {
@@ -777,7 +768,7 @@ function createPromptSuggesterRuntime(env = {}) {
   };
   const SB_TIDS = new Set(['conversation-row-sidebar', 'status-loading-spinner']);
   const VP_TIDS = new Set([...RUNNING_TESTIDS, 'thinking-collapsible-trigger', 'user-message-content', 'user-message-bubble', 'planner-response-text', 'agent-response']);
-  const OWNED_SEL = `[data-ag-prism-suggester-owned],${CARDS_SEL},[data-hover-card-popup],.toast-viewport`;
+  const OWNED_SEL = `[data-ag-prism-suggester-owned],${CARDS_SEL},#ag-prism-overlay-portal,.ag-cs-ctx-menu,[data-ag-prism-ctx-menu],[data-hover-card-popup],.toast-viewport`;
   const SB_SCOPE_SEL = 'aside,[data-testid="sidebar-split"]>div:first-child,[data-testid="conversation-list-sidebar"],[data-testid="project-header"]';
   const SB_QUERY_SEL = '[data-testid="conversation-row-sidebar"],[data-testid="status-loading-spinner"],[data-ag-cs-row-running]';
   const VP_QUERY_SEL = [...VP_TIDS].map((tid) => `[data-testid="${tid}"]`).join(',');
