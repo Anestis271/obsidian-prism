@@ -64,10 +64,12 @@ export const MIME_BY_EXT = Object.freeze({
   '.wasm': 'application/wasm',
   '.xml': 'application/xml; charset=utf-8',
   '.md': 'text/markdown; charset=utf-8',
+  '.mdx': 'text/markdown; charset=utf-8',
   '.txt': 'text/plain; charset=utf-8',
   '.log': 'text/plain; charset=utf-8',
   '.yml': 'text/yaml; charset=utf-8',
   '.yaml': 'text/yaml; charset=utf-8',
+  '.jsonc': 'application/json; charset=utf-8',
 });
 
 export const KIND_BY_EXT = Object.freeze({
@@ -107,6 +109,12 @@ export const KIND_BY_EXT = Object.freeze({
   '.woff2': 'font',
   '.mmd': 'mermaid',
   '.mermaid': 'mermaid',
+  '.md': 'markdown',
+  '.mdx': 'markdown',
+  '.json': 'data',
+  '.jsonc': 'data',
+  '.yaml': 'data',
+  '.yml': 'data',
 });
 
 export const BLOCKED_EXTERNAL_EXEC_EXTS = new Set([
@@ -232,6 +240,8 @@ export function detectPreviewKind(filePath, mime = '') {
   if (lowMime.startsWith('image/')) return 'image';
   if (lowMime.startsWith('text/html')) return 'html';
   if (lowMime === 'application/pdf') return 'pdf';
+  if (lowMime === 'text/markdown' || lowMime === 'text/x-markdown') return 'markdown';
+  if (lowMime === 'application/json' || lowMime === 'text/yaml' || lowMime === 'application/yaml' || lowMime === 'application/x-yaml') return 'data';
   if (lowMime.startsWith('font/')) return 'font';
   return 'text';
 }

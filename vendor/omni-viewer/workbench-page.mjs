@@ -2,6 +2,9 @@
 import { WORKBENCH_I18N_TR } from './workbench-i18n-tr.mjs';
 import { WORKBENCH_CSS } from './workbench-styles.mjs';
 import { createWorkbenchSvgTools } from './workbench-svg-safe.mjs';
+import { createWorkbenchMdStage } from './workbench-md-stage.mjs';
+import { createWorkbenchSvgStage } from './workbench-svg-stage.mjs';
+import { createWorkbenchDataStage } from './workbench-data-stage.mjs';
 
 const EXT_KIND_MAP = Object.freeze({
   mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', mkv: 'video', ogv: 'video', avi: 'video',
@@ -10,9 +13,11 @@ const EXT_KIND_MAP = Object.freeze({
   html: 'html', htm: 'html', xhtml: 'html', pdf: 'pdf',
   csv: 'table', tsv: 'table', tab: 'table', jsonl: 'table', ndjson: 'table',
   ttf: 'font', otf: 'font', woff: 'font', woff2: 'font', mmd: 'mermaid', mermaid: 'mermaid',
+  md: 'markdown', mdx: 'markdown',
+  json: 'data', jsonc: 'data', yaml: 'data', yml: 'data',
 });
 
-const SUPPORTED_KINDS = new Set(['video', 'audio', 'svg', 'image', 'html', 'pdf', 'table', 'font', 'mermaid', 'text']);
+const SUPPORTED_KINDS = new Set(['video', 'audio', 'svg', 'image', 'html', 'pdf', 'table', 'font', 'mermaid', 'markdown', 'data', 'text']);
 
 export function detectWorkbenchKind(filePath = '', mime = '') {
   const cleanPath = String(filePath || '').split(/[?#]/)[0].trim();
@@ -27,6 +32,8 @@ export function detectWorkbenchKind(filePath = '', mime = '') {
   if (m.startsWith('image/')) return 'image';
   if (m === 'text/html' || m === 'application/xhtml+xml') return 'html';
   if (m === 'application/pdf') return 'pdf';
+  if (m === 'text/markdown' || m === 'text/x-markdown') return 'markdown';
+  if (m === 'application/json' || m === 'text/yaml' || m === 'application/yaml' || m === 'application/x-yaml') return 'data';
   if (m === 'text/csv' || m === 'text/tab-separated-values' || m.includes('jsonl') || m.includes('ndjson')) return 'table';
   if (m.startsWith('font/') || m.includes('opentype') || m.includes('truetype') || m.includes('font-woff')) return 'font';
   return 'text';
@@ -229,6 +236,15 @@ export const WORKBENCH_I18N = {
   loadError: ['加载失败', '載入失敗', 'Failed to load file', '読み込みに失敗しました', '파일을 불러오지 못했습니다', 'Error al cargar el archivo', 'Échec du chargement', 'Datei konnte nicht geladen werden'],
   waitingMermaid: ['等待传入图表数据…', '等待傳入圖表資料…', 'Waiting for diagram payload…', '図表データを待機中…', '다이어그램 데이터 대기 중…', 'Esperando datos del diagrama…', 'En attente du diagramme…', 'Warte auf Diagrammdaten…'],
   sandboxIsolated: ['沙盒隔离', '沙盒隔離', 'Sandbox Isolated', 'サンドボックス隔離', '샌드박스 격리', 'Aislado en sandbox', 'Isolé en sandbox', 'Sandbox-isoliert'],
+  mdFrontmatter: ['文档属性', '文件屬性', 'Frontmatter', 'メタデータ', '메타데이터', 'Metadatos', 'Métadonnées', 'Metadaten'],
+  mdToc: ['目录', '目錄', 'Contents', '目次', '목차', 'Índice', 'Sommaire', 'Inhalt'],
+  fullscreen: ['全屏', '全螢幕', 'Fullscreen', '全画面', '전체 화면', 'Pantalla completa', 'Plein écran', 'Vollbild'],
+  exportAlpha: ['透明 PNG', '透明 PNG', 'Alpha PNG', '透過 PNG', '투명 PNG', 'PNG transparente', 'PNG transparent', 'Transp. PNG'],
+  exportWithBg: ['含背景 PNG', '含背景 PNG', 'Solid PNG', '背景付き PNG', '배경 포함 PNG', 'PNG con fondo', 'PNG avec fond', 'PNG mit HG'],
+  copyPng: ['复制 PNG', '複製 PNG', 'Copy PNG', 'PNG コピー', 'PNG 복사', 'Copiar PNG', 'Copier PNG', 'PNG kopieren'],
+  expandAll: ['全部展开', '全部展開', 'Expand', 'すべて展開', '모두 펼치기', 'Expandir', 'Tout déplier', 'Aufklappen'],
+  collapseAll: ['全部折叠', '全部摺疊', 'Collapse', 'すべて閉じる', '모두 접기', 'Contraer', 'Tout replier', 'Zuklappen'],
+  copyPath: ['复制路径', '複製路徑', 'Path', 'パス', '경로', 'Ruta', 'Chemin', 'Pfad'],
 };
 for (const [k, v] of Object.entries(WORKBENCH_I18N_TR)) { if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v); }
 
@@ -283,6 +299,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     accent: INIT_STATE.accent || urlQs.get('accent') || 'follow',
     corners: INIT_STATE.corners || urlQs.get('corners') || 'balanced',
     lang: INIT_STATE.lang || urlQs.get('lang') || 'zh-CN',
+    embed: INIT_STATE.embed || urlQs.get('embed') || '',
     rawContent: INIT_STATE.rawContent || hashQs.get('raw') || urlQs.get('raw') || '',
     sandboxUrl: INIT_STATE.sandboxUrl || '',
     meta: INIT_STATE.meta || null,
@@ -387,6 +404,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     htmlEl.setAttribute('data-wb-accent', state.accent || 'follow');
     htmlEl.setAttribute('data-wb-corners', state.corners || 'balanced');
     htmlEl.setAttribute('lang', state.lang || 'zh-CN');
+    if (state.embed) htmlEl.setAttribute('data-wb-embed', state.embed);
+    else htmlEl.removeAttribute('data-wb-embed');
   }
 
   function setMetaPills(items) {
@@ -399,227 +418,30 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
 
   const {
     mountSafeSvgDom,
-    rasterizeSvgToPng,
+    serializeSafeSvgNode,
     readSvgDimensionsFromElement,
   } = createWorkbenchSvgTools({ triggerBlobDownload, showToast, tr });
 
+  const mdStageApi = createWorkbenchMdStage({ el, tr, copyPlainText, showToast, formatBytes });
+  const svgStageApi = createWorkbenchSvgStage({
+    el,
+    tr,
+    copyPlainText,
+    showToast,
+    formatBytes,
+    triggerBlobDownload,
+    mountSafeSvgDom,
+    readSvgDimensionsFromElement,
+    serializeSafeSvgNode,
+  });
+  const dataStageApi = createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes });
+
   // ── Engine 2 & 5: Pan-Zoom Vector / Bitmap / Mermaid Stage ───────────────
   function mountPanZoomStage({ isVector, svgMarkup, imgUrl, rawSource }) {
-    let viewMode = 'canvas';
-    let backdrop = 'checker';
-    let scale = 1;
-    let panX = 0;
-    let panY = 0;
-    let natW = 800;
-    let natH = 600;
-    let viewBoxStr = '';
-
-    toolsEl.replaceChildren();
-    stageEl.replaceChildren();
-
-    const viewport = el('div', 'wb-panzoom-viewport');
-    viewport.setAttribute('data-backdrop', backdrop);
-    const layer = el('div', 'wb-panzoom-layer');
-    viewport.appendChild(layer);
-
-    const sourcePane = el('pre', 'wb-source-pane');
-    sourcePane.hidden = true;
-    sourcePane.textContent = rawSource || svgMarkup || '';
-
-    stageEl.appendChild(viewport);
-    stageEl.appendChild(sourcePane);
-
-    const zoomReadout = el('span', 'wb-mono-readout', '100%');
-    const applyTransform = () => {
-      layer.style.transform = `translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-      zoomReadout.textContent = `${Math.round(scale * 100)}%`;
-    };
-
-    const fitToViewport = () => {
-      const vw = viewport.clientWidth || 640;
-      const vh = viewport.clientHeight || 420;
-      if (natW <= 0 || natH <= 0) return;
-      const pad = 32;
-      const fitS = Math.min((vw - pad) / natW, (vh - pad) / natH, 4);
-      scale = Math.max(0.1, Math.min(16, Number.isFinite(fitS) && fitS > 0 ? fitS : 1));
-      panX = (vw - natW * scale) * 0.5;
-      panY = (vh - natH * scale) * 0.5;
-      applyTransform();
-    };
-
-    const setZoomOneToOne = () => {
-      const vw = viewport.clientWidth || 640;
-      const vh = viewport.clientHeight || 420;
-      scale = 1;
-      panX = (vw - natW) * 0.5;
-      panY = (vh - natH) * 0.5;
-      applyTransform();
-    };
-
-    const zoomAroundPoint = (nextScaleRaw, cx, cy) => {
-      const nextS = Math.max(0.1, Math.min(16, nextScaleRaw));
-      const ratio = nextS / scale;
-      panX = cx - (cx - panX) * ratio;
-      panY = cy - (cy - panY) * ratio;
-      scale = nextS;
-      applyTransform();
-    };
-
     if (isVector) {
-      const svgEl = mountSafeSvgDom(document, svgMarkup);
-      if (!svgEl) {
-        stageEl.replaceChildren(el('div', 'wb-empty', state.kind === 'mermaid' ? tr('waitingMermaid') : tr('emptyData')));
-        return () => {};
-      }
-      const dims = readSvgDimensionsFromElement(svgEl);
-      natW = dims.width;
-      natH = dims.height;
-      viewBoxStr = dims.viewBox;
-      svgEl.style.width = `${natW}px`;
-      svgEl.style.height = `${natH}px`;
-      layer.replaceChildren(svgEl);
-      setMetaPills([
-        `${natW}×${natH}`,
-        viewBoxStr ? `viewBox ${viewBoxStr}` : '',
-        state.meta?.size ? formatBytes(state.meta.size) : '',
-      ]);
-    } else {
-      const img = new Image();
-      img.crossOrigin = 'anonymous';
-      img.alt = state.name || 'image';
-      img.draggable = false;
-      img.onload = () => {
-        natW = img.naturalWidth || 800;
-        natH = img.naturalHeight || 600;
-        setMetaPills([`${natW}×${natH}`, state.meta?.size ? formatBytes(state.meta.size) : '']);
-        fitToViewport();
-      };
-      img.onerror = () => {
-        stageEl.replaceChildren(el('div', 'wb-empty', tr('loadError')));
-      };
-      img.src = imgUrl;
-      layer.appendChild(img);
+      return svgStageApi.mountSvgStage({ svgMarkup, rawSource, state, toolsEl, stageEl, setMetaPills });
     }
-
-    // Build top toolbar controls
-    if (isVector) {
-      const sandboxBadge = el('span', 'wb-sandbox-badge', tr('sandboxIsolated'));
-      sandboxBadge.setAttribute('data-testid', 'wb-sandbox-badge');
-      sandboxBadge.title = tr('sandboxIsolated');
-      toolsEl.appendChild(sandboxBadge);
-    }
-    if (isVector && (rawSource || svgMarkup)) {
-      const modeSeg = el('div', 'wb-seg');
-      const btnCanvas = el('button', 'wb-seg-btn', tr('viewCanvas'));
-      const btnSrc = el('button', 'wb-seg-btn', tr('viewSource'));
-      btnCanvas.type = btnSrc.type = 'button';
-      const syncModeUi = () => {
-        btnCanvas.setAttribute('data-active', viewMode === 'canvas' ? '1' : '0');
-        btnSrc.setAttribute('data-active', viewMode === 'source' ? '1' : '0');
-        viewport.hidden = viewMode !== 'canvas';
-        sourcePane.hidden = viewMode !== 'source';
-      };
-      btnCanvas.onclick = () => { viewMode = 'canvas'; syncModeUi(); };
-      btnSrc.onclick = () => { viewMode = 'source'; syncModeUi(); };
-      syncModeUi();
-      modeSeg.append(btnCanvas, btnSrc);
-      toolsEl.appendChild(modeSeg);
-    }
-
-    const bgSeg = el('div', 'wb-seg');
-    const bgChoices = isVector
-      ? [
-          ['checker', 'bgChecker'],
-          ['checker-light', 'bgCheckerLight'],
-          ['checker-dark', 'bgCheckerDark'],
-          ['dark', 'bgDark'],
-          ['light', 'bgLight'],
-        ]
-      : [
-          ['checker', 'bgChecker'],
-          ['dark', 'bgDark'],
-          ['light', 'bgLight'],
-        ];
-    for (const [id, k] of bgChoices) {
-      const b = el('button', 'wb-seg-btn', tr(k));
-      b.type = 'button';
-      b.setAttribute('data-bg-id', id);
-      if (id === backdrop) b.setAttribute('data-active', '1');
-      b.onclick = () => {
-        backdrop = id;
-        viewport.setAttribute('data-backdrop', id);
-        for (const ch of bgSeg.children) ch.setAttribute('data-active', ch === b ? '1' : '0');
-      };
-      bgSeg.appendChild(b);
-    }
-    toolsEl.appendChild(bgSeg);
-
-    const btnOut = el('button', 'wb-btn', '−');
-    const btnIn = el('button', 'wb-btn', '+');
-    const btnFit = el('button', 'wb-btn', tr('fitWin'));
-    const btn100 = el('button', 'wb-btn', tr('zoom100'));
-    btnOut.type = btnIn.type = btnFit.type = btn100.type = 'button';
-    btnOut.onclick = () => zoomAroundPoint(scale / 1.25, (viewport.clientWidth || 400) * 0.5, (viewport.clientHeight || 300) * 0.5);
-    btnIn.onclick = () => zoomAroundPoint(scale * 1.25, (viewport.clientWidth || 400) * 0.5, (viewport.clientHeight || 300) * 0.5);
-    btnFit.onclick = fitToViewport;
-    btn100.onclick = setZoomOneToOne;
-    toolsEl.append(btnOut, zoomReadout, btnIn, btnFit, btn100);
-
-    if (isVector) {
-      for (const mul of [1, 2, 4]) {
-        const expBtn = el('button', 'wb-btn', `${mul}x PNG`);
-        expBtn.type = 'button';
-        expBtn.onclick = () => rasterizeSvgToPng(svgMarkup, mul, state.name || 'diagram');
-        toolsEl.appendChild(expBtn);
-      }
-      const cpBtn = el('button', 'wb-btn', tr('copySvg'));
-      cpBtn.type = 'button';
-      cpBtn.onclick = () => void copyPlainText(rawSource || svgMarkup);
-      toolsEl.appendChild(cpBtn);
-    }
-
-    const onWheel = (ev) => {
-      ev.preventDefault();
-      const rect = viewport.getBoundingClientRect();
-      const cx = ev.clientX - rect.left;
-      const cy = ev.clientY - rect.top;
-      const factor = ev.deltaY < 0 ? 1.14 : 1 / 1.14;
-      zoomAroundPoint(scale * factor, cx, cy);
-    };
-    viewport.addEventListener('wheel', onWheel, { passive: false });
-
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
-    const onDown = (ev) => {
-      if (ev.button !== 0 && ev.button !== 1) return;
-      dragging = true;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      viewport.setPointerCapture?.(ev.pointerId);
-    };
-    const onMove = (ev) => {
-      if (!dragging) return;
-      panX += ev.clientX - lastX;
-      panY += ev.clientY - lastY;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      applyTransform();
-    };
-    const onUp = (ev) => {
-      if (!dragging) return;
-      dragging = false;
-      viewport.releasePointerCapture?.(ev.pointerId);
-    };
-    viewport.addEventListener('pointerdown', onDown);
-    viewport.addEventListener('pointermove', onMove);
-    viewport.addEventListener('pointerup', onUp);
-    viewport.addEventListener('pointercancel', onUp);
-
-    requestAnimationFrame(fitToViewport);
-    return () => {
-      viewport.removeEventListener('wheel', onWheel);
-    };
+    return dataStageApi.mountImageStage({ imgUrl, state, toolsEl, stageEl, setMetaPills });
   }
 
   // ── Engine 1: Video & Audio Streaming Stage (Frame Step, A-B, PNG, WebAudio Waveform) ─
@@ -1621,6 +1443,30 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       state.cleanupFn = mountTableStage();
     } else if (state.kind === 'font') {
       state.cleanupFn = mountFontStage();
+    } else if (state.kind === 'markdown' || state.kind === 'data') {
+      const mountSeq = loadSeq;
+      const rawTxt = state.rawContent || state.textBuffer || '';
+      const dotIdx = String(state.path || state.name || '').lastIndexOf('.');
+      const ext = dotIdx >= 0 ? String(state.path || state.name || '').slice(dotIdx).toLowerCase() : '';
+      const loadMoreFn = async (btnMore) => {
+        if (!state.truncated || loadSeq !== mountSeq) return;
+        btnMore.disabled = true;
+        try {
+          const nextMeta = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: state.nextOffset })).then((r) => r.json());
+          if (loadSeq !== mountSeq) return;
+          if (nextMeta && typeof nextMeta.textSlice === 'string') {
+            state.textBuffer += nextMeta.textSlice;
+            state.truncated = Boolean(nextMeta.truncated);
+            state.nextOffset = Number(nextMeta.nextOffset || 0);
+            void mountCurrentResource();
+          }
+        } catch {} finally {
+          if (loadSeq === mountSeq) btnMore.disabled = false;
+        }
+      };
+      state.cleanupFn = state.kind === 'markdown'
+        ? mdStageApi.mountMarkdownStage({ rawText: rawTxt, state, toolsEl, stageEl, setMetaPills, loadMoreFn })
+        : dataStageApi.mountDataStage({ rawText: rawTxt, ext, state, toolsEl, stageEl, setMetaPills, loadMoreFn });
     } else {
       state.cleanupFn = mountPlainTextStage();
     }
@@ -1759,6 +1605,7 @@ export function renderWorkbenchHtml(ctx = {}) {
   const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
   const rawLang = String(ctx.lang || ctx.language || 'zh-CN').trim();
   const rawLangLow = rawLang.toLowerCase();
+  const embed = ctx.embed === 'aux' ? 'aux' : '';
   const lang =
     rawLangLow === 'yue' || rawLangLow.startsWith('yue-') || rawLangLow === 'zh-yue' || rawLangLow.includes('cantonese')
       ? 'zh-CN'
@@ -1792,6 +1639,7 @@ export function renderWorkbenchHtml(ctx = {}) {
     accent: ctx.accent || ctx.accentTone ? accent : '',
     corners: ctx.corners || ctx.cornerStyle ? corners : '',
     lang: ctx.lang || ctx.language ? lang : '',
+    embed,
     rawContent: typeof ctx.rawContent === 'string' ? ctx.rawContent : '',
     sandboxUrl: typeof ctx.sandboxUrl === 'string' ? ctx.sandboxUrl : '',
     meta: ctx.meta && typeof ctx.meta === 'object' ? ctx.meta : null,
@@ -1804,12 +1652,16 @@ export function renderWorkbenchHtml(ctx = {}) {
     parseJsonLinesTable.toString().replace(/^export\s+/, ''),
     formatTimecodeMs.toString().replace(/^export\s+/, ''),
     createWorkbenchSvgTools.toString().replace(/^export\s+/, ''),
+    createWorkbenchMdStage.toString().replace(/^export\s+/, ''),
+    createWorkbenchSvgStage.toString().replace(/^export\s+/, ''),
+    createWorkbenchDataStage.toString().replace(/^export\s+/, ''),
     bootPrismWorkbench.toString(),
     `bootPrismWorkbench(${serializeSafeJson(initPayload)}, ${serializeSafeJson(WORKBENCH_I18N)});`,
   ].join('\n');
 
+  const embedAttr = embed ? ` data-wb-embed="${escapeHtml(embed)}"` : '';
   return `<!DOCTYPE html>
-<html lang="${escapeHtml(lang)}" data-wb-theme="${escapeHtml(theme)}" data-wb-palette="${escapeHtml(palette)}" data-wb-light-preset="${escapeHtml(lightPreset)}" data-wb-accent="${escapeHtml(accent)}" data-wb-corners="${escapeHtml(corners)}">
+<html lang="${escapeHtml(lang)}" data-wb-theme="${escapeHtml(theme)}" data-wb-palette="${escapeHtml(palette)}" data-wb-light-preset="${escapeHtml(lightPreset)}" data-wb-accent="${escapeHtml(accent)}" data-wb-corners="${escapeHtml(corners)}"${embedAttr}>
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">

@@ -294,7 +294,11 @@ test('M1 Inline Gallery: recent 2 turns auto-expand first 6 thumbs + overflow pi
 
   const gal = galleryMod.createCodexFlowGallery({ win, doc });
   gal.syncTurns(turns);
-  await new Promise((r) => setTimeout(r, 20));
+  for (let w = 0; w < 30; w += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+    const list = turns[2].querySelectorAll('.ag-cf-thumb');
+    if (list.length === 6 && list.every((th) => Boolean(th.getAttribute('data-ag-cf-media-id')))) break;
+  }
 
   // Turn 0 (3rd from end) collapsed by default
   const g0Body = turns[0].querySelector('.ag-cf-gal-body');

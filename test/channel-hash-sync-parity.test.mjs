@@ -50,6 +50,8 @@ const ALL_ENABLED_CFG = Object.freeze({
   composerDrafts: 'on',
   hostPerf: 'on',
   codexFlow: 'on',
+  sideStage: 'on',
+  nativeSkin: 'on',
 });
 
 const FORMERLY_MISMATCHED_IDS = Object.freeze([
@@ -237,8 +239,8 @@ function makeHostVmSandbox(extra = {}) {
   return { doc, sandbox, ctx, cleanup };
 }
 
-test('1. All 27 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extract exact codeHash without sha256 fallback and match runtime probe', () => {
-  assert.equal(cdp.CHANNEL_REGISTRY.length, 27, 'Expected all 27 registered channels');
+test('1. All 29 CHANNEL_REGISTRY channels (+ periodicStub & mascotBondCore) extract exact codeHash without sha256 fallback and match runtime probe', () => {
+  assert.equal(cdp.CHANNEL_REGISTRY.length, 29, 'Expected all 29 registered channels');
 
   const extractedById = new Map();
   const exprById = new Map();
@@ -369,7 +371,7 @@ test('2. Healthy window with all 6+ formerly mismatched channels reports 0 hashM
   daemon.injectExpr = '/* ch1 */';
 
   const orch = daemon.channelOrchestrator;
-  const targetIds = ['inlineDiff', 'hostPerf', 'codexFlow', ...FORMERLY_MISMATCHED_IDS];
+  const targetIds = ['inlineDiff', 'hostPerf', 'codexFlow', 'sideStage', 'nativeSkin', ...FORMERLY_MISMATCHED_IDS];
   const probe = {
     ready: true,
     isHostDom: true,
@@ -385,6 +387,8 @@ test('2. Healthy window with all 6+ formerly mismatched channels reports 0 hashM
     hasInlineDiff: true,
     hasHostPerf: true,
     hasCodexFlow: true,
+    hasSideStage: true,
+    hasNativeSkin: true,
     hasPrismDock: true,
     hasMascot: true,
     hasMascotBond: true,

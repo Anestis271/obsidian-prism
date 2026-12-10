@@ -1,80 +1,26 @@
 // 声明式多通道静态规格表（Ch2~Ch26 通道元数据唯一真相源，供 registry.cjs 装配与门禁预算校验）
 'use strict';
 
-const fs = require('node:fs');
-const path = require('node:path');
 const { defineSpec, resolveChannelLocaleSig, resolvePeriodicPickerMode } = require('./channel-spec.cjs');
-
-const REPO_ROOT_DIR = path.resolve(__dirname, '..', '..');
-
-// Ch7 Wallpaper L0 声明文件列表（settings-ui-i18n.js 存在时自动并入，未合并时优雅回退两文件确保单分支门禁全绿）
-const WALLPAPER_L0_CANDIDATE_FILES = Object.freeze([
-  'vendor/wallpaper/wallpaper-client.js',
-  'vendor/wallpaper/settings-ui-i18n.js',
-  'vendor/wallpaper/wallpaper-settings-ui.js',
-]);
-const WALLPAPER_CHANNEL_FILES = Object.freeze(
-  WALLPAPER_L0_CANDIDATE_FILES.filter(
-    (rel) => rel !== 'vendor/wallpaper/settings-ui-i18n.js' || fs.existsSync(path.join(REPO_ROOT_DIR, rel))
-  )
-);
-
-// Ch8 3D 元素周期表模块文件清单（唯一声明源，打破 registry <-> builders-studio 环依赖）
-const PERIODIC_PICKER_MODULE_FILES = Object.freeze([
-  'pbr-grain-assets.js',
-  'audio-fx.js',
-  'model-catalog.js',
-  'host-bridge.js',
-  'orch-live-badge.js',
-  'oled-cyber-screen.js',
-  'keyboard-3d-gl.js',
-  'bento-ui.js',
-  'periodic-picker.js',
-]);
-
-// Ch8 低功耗 2D 标准元素周期表模块文件清单（默认模式，0 WebGL2 / 0 AudioContext）
-const PERIODIC_PICKER_2D_MODULE_FILES = Object.freeze([
-  'model-catalog.js',
-  'host-bridge.js',
-  'orch-live-badge.js',
-  'periodic-2d-style.js',
-  'periodic-2d-view.js',
-  'periodic-2d-sync.js',
-  'periodic-2d-picker.js',
-]);
-
-const PERIODIC_PICKER_ALL_MODULE_FILES = Object.freeze([
-  ...new Set([...PERIODIC_PICKER_MODULE_FILES, ...PERIODIC_PICKER_2D_MODULE_FILES]),
-]);
-
-function shouldEnableSuggester(cfg) {
-  const hidden = Array.isArray(cfg?.hiddenDockTabs) ? cfg.hiddenDockTabs : String(cfg?.hiddenDockTabs || '').split(',');
-  return cfg?.features?.ai !== false && !hidden.includes('ai');
-}
-
-function shouldEnableWorkbenchEnhancer(cfg) {
-  if (cfg?.workbenchEnhancer === 'off' || cfg?.workbenchEnhancer === false) return false;
-  return !(
-    cfg?.sidebarRestyle === false &&
-    (cfg.sidebarNavFold === 'off' || cfg.sidebarNavFold === false) &&
-    (cfg.scrollBottomMotion === 'instant' || cfg.scrollBottomMotion === 'off') &&
-    ['off', 'subtle', 'minimal'].includes(cfg.motionLevel)
-  );
-}
-
-const gExpr = (g) => `(window.${g} || globalThis.${g})`;
-const stdProbe = (hasKey, hashKey, g, extra = '') => [
-  `${hasKey}: Boolean(${gExpr(g)}${extra ? ` && ${extra.replace(/\$g/g, gExpr(g))}` : ''})`,
-  `${hashKey}: String(${gExpr(g)}?.__prismCodeHash || '')`,
-];
+const {
+  WALLPAPER_L0_CANDIDATE_FILES,
+  WALLPAPER_CHANNEL_FILES,
+  PERIODIC_PICKER_MODULE_FILES,
+  PERIODIC_PICKER_2D_MODULE_FILES,
+  PERIODIC_PICKER_ALL_MODULE_FILES,
+  shouldEnableSuggester,
+  shouldEnableWorkbenchEnhancer,
+  gExpr,
+  stdProbe,
+} = require('./channel-specs-assets.cjs');
 
 // 静态元数据清单（全部 26 条延迟/按需通道 Ch2~Ch26 唯一真相源）
 const CHANNEL_STATIC_SPECS = Object.freeze([
   defineSpec({
     id: 'omni', cacheFormat: 'minCode', channelNumber: 2, order: 20, tier: 'core', topLevelPack: true,
     label: 'Omni File Viewer', configKeys: ['omniModule', 'linkTarget'],
-    files: ['vendor/omni-viewer/omni-url-path.js', 'vendor/omni-viewer/omni-aux-overlay.js', 'vendor/omni-viewer/omni-client.js'], mountGlobal: '__agPrismOmni', bindingConst: 'OMNI_BINDING',
-    probeHashKey: '', probeExtraKeys: ['hasOmniBridge', 'hasOmniServerMeta'], hashMode: 'none', budgetBytes: 80 * 1024,
+    files: ['vendor/omni-viewer/omni-url-path.js', 'vendor/omni-viewer/omni-aux-overlay.js', 'vendor/omni-viewer/omni-artifact-polish.js', 'vendor/omni-viewer/omni-client.js'], mountGlobal: '__agPrismOmni', bindingConst: 'OMNI_BINDING',
+    probeHashKey: '', probeExtraKeys: ['hasOmniBridge', 'hasOmniServerMeta'], hashMode: 'none', budgetBytes: 104 * 1024,
     probeLines: [
       "hasOmniBridge: Boolean(window.__agPrismOmniBridge && typeof window.__agPrismOmniBridge.call === 'function')",
       'hasOmniServerMeta: Boolean(window.__agPrismOmniServerMeta && window.__agPrismOmniServerMeta.baseUrl && window.__agPrismOmniServerMeta.token)',
@@ -571,6 +517,26 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     },
     defaultShouldEnable: (cfg) => cfg?.codexFlow !== 'off' && cfg?.codexFlow !== false,
     cfgSig: (cfg) => (cfg?.codexFlow === 'off' || cfg?.codexFlow === false ? 'off' : `on:${resolveChannelLocaleSig(cfg)}:${String(cfg?.motionLevel || 'ultra')}:${String(cfg?.performanceMode || 'balanced')}`),
+  }),
+  defineSpec({
+    id: 'sideStage', channelNumber: 28, order: 280, tier: 'runtime', topLevelPack: true,
+    label: 'Side Stage Fullscreen', configKeys: ['sideStage', 'sideStageMiniPod', 'language', 'motionLevel', 'performanceMode'],
+    files: ['src/runtime/host-ls-bridge.js', 'src/runtime/annotation-basket.js', 'vendor/side-stage/side-stage-i18n.js', 'vendor/side-stage/side-stage-styles.js', 'vendor/side-stage/side-stage-capture.js', 'vendor/side-stage/side-stage-client.js'],
+    mountGlobal: '__agPrismSideStage', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 80 * 1024,
+    probeLines: stdProbe('hasSideStage', 'sideStageCodeHash', '__agPrismSideStage', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
+    fieldOverrides: { skippedField: 'sideStageSkipped', cdpShouldFn: 'shouldEnableSideStage', cdpBuildFn: 'buildSideStageChannel', cdpRemoveConst: 'SIDE_STAGE_REMOVE_EXPRESSION' },
+    defaultShouldEnable: (cfg) => cfg?.sideStage !== 'off' && cfg?.sideStage !== false,
+    cfgSig: (cfg) => (cfg?.sideStage === 'off' || cfg?.sideStage === false ? 'off' : `on:${cfg?.sideStageMiniPod === 'on' || cfg?.sideStageMiniPod === true ? 1 : 0}:${resolveChannelLocaleSig(cfg)}:${String(cfg?.motionLevel || 'ultra')}`),
+  }),
+  defineSpec({
+    id: 'nativeSkin', channelNumber: 29, order: 290, tier: 'runtime', topLevelPack: true,
+    label: 'Native Zone Theme Skin', configKeys: ['nativeSkin', 'palette', 'themeOverride', 'lightPreset', 'accentTone', 'cornerStyle'],
+    files: ['vendor/native-skin/native-skin-styles.js', 'vendor/native-skin/native-skin-client.js'],
+    mountGlobal: '__agPrismNativeSkin', respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 48 * 1024,
+    probeLines: stdProbe('hasNativeSkin', 'nativeSkinCodeHash', '__agPrismNativeSkin', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
+    fieldOverrides: { skippedField: 'nativeSkinSkipped', cdpShouldFn: 'shouldEnableNativeSkin', cdpBuildFn: 'buildNativeSkinChannel', cdpRemoveConst: 'NATIVE_SKIN_REMOVE_EXPRESSION' },
+    defaultShouldEnable: (cfg) => cfg?.nativeSkin !== 'off' && cfg?.nativeSkin !== false,
+    cfgSig: (cfg) => (cfg?.nativeSkin === 'off' || cfg?.nativeSkin === false ? 'off' : `on:${String(cfg?.palette || 'obsidian')}:${String(cfg?.themeOverride || 'auto')}:${String(cfg?.lightPreset || 'crystal')}`),
   }),
 ]);
 

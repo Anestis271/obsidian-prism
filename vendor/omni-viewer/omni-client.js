@@ -103,7 +103,10 @@
     csv: 'table', tsv: 'table', jsonl: 'table', ndjson: 'table',
     ttf: 'font', otf: 'font', woff: 'font', woff2: 'font',
     mmd: 'mermaid', mermaid: 'mermaid',
+    md: 'markdown', mdx: 'markdown',
+    json: 'data', jsonc: 'data', yaml: 'data', yml: 'data',
   };
+  const AUX_PANE_ANCHOR_SEL = '[data-testid="aux-pane-split"], [data-side-panel-body], [data-side-panel-maximized]';
 
   const AUX_SWITCHABLE_EXTS = new Set(Object.keys(PREVIEW_KIND_BY_EXT));
   const AUTO_PREVIEW_EXTS = new Set(['html', 'htm', 'svg']);
@@ -770,6 +773,7 @@
         ['theme', vs.theme], ['palette', vs.palette], ['lightPreset', vs.lightPreset],
         ['accent', vs.accent], ['corners', vs.corners], ['lang', vs.lang],
       ];
+      if (opts.embed) pairs.push(['embed', String(opts.embed)]);
       if (opts.name) pairs.push(['name', String(opts.name)]);
       if (opts.lineStart) pairs.push(['lineStart', String(opts.lineStart)]);
       if (opts.lineEnd) pairs.push(['lineEnd', String(opts.lineEnd)]);
@@ -799,7 +803,16 @@
       } catch (_) {}
     }
 
+    let artifactPolishCtl = null;
+    function syncArtifactPolish(scopeEl) {
+      const mod = W?.__agPrismOmniArtifactPolish || G.__agPrismOmniArtifactPolish;
+      if (!mod?.createArtifactPolishController) return;
+      if (!artifactPolishCtl) artifactPolishCtl = mod.createArtifactPolishController({ win: W, doc: D });
+      try { artifactPolishCtl.sync(scopeEl); } catch (_) {}
+    }
+
     function broadcastThemeAndLocaleSync() {
+      syncArtifactPolish(D);
       const s = getStrings();
       for (const rec of mountedAuxSwitches) {
         if (rec.iframe && rec.iframe.isConnected && rec.iframe.contentWindow) {
@@ -1614,9 +1627,10 @@ if (findClosest(r, SCAN_CONTAINER_SELECTOR)) scanContainerForBareTokens(r);
 else if (typeof r.querySelectorAll === 'function') for (const c of r.querySelectorAll(SCAN_CONTAINER_SELECTOR)) scanContainerForBareTokens(c);
 decorateMermaidContainers(r);
 if (!findClosest(r, '[data-testid="conversation-view"]')) {
-const auxRoot = !scannedAuxSplit && (findClosest(r, '[data-testid="aux-pane-split"]') || r.querySelector?.('[data-testid="aux-pane-split"]'));
-if (auxRoot) { scannedAuxSplit = true; decorateAuxUnsupportedViews(auxRoot); }
+const auxRoot = !scannedAuxSplit && (findClosest(r, AUX_PANE_ANCHOR_SEL) || r.querySelector?.(AUX_PANE_ANCHOR_SEL));
+if (auxRoot) { scannedAuxSplit = true; decorateAuxUnsupportedViews(auxRoot); syncArtifactPolish(auxRoot); }
 else if ((typeof r.matches === 'function' && r.matches(AUX_FILE_VIEW_SELECTOR)) || r.querySelector?.(AUX_FILE_VIEW_SELECTOR)) decorateAuxUnsupportedViews(r);
+else if ((typeof r.matches === 'function' && r.matches('[data-testid="artifact-view"]')) || r.querySelector?.('[data-testid="artifact-view"]')) syncArtifactPolish(r);
 }
 processed += 1;
 if (scanWorkHead < scanWorkQueue.length && nowFn() - t0 >= 6) {
@@ -1682,6 +1696,7 @@ box.removeAttribute?.('data-omni-orig-pos'); box.removeAttribute?.('data-omni-me
 decoratedMermaidBoxes.clear();
 for (const rec of Array.from(mountedAuxSwitches)) unmountSingleAuxSwitch(rec);
 mountedAuxSwitches.clear();
+if (artifactPolishCtl) { try { artifactPolishCtl.destroy(); } catch (_) {} artifactPolishCtl = null; }
 }
 function getDomBus() { return (W && (W.__agDomBus || W.__agPrismDomBus)) || null; }
 function ensureRootAttrObserver() {
@@ -1718,14 +1733,14 @@ D.addEventListener('click', onDocClickCapture, true); D.addEventListener('contex
 D.addEventListener('keydown', onDocKeyDown, true); D.addEventListener('mousemove', onDocPointerMove, { passive: true });
 D.addEventListener('visibilitychange', onWindowBlurOrScroll); D.addEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
 W.addEventListener?.('blur', onWindowBlurOrScroll); W.addEventListener?.('resize', onWindowBlurOrScroll); W.addEventListener?.('message', onWindowMessage);
-const domAttrFilter = ['data-ag-cs-spark-streaming', 'data-ag-cs-thought-streaming', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path'];
+const domAttrFilter = ['data-ag-cs-spark-streaming', 'data-ag-cs-thought-streaming', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path', 'data-split-transition', 'data-side-panel-maximized'];
 const onDomMutations = (mutations) => {
 const batchIgnored = typeof WeakMap === 'function' ? new WeakMap() : null;
 const auxCache = mountedAuxSwitches.size > 0 ? new Map() : null;
 const inAuxSplit = (el) => {
 if (!el) return false;
 if (auxCache) { const h = auxCache.get(el); if (h !== undefined) return h; }
-const v = Boolean(findClosest(el, '[data-testid="aux-pane-split"]'));
+const v = Boolean(findClosest(el, AUX_PANE_ANCHOR_SEL));
 if (auxCache) auxCache.set(el, v);
 return v;
 };
@@ -1750,7 +1765,8 @@ if (mountedAuxSwitches.size > 0 && inAuxSplit(m.target)) scheduleIncrementalScan
 } else scheduleIncrementalScan(m.target);
 } else if (m.type === 'attributes') {
 const a = m.attributeName;
-if ((a === 'data-ag-cs-spark-streaming' || a === 'data-ag-cs-thought-streaming') && m.target && !m.target.hasAttribute?.(a)) scheduleIncrementalScan(m.target);
+if (a === 'data-split-transition' || a === 'data-side-panel-maximized') { if (mountedAuxSwitches.size > 0) scheduleAuxLayoutSync(false, a === 'data-split-transition'); }
+else if ((a === 'data-ag-cs-spark-streaming' || a === 'data-ag-cs-thought-streaming') && m.target && !m.target.hasAttribute?.(a)) scheduleIncrementalScan(m.target);
 else if ((a === 'data-active-file-uri' || a === 'data-file-uri' || a === 'data-uri' || a === 'data-file-path') && m.target && inAuxSplit(m.target)) scheduleIncrementalScan(m.target);
 }
 }

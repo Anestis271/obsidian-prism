@@ -137,6 +137,8 @@ function makeMinimalDaemon({
   daemon.contextMenuExpr = '';
   daemon.hostPerfExpr = '';
   daemon.codexFlowExpr = '';
+  daemon.sideStageExpr = '';
+  daemon.nativeSkinExpr = '';
   daemon.sessions = new Map();
   daemon.swarmSessions = new Map();
   daemon._swarmAttaching = new Set();
@@ -171,6 +173,8 @@ function makeMinimalDaemon({
     contextMenu: false,
     hostPerf: 'off',
     codexFlow: 'off',
+    sideStage: 'off',
+    nativeSkin: 'off',
   };
   daemon.cdp = {
     PLUGIN_VERSION: cdp.PLUGIN_VERSION,
@@ -196,6 +200,8 @@ function makeMinimalDaemon({
     shouldEnableContextMenu: () => false,
     shouldEnableHostPerf: () => false,
     shouldEnableCodexFlow: () => false,
+    shouldEnableSideStage: () => false,
+    shouldEnableNativeSkin: () => false,
     buildConfigRefreshExpression: () => `/* CFG_SYNC ${JSON.stringify(daemon.cdp.readConfig())} */`,
   };
   daemon.rebuildBundle = () => {};
@@ -297,6 +303,8 @@ test('FSM 2: Per-Channel circuit breaker trips to cooldown after 3 consecutive f
       homeLayout: 'default',
       hostPerf: 'off',
       codexFlow: 'off',
+      sideStage: 'off',
+      nativeSkin: 'off',
     },
   });
   daemon.cdp.shouldEnableThought = () => true;
@@ -825,6 +833,8 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
     contextGuard: 'on',
     composerDrafts: 'on',
     codexFlow: 'on',
+    sideStage: 'on',
+    nativeSkin: 'on',
   };
 
   for (const ch of cdp.CHANNEL_REGISTRY) {
@@ -893,6 +903,10 @@ test('Phase 4D: all 16 channel builders wrap execution in structured try/catch e
       __agPrismPromptEnhancer: trapExisting,
       __agPrismContextGuard: trapExisting,
       __agPrismComposerDrafts: trapExisting,
+      __agPrismHostPerf: trapExisting,
+      __agPrismCodexFlow: trapExisting,
+      __agPrismSideStage: trapExisting,
+      __agPrismNativeSkin: trapExisting,
     };
     hostileWin.self = hostileWin;
     hostileWin.top = hostileWin;

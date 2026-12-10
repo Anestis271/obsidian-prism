@@ -80,5 +80,8 @@
   "inlineDiff": "on",
   "strictInputFocus": "on",
   "batterySaver": "off",
-  "codexFlow": "on"
+  "codexFlow": "on",
+  "sideStage": "on",
+  "sideStageMiniPod": "off",
+  "nativeSkin": "on"
 }

@@ -604,6 +604,7 @@ export class OmniServer {
         const corners = ['sharp', 'balanced', 'soft'].includes(rawCorners) ? rawCorners : 'balanced';
         const rawLang = u.searchParams.get('lang') || 'zh-CN';
         const lang = normalizeViewerLang(rawLang);
+        const embed = String(u.searchParams.get('embed') || '').trim().toLowerCase();
 
         const ctx = {
           baseUrl: this.baseUrl,
@@ -611,6 +612,7 @@ export class OmniServer {
           token: this.token,
           path: absPath,
           filePath: absPath,
+          embed,
           name: absPath ? path.basename(absPath) : u.searchParams.get('name') || 'Mermaid Diagram',
           fileName: absPath ? path.basename(absPath) : u.searchParams.get('name') || 'Mermaid Diagram',
           ext: absPath ? path.extname(absPath).toLowerCase() : '',

@@ -628,7 +628,12 @@ test('detectWorkbenchKind covers all media, vector, sandbox, table, font & fallb
   assert.equal(detectWorkbenchKind('/blob/raw-5', 'application/pdf'), 'pdf');
   assert.equal(detectWorkbenchKind('/blob/raw-6', 'application/x-ndjson'), 'table');
   assert.equal(detectWorkbenchKind('/blob/raw-7', 'font/otf'), 'font');
-  assert.equal(detectWorkbenchKind('/notes/README.md', 'text/markdown'), 'text');
+  assert.equal(detectWorkbenchKind('/notes/README.md', 'text/markdown'), 'markdown');
+  assert.equal(detectWorkbenchKind('/notes/guide.mdx'), 'markdown');
+  assert.equal(detectWorkbenchKind('/cfg/settings.json'), 'data');
+  assert.equal(detectWorkbenchKind('/cfg/tsconfig.jsonc'), 'data');
+  assert.equal(detectWorkbenchKind('/cfg/workflow.yaml'), 'data');
+  assert.equal(detectWorkbenchKind('/notes/plain.txt', 'text/plain'), 'text');
   assert.equal(detectWorkbenchKind('', ''), 'text');
 });
 

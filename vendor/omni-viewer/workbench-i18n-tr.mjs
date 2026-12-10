@@ -47,4 +47,13 @@ export const WORKBENCH_I18N_TR = Object.freeze({
   loadError: 'Dosya yüklenemedi',
   waitingMermaid: 'Diyagram verisi bekleniyor…',
   sandboxIsolated: 'Yalıtılmış sandbox',
+  mdFrontmatter: 'Ön bilgi',
+  mdToc: 'İçindekiler',
+  fullscreen: 'Tam ekran',
+  exportAlpha: 'Şeffaf PNG',
+  exportWithBg: 'Arka planlı PNG',
+  copyPng: 'PNG kopyala',
+  expandAll: 'Tümünü aç',
+  collapseAll: 'Tümünü kapat',
+  copyPath: 'Yol',
 });

@@ -24,9 +24,14 @@ const OMNI_REMOVE_EXPRESSION = `(() => {
   try { window.__agPrismOmni?.destroy?.(); } catch {}
   try { window.__agPrismOmniBridge?.dispose?.(); } catch {}
   try { document.getElementById?.('ag-prism-omni-css')?.remove?.(); } catch {}
-  try { document.querySelectorAll?.('.ag-omni-dock, .ag-omni-menu, .ag-prism-omni-menu, .ag-prism-omni-pane, [data-ag-prism-omni-owned="1"], #ag-prism-aux-portal')?.forEach?.((n) => n.remove()); } catch {}
+  try { document.getElementById?.('ag-prism-artifact-polish-css')?.remove?.(); } catch {}
+  try { document.querySelectorAll?.('[data-ag-artifact-fm-target="1"]')?.forEach?.((n) => { n.hidden = false; n.removeAttribute?.('data-ag-artifact-fm-target'); }); } catch {}
+  try { document.querySelectorAll?.('[data-ag-artifact-polished]')?.forEach?.((n) => n.removeAttribute?.('data-ag-artifact-polished')); } catch {}
+  try { document.querySelectorAll?.('.ag-omni-dock, .ag-omni-menu, .ag-prism-omni-menu, .ag-prism-omni-pane, [data-ag-prism-omni-owned="1"], [data-ag-prism-artifact-polish="1"], [data-ag-artifact-owned="1"], #ag-prism-aux-portal')?.forEach?.((n) => n.remove()); } catch {}
   try { delete window.__agPrismOmni; } catch {}
   try { delete globalThis.__agPrismOmni; } catch {}
+  try { delete window.__agPrismOmniArtifactPolish; } catch {}
+  try { delete globalThis.__agPrismOmniArtifactPolish; } catch {}
   try { delete window.__agPrismOmniBridge; } catch {}
   try { delete window.__agPrismOmniResolve; } catch {}
   try { delete window.__agPrismOmniServerMeta; } catch {}
@@ -719,6 +724,8 @@ const CHANNEL_TEARDOWN_MAP = Object.freeze({
   composerDrafts: COMPOSER_DRAFTS_REMOVE_EXPRESSION,
   hostPerf: require('./builders-ch26.cjs').HOST_PERF_REMOVE_EXPRESSION,
   codexFlow: require('./builders-ch27.cjs').CODEX_FLOW_REMOVE_EXPRESSION,
+  sideStage: require('./builders-ch28-ch29.cjs').SIDE_STAGE_REMOVE_EXPRESSION,
+  nativeSkin: require('./builders-ch28-ch29.cjs').NATIVE_SKIN_REMOVE_EXPRESSION,
 });
 
 module.exports = {
