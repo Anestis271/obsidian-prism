@@ -24,6 +24,8 @@ import {
   restoreMissingUrls,
   detectOutputIssue,
   sanitizeEnhancerTurns,
+  extractProtectedTokens,
+  preservesProtectedTokens,
 } from '../vendor/prompt-enhancer/enhancer-service.mjs';
 import { createLlmProfilesService } from '../src/daemon/llm-profiles-service.mjs';
 import { inferProto } from '../vendor/prompt-enhancer/enhancer-helpers.mjs';
@@ -274,22 +276,39 @@ test('Ch23 P1-1 hot reload / undo hydration & P1-2 zero leaked listeners', async
     }, 5);
   };
 
-  // First-boot default MUST keep includeRecentContext=false so chat history never leaks automatically
+  // First-boot default enables includeRecentContext=true (3 turns) with graceful empty fallback
+  doc.querySelector('[data-testid="user-message-bubble"]')?.remove();
   let lastReqPayload = null;
   const rt = peClient.createRuntime({ win, doc, config: { enabled: true, lang: 'en' } });
   const prevCall = win.__agPrismPromptEnhancerCall;
   win.__agPrismPromptEnhancerCall = (jsonStr) => { lastReqPayload = JSON.parse(jsonStr).payload; prevCall(jsonStr); };
   const st1 = rt.getDebugState();
   assert.equal(st1.active, true);
+  assert.equal(st1.includeRecentContext, true);
   assert.ok(st1.activeListeners > 0);
   assert.equal(win.domBusCount, 1);
 
   const enhanceOut = await rt.triggerEnhancement({ preview: false });
   assert.equal(enhanceOut.ok, true);
-  assert.equal(lastReqPayload.includeRecentContext, false);
+  assert.equal(lastReqPayload.includeRecentContext, true);
+  assert.equal(lastReqPayload.recentContextCount, 3);
   assert.deepEqual(lastReqPayload.recentContext, []);
   assert.equal(calls, 1);
   assert.equal(editor.value, 'Structured goal:\n- Build retry queue cleanly.');
+
+  // Explicit includeRecentContext: false disables context extraction even when conversation has messages
+  const convView = doc.querySelector('[data-testid="conversation-view"]');
+  const sampleMsg = doc.createElement('div');
+  sampleMsg.setAttribute('data-testid', 'user-message-bubble');
+  sampleMsg.textContent = 'Should not be sent when disabled';
+  convView.appendChild(sampleMsg);
+  rt.applyConfig({ enabled: true, lang: 'en', includeRecentContext: false });
+  editor.value = 'draft with ctx disabled';
+  const enhanceDisabledOut = await rt.triggerEnhancement({ preview: false });
+  assert.equal(enhanceDisabledOut.ok, true);
+  assert.equal(lastReqPayload.includeRecentContext, false);
+  assert.deepEqual(lastReqPayload.recentContext, []);
+  sampleMsg.remove();
 
   // Disable via hot-reload applyConfig (P1-2: zero leaked listeners)
   rt.applyConfig({ enabled: false });
@@ -302,7 +321,7 @@ test('Ch23 P1-1 hot reload / undo hydration & P1-2 zero leaked listeners', async
   // Re-enable via hot-reload applyConfig (P1-1: remounts cleanly with localized labels)
   rt.applyConfig({ enabled: true, lang: 'zh-CN' });
   assert.equal(rt.getDebugState().active, true);
-  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化当前提示词');
+  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化提示词（右键选风格 · Alt+Shift+E）');
 
   // Enhance again from a clean draft, then simulate real browser reload preserving sessionStorage undo
   editor.value = 'draft before reload';
@@ -582,7 +601,7 @@ test('Ch23 regression: 3-arg domBus onDomMutations mounts late editors, refresh(
   assert.equal(rt.getDebugState().active, true);
   assert.equal(rt.getDebugState().enabled, true);
   assert.equal(win.domBusCount, 1);
-  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化当前提示词');
+  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化提示词（右键选风格 · Alt+Shift+E）');
 
   // 2) Real 3-arg domBus.subscribe invokes onDomMutations when a second composer box appears (ignores own-node mutations)
   const ownBtn = doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]');
@@ -600,7 +619,9 @@ test('Ch23 regression: 3-arg domBus onDomMutations mounts late editors, refresh(
   doc.body.appendChild(lateBox);
   win.emitDomMutations([{ type: 'childList', target: doc.body, addedNodes: [lateBox], removedNodes: [] }]);
   assert.equal(rt.getDebugState().entryCount, 2);
-  assert.ok(lateFoot.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
+  assert.ok(lateBox.querySelector('[data-testid="prism-prompt-enhancer-suite"]'));
+  assert.ok(lateBox.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
+  assert.equal(lateFoot.querySelector('[data-testid="prism-prompt-enhancer-btn"]'), null);
 
   // 3) In-flight enhance RPC resolves immediately with reason:'deactivated' when refresh() gets enabled:false (calls deactivate -> clearPending)
   editor.value = 'enhance me while deactivating';
@@ -846,10 +867,12 @@ test('discoverPairs deduplicates nested composer roots by editor while keeping s
 
   const rt = peClient.createRuntime({ win, doc, config: { enabled: true, lang: 'zh-CN' } });
   assert.equal(rt.getDebugState().entryCount, 1);
-  assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-controls"]').length, 1);
+  assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-suite"]').length, 1);
   assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-btn"]').length, 1);
-  assert.ok(footer.querySelector('[data-testid="prism-prompt-enhancer-controls"]'));
-  assert.equal(innerWrap.querySelector('[data-testid="prism-prompt-enhancer-controls"]'), null);
+  assert.ok(rootBox.querySelector('[data-testid="prism-prompt-enhancer-suite"]'));
+  assert.ok(rootBox.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
+  assert.equal(innerWrap.querySelector('[data-testid="prism-prompt-enhancer-suite"]'), null);
+  assert.equal(innerWrap.querySelector('[data-testid="prism-prompt-enhancer-btn"]'), null);
 
   // Separate split-view composer still gets its own button
   const root2 = doc.createElement('div');
@@ -864,8 +887,10 @@ test('discoverPairs deduplicates nested composer roots by editor while keeping s
 
   rt.sync();
   assert.equal(rt.getDebugState().entryCount, 2);
+  assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-suite"]').length, 2);
   assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-btn"]').length, 2);
-  assert.ok(foot2.querySelector('[data-testid="prism-prompt-enhancer-controls"]'));
+  assert.ok(root2.querySelector('[data-testid="prism-prompt-enhancer-suite"]'));
+  assert.ok(root2.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
   rt.destroy();
 });
 
@@ -1126,6 +1151,273 @@ test('Ch23 client guards: missing-tokens / language-mismatch open preview instea
   assert.equal(r2.warning, 'language-mismatch');
   assert.equal(editor.value, 'Fix `src/app.js` bug');
   assert.match(doc.querySelector('[data-testid="prism-prompt-enhancer-notice"]').textContent, /Output language differs/i);
+
+  rt.destroy();
+});
+
+test('Ch23 extractContext deduplicates nested user-message-bubble/content, skips Ch11 noise subtrees, and preserves BR/block newlines', () => {
+  const { doc, rootBox } = createMockDom({ initialText: '', language: 'en' });
+  const convView = doc.querySelector('[data-testid="conversation-view"]');
+  convView.querySelector('[data-testid="user-message-bubble"]')?.remove();
+
+  // Nested user-message-bubble + user-message-content + user-message-actions + button
+  const uBubble = doc.createElement('div');
+  uBubble.setAttribute('data-testid', 'user-message-bubble');
+  const uLabel = doc.createElement('div');
+  uLabel.textContent = 'You said';
+  const uContent = doc.createElement('div');
+  uContent.setAttribute('data-testid', 'user-message-content');
+  const uP1 = doc.createElement('p');
+  uP1.textContent = 'Check auth.ts';
+  const uP2 = doc.createElement('p');
+  const uT1 = { nodeType: 3, nodeValue: 'line A' };
+  const uBr = doc.createElement('br');
+  const uT2 = { nodeType: 3, nodeValue: 'line B' };
+  uP2.appendChild(uT1);
+  uP2.appendChild(uBr);
+  uP2.appendChild(uT2);
+  uContent.appendChild(uP1);
+  uContent.appendChild(uP2);
+  const uActs = doc.createElement('div');
+  uActs.setAttribute('data-testid', 'user-message-actions');
+  const copyBtn = doc.createElement('button');
+  copyBtn.textContent = 'Copy message';
+  uActs.appendChild(copyBtn);
+  uBubble.appendChild(uLabel);
+  uBubble.appendChild(uContent);
+  uBubble.appendChild(uActs);
+  convView.appendChild(uBubble);
+
+  // Assistant planner-response-text with noisy subtrees + block pre/p newlines
+  const aResp = doc.createElement('div');
+  aResp.setAttribute('data-testid', 'planner-response-text');
+  const worked = doc.createElement('div');
+  worked.setAttribute('data-testid', 'worked-for-collapsible');
+  worked.textContent = 'Worked for 8s';
+  const toolGrp = doc.createElement('div');
+  toolGrp.setAttribute('data-testid', 'tool-group-collapsible');
+  toolGrp.textContent = 'Ran grep tool';
+  const changed = doc.createElement('div');
+  changed.setAttribute('data-testid', 'changed-files-card');
+  changed.textContent = 'auth.ts +2 -1';
+  const stepPlan = doc.createElement('div');
+  stepPlan.setAttribute('data-testid', 'step-plan');
+  stepPlan.textContent = 'Internal step plan';
+  const thoughtOv = doc.createElement('div');
+  thoughtOv.className = 'ag-prism-thought-overlay';
+  thoughtOv.textContent = 'Translated thought';
+  const thoughtToggle = doc.createElement('div');
+  thoughtToggle.className = 'ag-prism-thought-raw-toggle';
+  thoughtToggle.textContent = 'Show raw thought';
+  const inlineBtn = doc.createElement('button');
+  inlineBtn.textContent = 'Apply patch';
+  const pFix = doc.createElement('p');
+  pFix.textContent = 'Updated token check.';
+  const pre = doc.createElement('pre');
+  pre.textContent = 'if (!ok) {\n  return false;\n}';
+  for (const ch of [worked, toolGrp, changed, stepPlan, thoughtOv, thoughtToggle, inlineBtn, pFix, pre]) aResp.appendChild(ch);
+  convView.appendChild(aResp);
+
+  // Ch11 follow-up cards inside view must be skipped
+  const followCards = doc.createElement('div');
+  followCards.setAttribute('data-testid', 'prism-followup-cards');
+  const followCardInner = doc.createElement('div');
+  followCardInner.setAttribute('data-testid', 'agent-response');
+  followCardInner.textContent = 'Suggested follow-up noise';
+  followCards.appendChild(followCardInner);
+  convView.appendChild(followCards);
+
+  const turns = pePanel.extractContext(doc, rootBox, 3);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[0].role, 'user');
+  assert.equal(turns[0].text, 'Check auth.ts\nline A\nline B');
+  assert.equal(turns[1].role, 'assistant');
+  assert.equal(turns[1].text, 'Updated token check.\nif (!ok) {\n  return false;\n}');
+  for (const noise of ['You said', 'Copy message', 'Worked for', 'Ran grep tool', 'auth.ts +2', 'Internal step plan', 'Translated thought', 'Show raw thought', 'Apply patch', 'Suggested follow-up noise']) {
+    assert.equal(turns.some((t) => t.text.includes(noise)), false, `Must skip noise "${noise}"`);
+  }
+});
+
+test('Ch23 P0 token protection: bare {{var}}, @file, version literals, and word-boundary app vs application', () => {
+  const tokens = extractProtectedTokens('Inspect {{api_token}} in @src/auth.mjs around v1.2.3 issue #42 for `app`');
+  assert.ok(tokens.includes('{{api_token}}'));
+  assert.ok(tokens.includes('@src/auth.mjs'));
+  assert.ok(tokens.includes('v1.2.3') || tokens.includes('1.2.3'));
+  assert.ok(tokens.includes('#42'));
+  assert.ok(tokens.includes('app'));
+
+  assert.equal(
+    preservesProtectedTokens(
+      'Check {{api_token}} in @src/auth.mjs on v1.2.3 (#42)',
+      'Verify {{api_token}} inside @src/auth.mjs for v1.2.3 (#42).'
+    ),
+    true
+  );
+  assert.equal(
+    preservesProtectedTokens('Fix {{api_token}} in @src/auth.mjs', 'Fix token in auth module'),
+    false
+  );
+  assert.equal(
+    preservesProtectedTokens('Fix `app` crash', 'Fix application crash'),
+    false,
+    'Identifier token "app" must not falsely match inside "application"'
+  );
+  assert.equal(
+    preservesProtectedTokens('Update `src/a/b.js`', 'Update `src\\a\\b.js`'),
+    true,
+    'Path slash/backslash normalization remains supported'
+  );
+  for (const hyph of [
+    'Check vendor/prompt-enhancer/enhancer-service.mjs#L487-L528 and test/prompt-enhancer.test.mjs',
+    'Inspect @src/daemon/prompt-enhancer-rpc.mjs#L112-L148 with --max-old-space-size=4096',
+  ]) {
+    assert.equal(
+      preservesProtectedTokens(hyph, hyph),
+      true,
+      `Self-preservation must succeed for hyphenated filenames: ${hyph}`
+    );
+  }
+  assert.equal(
+    preservesProtectedTokens('Build with --out-dir=dist', 'Build with --out-dir=dist/sub'),
+    false,
+    '--out-dir=dist must not falsely match --out-dir=dist/sub'
+  );
+  assert.equal(
+    preservesProtectedTokens('Inspect @app.mjs#L12', 'Inspect @app.mjs#L123'),
+    false,
+    '@app.mjs#L12 must not falsely match @app.mjs#L123'
+  );
+  assert.equal(
+    preservesProtectedTokens('Inspect @app.mjs#L12', 'Inspect #L123'),
+    false,
+    '@app.mjs#L12 must not falsely match bare #L123'
+  );
+});
+
+test('Ch23 P1 DOM extraction: aBuf merges consecutive assistant bubbles, cross-view isolates unrelated rootEl, and changedFiles summarizes cleanly', async () => {
+  const { win, doc, rootBox } = createMockDom({ initialText: 'Fix this', language: 'en' });
+  const convView = doc.querySelector('[data-testid="conversation-view"]');
+  convView.querySelector('[data-testid="user-message-bubble"]')?.remove();
+
+  // User turn followed by two consecutive assistant response bubbles (must merge with newline, not overwrite)
+  const u1 = doc.createElement('div');
+  u1.setAttribute('data-testid', 'user-message-bubble');
+  u1.textContent = 'Check auth module';
+  convView.appendChild(u1);
+
+  const a1 = doc.createElement('div');
+  a1.setAttribute('data-testid', 'agent-response');
+  a1.textContent = 'First assistant block.';
+  convView.appendChild(a1);
+
+  const a2 = doc.createElement('div');
+  a2.setAttribute('data-testid', 'planner-response-text');
+  const a2p = doc.createElement('p');
+  a2p.textContent = 'Second assistant block.';
+  a2.appendChild(a2p);
+  const changedCard = doc.createElement('div');
+  changedCard.setAttribute('data-testid', 'changed-files-card');
+  const f1 = doc.createElement('span');
+  f1.textContent = 'src/auth/token.mjs +12 -3';
+  const f2 = doc.createElement('span');
+  f2.textContent = 'src/auth/token.mjs +4 -1';
+  const f3 = doc.createElement('span');
+  f3.textContent = 'test/auth.test.mjs +8';
+  changedCard.appendChild(f1);
+  changedCard.appendChild(f2);
+  changedCard.appendChild(f3);
+  a2.appendChild(changedCard);
+  convView.appendChild(a2);
+
+  // 1) Consecutive assistant bubbles merge while changed-files-card stays excluded from turn prose
+  const turns = peClient.extractCleanContext(doc, rootBox, 3);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[1].role, 'assistant');
+  assert.equal(turns[1].text, 'First assistant block.\nSecond assistant block.');
+  assert.equal(turns[1].text.includes('src/auth/token.mjs'), false);
+
+  // 2) changedFiles summary deduplicates relative filenames, strips +N -M counts, and caps at <= 240 chars
+  const summary = peClient.extractChangedFilesSummary(convView, 240);
+  assert.ok(summary.length > 0 && summary.length <= 240);
+  assert.ok(summary.includes('src/auth/token.mjs'));
+  assert.ok(summary.includes('test/auth.test.mjs'));
+  assert.equal(summary.includes('+12'), false);
+  assert.equal(summary.indexOf('src/auth/token.mjs'), summary.lastIndexOf('src/auth/token.mjs'));
+
+  // 3) Cross-pane isolation: rootEl outside any conversation-view must return [] instead of stealing sibling view
+  const orphanPane = doc.createElement('div');
+  const orphanComposer = doc.createElement('textarea');
+  orphanPane.appendChild(orphanComposer);
+  doc.body.appendChild(orphanPane);
+  assert.deepEqual(peClient.extractCleanContext(doc, orphanComposer, 3), []);
+
+  // 4) triggerEnhancement attaches changedFiles in RPC payload
+  let capturedPayload = null;
+  win.__agPrismPromptEnhancerCall = (jsonStr) => {
+    const req = JSON.parse(jsonStr);
+    if (req.action === 'enhance') {
+      capturedPayload = req.payload;
+      queueMicrotask(() => win.__agPrismPromptEnhancerResolve(req.id, { ok: true, enhanced: 'Fix auth token expiry' }));
+    }
+  };
+  const rt = peClient.createRuntime({ win, doc, config: { enabled: true, lang: 'en', includeRecentContext: true } });
+  await rt.triggerEnhancement({ preview: false });
+  assert.ok(capturedPayload);
+  assert.equal(capturedPayload.changedFiles, summary);
+
+  // 5) Reverse-order extractChangedFilesSummary prioritizes newest card under 240B cap & skips button/svg/hidden/noise
+  for (let i = 0; i < 6; i++) {
+    const oldCard = doc.createElement('div');
+    oldCard.setAttribute('data-testid', 'changed-files-card');
+    oldCard.textContent = `packages/historical-long-module-${i}/nested/component-${i}.mjs +10 -2`;
+    convView.appendChild(oldCard);
+  }
+  const newCard = doc.createElement('div');
+  newCard.setAttribute('data-testid', 'changed-files-card');
+  const btnSkip = doc.createElement('button');
+  btnSkip.textContent = 'Review button-ignored.js';
+  const svgSkip = doc.createElement('svg');
+  svgSkip.textContent = 'svg-ignored.svg';
+  const hidSkip = doc.createElement('div');
+  hidSkip.setAttribute('hidden', '');
+  hidSkip.textContent = 'hidden-ignored.ts';
+  const ariaSkip = doc.createElement('span');
+  ariaSkip.setAttribute('aria-hidden', 'true');
+  ariaSkip.textContent = 'aria-ignored.ts';
+  const realSpan = doc.createElement('span');
+  realSpan.textContent = 'node.js v1.0.rc1 42/42 apps/web/newest-change.tsx +5';
+  for (const ch of [btnSkip, svgSkip, hidSkip, ariaSkip, realSpan]) newCard.appendChild(ch);
+  convView.appendChild(newCard);
+
+  const revSum = peClient.extractChangedFilesSummary(convView, 240);
+  assert.ok(revSum.startsWith('apps/web/newest-change.tsx'), `Newest card must win 240B cap, got: ${revSum}`);
+  for (const noise of ['button-ignored.js', 'svg-ignored.svg', 'hidden-ignored.ts', 'aria-ignored.ts', 'node.js', 'v1.0.rc1', '42/42']) {
+    assert.equal(revSum.includes(noise), false, `Must filter noise ${noise}`);
+  }
+
+  // 6) draftChanged && warnCode merges notice (${replaceConflict} · ${warnNotice}) and keeps BOTH conflict + warning
+  const ed = doc.querySelector('textarea');
+  ed.value = 'Fix `src/app.js` bug';
+  win.__agPrismPromptEnhancerCall = (jsonStr) => {
+    const req = JSON.parse(jsonStr);
+    if (req.action === 'enhance') {
+      ed.value = 'User edited draft mid-flight';
+      queueMicrotask(() => win.__agPrismPromptEnhancerResolve(req.id, {
+        ok: true,
+        enhanced: 'Bloated enhanced text',
+        warning: 'over-expanded',
+        warnings: ['over-expanded'],
+      }));
+    }
+  };
+  const bothRes = await rt.triggerEnhancement({ preview: false });
+  assert.equal(bothRes.ok, false);
+  assert.equal(bothRes.preview, true);
+  assert.equal(bothRes.conflict, true);
+  assert.equal(bothRes.reason, 'draft-conflict');
+  assert.equal(bothRes.warning, 'over-expanded');
+  const mergedNotice = doc.querySelector('[data-testid="prism-prompt-enhancer-notice"]').textContent;
+  assert.ok(mergedNotice.includes('Draft changed') && mergedNotice.includes(' · '), `Expected merged conflict + warning notice, got: ${mergedNotice}`);
 
   rt.destroy();
 });

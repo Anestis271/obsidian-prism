@@ -13,6 +13,7 @@ import {
   curateChatModelList,
   detectConversationLang,
   parseSingleSuggestion,
+  parseSuggestions,
   sanitizeConversationTurns,
   sanitizeSuggesterConfig,
 } from '../vendor/prompt-suggester/suggester-service.mjs';
@@ -470,7 +471,8 @@ function createFakeSuggesterDom(opts = {}) {
       insertedBuffer = '';
       if (lexicalEl) {
         lexicalEl.__lexicalTextContent = '';
-        lexicalEl.textContent = '';
+        lexicalEl.__lexicalTextContent = '';
+  lexicalEl.textContent = '';
       }
     },
   };
@@ -503,9 +505,10 @@ test('Channel 1 stays strictly < 550,000 B and Channel 11 suggester sources obey
     path.join(ROOT_DIR, 'vendor', 'prompt-suggester', 'suggester-client.js'),
     'utf8'
   );
-  const cssBlockMatch = clientSrc.match(/const SUGGESTER_CSS = \[([\s\S]*?)\]\.join/);
-  assert.ok(cssBlockMatch, 'Expected SUGGESTER_CSS block');
-  assert.equal(/[^\x00-\x7F]/.test(cssBlockMatch[1]), false, 'SUGGESTER_CSS must be pure ASCII');
+  const cssBlockMatch = clientSrc.match(/const FOLLOWUP_CSS = \[([\s\S]*?)\]\.join/);
+  assert.ok(cssBlockMatch, 'Expected FOLLOWUP_CSS block');
+  assert.equal(/[^\x00-\x7F]/.test(cssBlockMatch[1]), false, 'FOLLOWUP_CSS must be pure ASCII');
+  assert.equal(/:has\(/.test(cssBlockMatch[1]), false, 'FOLLOWUP_CSS must contain zero :has() selectors');
 
   // 确认 daemon SUGGESTER_ALLOWED_ACTIONS 与 ALLOWED_SUGGESTER_ACTIONS 1:1 对齐
   const daemonSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'daemon', 'constants.mjs'), 'utf8');
@@ -739,11 +742,15 @@ test('PromptSuggesterService shares profiles bidirectionally while keeping indep
     assert.equal(res1.engine, 'ai');
     assert.equal(res1.profileName, 'Gemini AI Studio');
     assert.equal(res1.suggestion, '本地4060的实验跑完了，帮我看一下结果，这个方向还值得继续做吗？');
+    assert.deepEqual(res1.suggestions, [res1.suggestion]);
     assert.equal(upstreamCalls, 1);
 
     assert.equal(lastBody.model, 'gemini-3-flash-preview');
     assert.equal(lastBody.reasoning_effort, 'low');
-    assert.ok(lastBody.messages.length >= 3);
+    assert.equal(lastBody.messages.length, 2);
+    assert.equal(lastBody.messages[0].role, 'system');
+    assert.equal(lastBody.messages[1].role, 'user');
+    assert.match(lastBody.messages[1].content, /<conversation_transcript>/);
 
     const sentUserContent = JSON.stringify(lastBody.messages);
     assert.equal(sentUserContent.includes('AIzaSySecretTestKey1234567890'), false);
@@ -840,17 +847,29 @@ test('parseSingleSuggestion cleans output and detectConversationLang supports 8 
   );
 });
 
-test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply completion, and zero double-insertion on Tab', async () => {
+test('Auto-only Follow-up Cards UI: zero sparkle/ghost overlay, mounts cards after reply, zero Tab hijack, and single insertion on click', async () => {
   const dom = createFakeSuggesterDom({ lang: 'zh-CN' });
-  const { fakeDoc, fakeWin, convView, lexicalEl, footer, sgSlot } = dom;
+  const { fakeDoc, fakeWin, convView, lexicalEl, caretHost, footer, sgSlot } = dom;
 
-  // 植入旧版 ✨ 按钮，验证启动时自动清除
+  const returnFocusCalls = [];
+  fakeWin.__agPrismStrictInputFocus = {
+    allowReturnFocus(targetDoc, targetEl, ttlMs) {
+      returnFocusCalls.push({ sameDoc: targetDoc === fakeDoc, sameEditor: targetEl === lexicalEl, ttlMs });
+    },
+  };
+
+  // 植入旧版 ✨ 按钮与旧版幽灵层，验证启动时自动清除
   const legacySparkle = fakeDoc.createElement('button');
   legacySparkle.setAttribute('data-testid', 'prism-suggest-trigger');
   footer.appendChild(legacySparkle);
+  const legacyGhost = fakeDoc.createElement('div');
+  legacyGhost.setAttribute('data-testid', 'prism-ghost-overlay');
+  caretHost.appendChild(legacyGhost);
 
   let suggestRpcCount = 0;
   const EXPECTED = '本地4060的实验跑完了，帮我看一下结果，这个方向还值得继续做吗？';
+  const EXPECTED_2 = '把边界用例和门禁测试再跑一遍';
+  const EXPECTED_3 = '检查浅色主题下的对比度';
   const storedCfg = { enabled: true, ttlMinutes: 15 };
   fakeWin.__agPrismSuggestCall = (rawPayload) => {
     const msg = JSON.parse(rawPayload);
@@ -866,6 +885,7 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
         fakeWin.__agPrismSuggesterResolve(msg.id, {
           ok: true,
           engine: 'ai',
+          suggestions: [EXPECTED, EXPECTED_2, EXPECTED_3],
           suggestion: EXPECTED,
         });
       } else {
@@ -879,8 +899,9 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
   assert.equal(evalRes.ok, true);
   await new Promise((r) => setTimeout(r, 20));
 
-  // 1) 零 ✨ 按钮 + 设置卡片挂载完整
+  // 1) 零 ✨ 按钮与零旧幽灵层 + 设置卡片挂载完整
   assert.equal(fakeDoc.querySelector('[data-testid="prism-suggest-trigger"]'), null);
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
   assert.equal(sgSlot.hidden, false, 'Settings slot must be unhidden when UI mounts');
   assert.equal(sgSlot.style.display, '', 'Settings slot display:none must be cleared');
   assert.ok(fakeDoc.querySelector('[data-testid="prism-suggester-card"]'), 'Settings card must be mounted');
@@ -897,7 +918,7 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
 
   const aMsg = fakeDoc.createElement('div');
   aMsg.setAttribute('data-testid', 'planner-response-text');
-  aMsg.appendChild(fakeDoc.createTextNode('跑完后把对照表发给我就够了。'));
+  aMsg.appendChild(fakeDoc.createTextNode('跑完基准测试后把对照表发给我就够了，顺便核对延迟数据。'));
   convView.appendChild(aMsg);
   cancelBtn.remove();
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
@@ -909,14 +930,21 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
   await new Promise((r) => setTimeout(r, 40));
   assert.equal(suggestRpcCount, 1, 'Must NEVER fire twice for the same completed reply');
 
-  const overlay = fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]');
-  assert.ok(overlay);
-  assert.equal(overlay.textContent, `${EXPECTED}\u21e5 Tab`, 'Overlay must only contain suggestion + ⇥ Tab');
+  const cardsWrap = fakeDoc.querySelector('[data-testid="prism-followup-cards"]');
+  assert.ok(cardsWrap, 'Follow-up cards container must mount after completion');
+  assert.equal(cardsWrap.parentNode, convView, 'Fallback anchor must mount inside conversation-view');
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null, 'Must never mount ghost overlay');
+  const cardBtns = cardsWrap.querySelectorAll('[data-testid="prism-followup-card"]');
+  assert.equal(cardBtns.length, 3, 'Must render 3 follow-up cards');
+  assert.equal(cardBtns[0].childNodes[0].textContent, EXPECTED);
+  assert.equal(cardBtns[1].childNodes[0].textContent, EXPECTED_2);
+  assert.equal(cardBtns[2].childNodes[0].textContent, EXPECTED_3);
+  assert.equal(cardBtns[0].querySelectorAll('svg').length, 1, 'Each card must include return-arrow SVG');
 
   // 2b) 切换到历史空闲会话 cascade-b -> 立即隐藏且不发 RPC
   convView.setAttribute('data-cascade-id', 'cascade-b');
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null);
   await new Promise((r) => setTimeout(r, 820));
   assert.equal(suggestRpcCount, 1);
 
@@ -930,7 +958,7 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
   await new Promise((r) => setTimeout(r, 820));
   assert.equal(suggestRpcCount, 1);
 
-  // 2d) /btw 侧栏问答结束 -> 绝不误触发主输入框建议
+  // 2d) /btw 侧栏问答结束 -> 绝不误触发主对话追问卡
   const sidePanel = fakeDoc.createElement('div');
   sidePanel.setAttribute('data-testid', 'side-question-panel');
   const sideCancel = fakeDoc.createElement('button');
@@ -943,47 +971,41 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
   await new Promise((r) => setTimeout(r, 820));
   assert.equal(suggestRpcCount, 1);
 
-  // 2e) 切回 cascade-a -> 0 额外 RPC 即时恢复内存建议
+  // 2e) 切回 cascade-a -> 0 额外 RPC 即时恢复内存追问卡
   convView.setAttribute('data-cascade-id', 'cascade-a');
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
   assert.equal(suggestRpcCount, 1);
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'));
+  const restoredWrap = fakeDoc.querySelector('[data-testid="prism-followup-cards"]');
+  assert.ok(restoredWrap);
+  const restoredBtns = restoredWrap.querySelectorAll('[data-testid="prism-followup-card"]');
+  assert.equal(restoredBtns.length, 3);
 
-  // 3) 焦点在主输入框按 Tab -> 单次 Lexical 上屏，0 重复
+  // 3) 焦点在主输入框按 Tab -> 绝不拦截 Tab 也不插入文本；点击第 2 张卡片 -> 单次 Lexical 上屏并授权回焦
   lexicalEl.focus();
   const tabEv = new fakeWin.Event('keydown', { bubbles: true });
   tabEv.key = 'Tab';
   lexicalEl.dispatchEvent(tabEv);
   await new Promise((r) => setTimeout(r, 15));
+  assert.equal(tabEv.defaultPrevented, false, 'Tab must NEVER be hijacked by follow-up cards');
+  assert.equal(dom.getCounts().lexicalDispatchCount, 0);
+  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'));
+
+  restoredBtns[1].dispatchEvent(new fakeWin.Event('click', { bubbles: true }));
+  await new Promise((r) => setTimeout(r, 15));
 
   assert.equal(dom.getCounts().lexicalDispatchCount, 1, 'Must dispatch Lexical insertion command exactly once');
   assert.equal(dom.getCounts().execCommandCount, 0, 'Must NOT also call execCommand when Lexical handled insertion');
-  assert.equal(dom.getCounts().insertedBuffer, EXPECTED, 'Inserted text must NOT be duplicated');
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
+  assert.equal(dom.getCounts().insertedBuffer, EXPECTED_2, 'Clicked card text must insert cleanly');
+  assert.deepEqual(returnFocusCalls, [{ sameDoc: true, sameEditor: true, ttlMs: 250 }]);
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null);
 
-  // 3b) 清空未发送草稿立即恢复幽灵提示
+  // 3b) 卡片点击后该轮标记已关闭；清空输入也不会重复弹窗
   dom.advanceNow(200);
   dom.resetInserted();
   lexicalEl.dispatchEvent(new fakeWin.Event('input', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 35));
   assert.equal(suggestRpcCount, 1);
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'));
-
-  // 自定义输入隐藏 -> 清空恢复 -> Escape 永久关闭当前轮
-  lexicalEl.__lexicalTextContent = '我自己先打几个字';
-  lexicalEl.textContent = '我自己先打几个字';
-  lexicalEl.dispatchEvent(new fakeWin.Event('input', { bubbles: true }));
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
-
-  dom.resetInserted();
-  lexicalEl.dispatchEvent(new fakeWin.Event('input', { bubbles: true }));
-  await new Promise((r) => setTimeout(r, 35));
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'));
-
-  const escEv = new fakeWin.Event('keydown', { bubbles: true });
-  escEv.key = 'Escape';
-  lexicalEl.dispatchEvent(escEv);
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null);
 
   // 4) 后台任务完成 + TTL 过期 + 延迟 hydration
   dom.resetInserted();
@@ -1011,17 +1033,17 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
   await new Promise((r) => setTimeout(r, 420));
   assert.equal(suggestRpcCount, 2);
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'));
+  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'));
 
   dom.advanceNow(20 * 60 * 1000);
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null);
 
   convView.setAttribute('data-cascade-id', 'cascade-bg-stale');
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
   await new Promise((r) => setTimeout(r, 420));
   assert.equal(suggestRpcCount, 2);
-  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null);
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null);
 
   const rowHydrate = fakeDoc.createElement('div');
   rowHydrate.setAttribute('data-testid', 'conversation-row-sidebar');
@@ -1050,9 +1072,9 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
 
   await new Promise((r) => setTimeout(r, 950));
   assert.equal(suggestRpcCount, 3);
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'));
+  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'));
 
-  fakeWin.__agPrismSuggester.dismissGhost({ markDismissed: true });
+  fakeWin.__agPrismSuggester.dismissFollowupCards({ markDismissed: true });
   rowHydrate.appendChild(sbSpinner);
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
   const nextReply = fakeDoc.createElement('div');
@@ -1063,7 +1085,7 @@ test('Auto-only Ghost UI: zero ✨ button, fires strictly ONCE after reply compl
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
   await new Promise((r) => setTimeout(r, 850));
   assert.equal(suggestRpcCount, 4);
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'));
+  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'));
   fakeWin.__agPrismSuggester.destroy();
 });
 
@@ -1134,10 +1156,31 @@ test('Zero-overhead disabled state: enabled: false starts 0 MutationObserver & 0
   fakeWin.__agPrismSuggester.destroy();
 });
 
-test('Shortcut safety: Tab does NOT hijack when html[data-ag-pp-open="1"] or focus is on an external button', async () => {
+test('Follow-up card safety & primary anchor: mounts at autoscroll-viewport > mx-auto.w-full end, never hijacks Tab, hides on blocking UI', async () => {
   const dom = createFakeSuggesterDom({ lang: 'en' });
   const { fakeDoc, fakeWin, convView, lexicalEl, footer } = dom;
-  const SUGGESTION = 'Run the full test suite next.';
+  const SUGGESTION = 'Run the full test suite next';
+  const SUGGESTION_2 = 'Verify contrast in light theme';
+
+  const vp = fakeDoc.createElement('div');
+  vp.setAttribute('data-testid', 'autoscroll-viewport');
+  const innerWrap = fakeDoc.createElement('div');
+  innerWrap.className = 'mx-auto w-full flex flex-col';
+  const turnsContainer = fakeDoc.createElement('div');
+  turnsContainer.className = 'relative flex flex-col gap-y-3';
+  const actionBar = fakeDoc.createElement('fieldset');
+  actionBar.className = 'min-w-0';
+  innerWrap.appendChild(turnsContainer);
+  innerWrap.appendChild(actionBar);
+  vp.appendChild(innerWrap);
+  convView.appendChild(vp);
+
+  const returnFocusCalls = [];
+  fakeWin.__agPrismStrictInputFocus = {
+    allowReturnFocus(targetDoc, targetEl, ttlMs) {
+      returnFocusCalls.push({ sameDoc: targetDoc === fakeDoc, sameEditor: targetEl === lexicalEl, ttlMs });
+    },
+  };
 
   fakeWin.__agPrismSuggestCall = (rawPayload) => {
     const msg = JSON.parse(rawPayload);
@@ -1149,7 +1192,12 @@ test('Shortcut safety: Tab does NOT hijack when html[data-ag-pp-open="1"] or foc
           backend: { aiReady: true, profileName: 'Default', model: 'gpt-4o-mini' },
         });
       } else if (msg.action === 'suggest') {
-        fakeWin.__agPrismSuggesterResolve(msg.id, { ok: true, engine: 'ai', suggestion: SUGGESTION });
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          engine: 'ai',
+          suggestions: [SUGGESTION, SUGGESTION_2],
+          suggestion: SUGGESTION,
+        });
       } else {
         fakeWin.__agPrismSuggesterResolve(msg.id, { ok: true });
       }
@@ -1160,7 +1208,7 @@ test('Shortcut safety: Tab does NOT hijack when html[data-ag-pp-open="1"] or foc
   vm.runInContext(cdp.buildSuggesterExpression(), ctx);
   await new Promise((r) => setTimeout(r, 20));
 
-  // 触发一次幽灵建议展示
+  // Trigger running -> idle completion with autoscroll-viewport anchor active
   const cancelBtn = fakeDoc.createElement('button');
   cancelBtn.setAttribute('data-testid', 'input-cancel-button');
   footer.appendChild(cancelBtn);
@@ -1169,33 +1217,39 @@ test('Shortcut safety: Tab does NOT hijack when html[data-ag-pp-open="1"] or foc
   const aMsg = fakeDoc.createElement('div');
   aMsg.setAttribute('data-testid', 'planner-response-text');
   aMsg.appendChild(fakeDoc.createTextNode('All patches applied cleanly.'));
-  convView.appendChild(aMsg);
+  turnsContainer.appendChild(aMsg);
   cancelBtn.remove();
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
   await new Promise((r) => setTimeout(r, 820));
-  assert.ok(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), 'Ghost overlay must be active');
 
-  // 场景 1：周期表 3D 面板开启（html[data-ag-pp-open="1"]）时，Tab 严禁劫持
+  const cardsWrap = fakeDoc.querySelector('[data-testid="prism-followup-cards"]');
+  assert.ok(cardsWrap, 'Follow-up cards must mount');
+  assert.equal(cardsWrap.parentNode, innerWrap, 'Primary anchor must be autoscroll-viewport > div.mx-auto.w-full');
+  assert.equal(innerWrap.childNodes[innerWrap.childNodes.length - 1], cardsWrap, 'Cards must mount at the very end outside turns array and fieldset');
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-ghost-overlay"]'), null, 'Ghost overlay must not exist');
+
+  // Blocking UI removes cards and keeps composer untouched; removing blocker restores them cleanly
   fakeDoc.documentElement.setAttribute('data-ag-pp-open', '1');
-  lexicalEl.focus();
-  const tabPp = new fakeWin.Event('keydown', { bubbles: true });
-  tabPp.key = 'Tab';
-  lexicalEl.dispatchEvent(tabPp);
-  await new Promise((r) => setTimeout(r, 15));
-  assert.equal(tabPp.defaultPrevented, false, 'Tab must NOT be prevented when Periodic Picker is open');
-  assert.equal(dom.getCounts().lexicalDispatchCount, 0, 'Must NOT insert suggestion while Periodic Picker is open');
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null, 'Cards must hide when Periodic Picker is open');
   fakeDoc.documentElement.removeAttribute('data-ag-pp-open');
 
-  // 场景 2：模型菜单打开（html[data-ag-cs-model-menu="1"]）时，Tab 严禁劫持
   fakeDoc.documentElement.setAttribute('data-ag-cs-model-menu', '1');
-  const tabMenu = new fakeWin.Event('keydown', { bubbles: true });
-  tabMenu.key = 'Tab';
-  lexicalEl.dispatchEvent(tabMenu);
-  assert.equal(tabMenu.defaultPrevented, false, 'Tab must NOT be prevented when model menu is open');
-  assert.equal(dom.getCounts().lexicalDispatchCount, 0);
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null, 'Cards must hide when model menu is open');
   fakeDoc.documentElement.removeAttribute('data-ag-cs-model-menu');
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+  assert.ok(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), 'Cards restore once blocking UI closes');
 
-  // 场景 3：焦点位于外部按钮时，Tab 严禁劫持
+  // Tab is NEVER hijacked on composer OR external button
+  lexicalEl.focus();
+  const tabComposer = new fakeWin.Event('keydown', { bubbles: true });
+  tabComposer.key = 'Tab';
+  lexicalEl.dispatchEvent(tabComposer);
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(tabComposer.defaultPrevented, false, 'Tab must NEVER be prevented on composer');
+  assert.equal(dom.getCounts().lexicalDispatchCount, 0);
+
   const extBtn = fakeDoc.createElement('button');
   extBtn.id = 'external-toolbar-btn';
   extBtn.textContent = 'External';
@@ -1205,18 +1259,16 @@ test('Shortcut safety: Tab does NOT hijack when html[data-ag-pp-open="1"] or foc
   tabExt.key = 'Tab';
   extBtn.dispatchEvent(tabExt);
   await new Promise((r) => setTimeout(r, 15));
-  assert.equal(tabExt.defaultPrevented, false, 'Tab must NOT hijack focus navigation on external buttons');
-  assert.equal(dom.getCounts().lexicalDispatchCount, 0, 'Must NOT insert suggestion when external button is focused');
+  assert.equal(tabExt.defaultPrevented, false, 'Tab must NOT hijack external focus');
 
-  // 场景 4：焦点回到主输入框且无阻断浮层 -> Tab 正常接受建议
-  lexicalEl.focus();
-  const tabOk = new fakeWin.Event('keydown', { bubbles: true });
-  tabOk.key = 'Tab';
-  lexicalEl.dispatchEvent(tabOk);
+  // Clicking first card inserts into Lexical composer + calls allowReturnFocus without auto-sending
+  const firstCard = fakeDoc.querySelectorAll('[data-testid="prism-followup-card"]')[0];
+  firstCard.dispatchEvent(new fakeWin.Event('click', { bubbles: true }));
   await new Promise((r) => setTimeout(r, 15));
-  assert.equal(tabOk.defaultPrevented, true, 'Tab on focused main composer must accept ghost suggestion');
   assert.equal(dom.getCounts().lexicalDispatchCount, 1);
   assert.equal(dom.getCounts().insertedBuffer, SUGGESTION);
+  assert.deepEqual(returnFocusCalls, [{ sameDoc: true, sameEditor: true, ttlMs: 250 }]);
+  assert.equal(fakeDoc.querySelector('[data-testid="prism-followup-cards"]'), null);
 
   fakeWin.__agPrismSuggester.destroy();
 });
@@ -1313,20 +1365,22 @@ test('8-language alignment (no yue, 0 CJK leak in en/es/fr/de) and .bundle-cache
     }
   }
 
-  // 静态验证两份前端源码词典不含 yue 键，且 ARIA_LABELS 覆盖完整 8 语
+  // 静态验证两份前端源码词典不含 yue 键，且 FOLLOWUP_LABELS 覆盖完整 9 语
   const uiSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prompt-suggester', 'suggester-settings-ui.js'), 'utf8');
   const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'prompt-suggester', 'suggester-client.js'), 'utf8');
   assert.equal(/^\s*['"]?yue['"]?\s*:/m.test(uiSrc), false, 'suggester-settings-ui.js must not declare yue locale key');
   assert.equal(/^\s*['"]?yue['"]?\s*:/m.test(clientSrc), false, 'suggester-client.js must not declare yue locale key');
-  const ariaMatch = clientSrc.match(/const ARIA_LABELS = \{([\s\S]*?)\};/);
-  assert.ok(ariaMatch, 'Expected ARIA_LABELS in suggester-client.js');
-  for (const l of ALL_8_LANGS) {
-    assert.ok(ariaMatch[1].includes(l), `ARIA_LABELS must cover ${l}`);
+  const FOLLOWUP_9_LANGS = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+  const FOLLOWUP_ZERO_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+  const labelsMatch = clientSrc.match(/const FOLLOWUP_LABELS = \{([\s\S]*?)\};/);
+  assert.ok(labelsMatch, 'Expected FOLLOWUP_LABELS in suggester-client.js');
+  for (const l of FOLLOWUP_9_LANGS) {
+    assert.ok(labelsMatch[1].includes(l), `FOLLOWUP_LABELS must cover ${l}`);
   }
-  for (const l of ZERO_CJK_LANGS) {
-    const m = new RegExp(`['"]?${l}['"]?\\s*:\\s*\\{[^}]*accept\\s*:\\s*'([^']+)'`).exec(ariaMatch[1]);
-    assert.ok(m, `Expected ARIA_LABELS.${l}.accept`);
-    assert.equal(CJK_RE.test(m[1]), false, `ARIA_LABELS.${l} must have 0 CJK`);
+  for (const l of FOLLOWUP_ZERO_CJK) {
+    const m = new RegExp(`['"]?${l}['"]?\\s*:\\s*'([^']+)'`).exec(labelsMatch[1]);
+    assert.ok(m, `Expected FOLLOWUP_LABELS.${l}`);
+    assert.equal(CJK_RE.test(m[1]), false, `FOLLOWUP_LABELS.${l} must have 0 CJK`);
   }
   fakeWin.__agPrismSuggester.destroy();
 
@@ -1708,4 +1762,259 @@ test('buildSuggesterExpression emits 0B no-op early-exit guard when features.ai=
     hiddenDockTabs: [],
   });
   assert.ok(enabledExpr.length > 10000, 'Enabled prompt-suggester expression must include full runtime');
+});
+
+test('Ch11 silence gate: fromAuto skips <6 char / tail-silence replies, non-empty composer, and ask-question/permission cards while allowing short substantive turns', async () => {
+  const dom = createFakeSuggesterDom({ lang: 'zh-CN' });
+  const { fakeDoc, fakeWin, convView, lexicalEl, footer } = dom;
+  let suggestRpcCount = 0;
+
+  fakeWin.__agPrismSuggestCall = (rawPayload) => {
+    const msg = JSON.parse(rawPayload);
+    if (msg.action === 'suggest') suggestRpcCount += 1;
+    setTimeout(() => {
+      if (msg.action === 'get-config') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          config: { enabled: true, ttlMinutes: 15 },
+          backend: { aiReady: true, profileName: 'Default', model: 'glm-5.3-flash' },
+        });
+      } else if (msg.action === 'suggest') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          engine: 'ai',
+          suggestions: ['补充边界异常用例测试', '对比优化前后的延迟分布'],
+          suggestion: '补充边界异常用例测试',
+        });
+      } else {
+        fakeWin.__agPrismSuggesterResolve(msg.id, { ok: true });
+      }
+    }, 5);
+  };
+
+  const ctx = vm.createContext(fakeWin);
+  vm.runInContext(cdp.buildSuggesterExpression(), ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  // 1) Short assistant reply (< 6 chars) via running -> idle transition: auto skips with 0 RPC
+  const cancelBtn = fakeDoc.createElement('button');
+  cancelBtn.setAttribute('data-testid', 'input-cancel-button');
+  footer.appendChild(cancelBtn);
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+
+  const shortMsg = fakeDoc.createElement('div');
+  shortMsg.setAttribute('data-testid', 'planner-response-text');
+  shortMsg.appendChild(fakeDoc.createTextNode('完成。'));
+  convView.appendChild(shortMsg);
+  cancelBtn.remove();
+  fakeWin.__agPrismSuggester.checkAgentStateTransition();
+  await new Promise((r) => setTimeout(r, 820));
+  assert.equal(suggestRpcCount, 0, 'Auto settle must skip <6 char assistant reply');
+
+  const shortDirect = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+  assert.equal(shortDirect.ok, false);
+  assert.equal(shortDirect.reason, 'tail-silence-gate');
+  assert.equal(suggestRpcCount, 0);
+
+  // 2) Substantive assistant reply (>= 18 chars) while composer has user draft: auto skips with 0 RPC
+  lexicalEl.__lexicalTextContent = '我想先改一下缓存策略';
+  lexicalEl.textContent = '我想先改一下缓存策略';
+  const longMsg = fakeDoc.createElement('div');
+  longMsg.setAttribute('data-testid', 'planner-response-text');
+  longMsg.appendChild(fakeDoc.createTextNode('已完成缓存键升级并同步清理了旧条目，请确认边界。'));
+  convView.appendChild(longMsg);
+  const draftDirect = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+  assert.equal(draftDirect.ok, false);
+  assert.equal(draftDirect.reason, 'composer-non-empty');
+  assert.equal(suggestRpcCount, 0);
+
+  // Manual trigger (without fromAuto) still fires cleanly once blocking UI is closed
+  const manualRes = await fakeWin.__agPrismSuggester.triggerSuggest();
+  assert.equal(manualRes.ok, true);
+  assert.equal(suggestRpcCount, 1);
+
+  // 3) Ask-question / permission blocking cards block triggerSuggest cleanly
+  lexicalEl.__lexicalTextContent = '';
+  lexicalEl.textContent = '';
+  for (const tid of ['ask-question-card', 'ask-question-writein', 'permissions-menu', 'permission-target-editor']) {
+    const blocker = fakeDoc.createElement('div');
+    blocker.setAttribute('data-testid', tid);
+    fakeDoc.body.appendChild(blocker);
+    const blocked = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
+    assert.equal(blocked.ok, false, `${tid} must block suggester`);
+    assert.equal(blocked.reason, 'agent-running', `${tid} must trigger blocking guard`);
+    blocker.remove();
+  }
+  assert.equal(suggestRpcCount, 1);
+
+  fakeWin.__agPrismSuggester.destroy();
+});
+
+test('Ch11 P0/P1 client tail-silence-gate skips S4/S5/S6 with 0 RPC, allows S2, and requestSuggestions avoids duplicating turns into contextText', async () => {
+  const dom = createFakeSuggesterDom({ lang: 'zh-CN' });
+  const { fakeDoc, fakeWin, convView } = dom;
+  const sentPayloads = [];
+
+  fakeWin.__agPrismSuggestCall = (rawPayload) => {
+    const msg = JSON.parse(rawPayload);
+    if (msg.action === 'suggest') sentPayloads.push(msg.payload);
+    setTimeout(() => {
+      if (msg.action === 'get-config') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          config: { enabled: true, ttlMinutes: 15 },
+          backend: { aiReady: true, profileName: 'Default', model: 'glm-5.3-flash' },
+        });
+      } else if (msg.action === 'suggest') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          engine: 'ai',
+          suggestions: ['按方案 A 修改代码并补测'],
+          suggestion: '按方案 A 修改代码并补测',
+        });
+      } else {
+        fakeWin.__agPrismSuggesterResolve(msg.id, { ok: true });
+      }
+    }, 5);
+  };
+
+  const ctx = vm.createContext(fakeWin);
+  vm.runInContext(cdp.buildSuggesterExpression(), ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  const sgRuntime = fakeWin.__agPrismSuggester;
+  assert.equal(typeof sgRuntime.shouldSilenceByAssistantTail, 'function');
+  assert.equal(typeof sgRuntime.extractChangedFilesSummary, 'function');
+
+  // Helper to replace assistant bubble text cleanly
+  const setTurnPair = (userText, assistantText, changedFileText = '') => {
+    convView.innerHTML = '';
+    const u = fakeDoc.createElement('div');
+    u.setAttribute('data-testid', 'user-message-bubble');
+    u.appendChild(fakeDoc.createTextNode(userText));
+    const a = fakeDoc.createElement('div');
+    a.setAttribute('data-testid', 'planner-response-text');
+    a.appendChild(fakeDoc.createTextNode(assistantText));
+    if (changedFileText) {
+      const card = fakeDoc.createElement('div');
+      card.setAttribute('data-testid', 'changed-files-card');
+      const sp = fakeDoc.createElement('span');
+      sp.appendChild(fakeDoc.createTextNode(changedFileText));
+      card.appendChild(sp);
+      a.appendChild(card);
+    }
+    convView.appendChild(u);
+    convView.appendChild(a);
+  };
+
+  // S4, S5, S6, S9 must hit tail-silence-gate under fromAuto with 0 RPC calls
+  for (const [label, reply] of [
+    ['S4', '请问你更偏向方案 A 还是方案 B？确认后我再继续处理。'],
+    ['S5', '好的没问题，有需要随时再叫我帮忙就好，祝顺利。'],
+    ['S6', '请把完整的控制台报错堆栈和日志贴出来发我看看。'],
+    ['S9-zh', '需要我顺手把回归单测也跑一遍吗？'],
+    ['S9-en', 'Done updating auth. Would you like me to run the unit tests?'],
+  ]) {
+    setTurnPair('帮我排查一下这个问题', reply);
+    const res = await sgRuntime.triggerSuggest({ fromAuto: true });
+    assert.equal(res.ok, false, `${label} must silence`);
+    assert.equal(res.reason, 'tail-silence-gate', `${label} must hit tail-silence-gate`);
+    assert.equal(sentPayloads.length, 0, `${label} must send 0 RPCs`);
+  }
+
+  // Substantive short completion (< 18 chars, >= 6 chars) must NOT be silenced after removing < 18 gate
+  setTurnPair('修一下 auth.mjs 边界', '已修好 auth.mjs。');
+  const shortSubstRes = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(shortSubstRes.ok, true);
+  assert.equal(sentPayloads.length, 1);
+
+  // S2 tradeoff statement (no question/log-nag) must NOT be silenced and forwards changedFiles with empty contextText
+  setTurnPair(
+    '分析下这两种实现方案的取舍',
+    '方案 A 改造成本低但后续扩展一般；方案 B 隔离性更好且模块边界更清晰。',
+    'vendor/prompt-suggester/suggester-client.js +15 -4'
+  );
+  const s2Res = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(s2Res.ok, true);
+  assert.equal(sentPayloads.length, 2);
+  assert.equal(sentPayloads[1].contextText, undefined);
+  assert.equal(sentPayloads[1].changedFiles, 'vendor/prompt-suggester/suggester-client.js');
+  assert.equal(sentPayloads[1].turns[1].text.includes('suggester-client.js +15'), false);
+
+  // Cache hit when unchanged, then invalidated when changedFiles card updates
+  const s2Cached = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(s2Cached.ok, true);
+  assert.equal(s2Cached.cached, true);
+  assert.equal(sentPayloads.length, 2);
+
+  const newerCard = fakeDoc.createElement('div');
+  newerCard.setAttribute('data-testid', 'changed-files-card');
+  const newerSpan = fakeDoc.createElement('span');
+  newerSpan.appendChild(fakeDoc.createTextNode('vendor/prompt-suggester/suggester-service.mjs +3 -1'));
+  newerCard.appendChild(newerSpan);
+  convView.appendChild(newerCard);
+  const s2Invalidated = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(s2Invalidated.ok, true);
+  assert.equal(Boolean(s2Invalidated.cached), false);
+  assert.equal(sentPayloads.length, 3);
+  assert.ok(sentPayloads[2].changedFiles.startsWith('vendor/prompt-suggester/suggester-service.mjs'));
+
+  // requestSuggestions: caches matching inputSig, invalidates on draft / contextText / changedFiles / turns changes
+  const req1 = await sgRuntime.requestSuggestions({ draft: 'draft-1', contextText: 'ctx-1' });
+  assert.equal(req1.ok, true);
+  assert.equal(req1.source, 'live');
+  assert.equal(sentPayloads.length, 4);
+  assert.equal(sentPayloads[3].contextText, 'ctx-1');
+
+  const req1Cache = await sgRuntime.requestSuggestions({ draft: 'draft-1', contextText: 'ctx-1' });
+  assert.equal(req1Cache.ok, true);
+  assert.equal(req1Cache.source, 'cache');
+  assert.equal(sentPayloads.length, 4);
+
+  const reqDraftDiff = await sgRuntime.requestSuggestions({ draft: 'draft-2', contextText: 'ctx-1' });
+  assert.equal(reqDraftDiff.source, 'live');
+  assert.equal(sentPayloads.length, 5);
+
+  const reqCtxDiff = await sgRuntime.requestSuggestions({ draft: 'draft-2', contextText: 'ctx-2' });
+  assert.equal(reqCtxDiff.source, 'live');
+  assert.equal(sentPayloads.length, 6);
+
+  const reqCfDiff = await sgRuntime.requestSuggestions({ draft: 'draft-2', contextText: 'ctx-2', changedFiles: 'other.mjs' });
+  assert.equal(reqCfDiff.source, 'live');
+  assert.equal(sentPayloads.length, 7);
+
+  // Reverse-order extractChangedFilesSummary prioritizes newest card under 240B cap & skips button/svg/hidden/noise
+  convView.innerHTML = '';
+  for (let i = 0; i < 6; i++) {
+    const oldCard = fakeDoc.createElement('div');
+    oldCard.setAttribute('data-testid', 'changed-files-card');
+    const oldText = fakeDoc.createElement('span');
+    oldText.appendChild(fakeDoc.createTextNode(`packages/very-long-historical-module-dir-${i}/sub-component-${i}/file-${i}.mjs +10 -2`));
+    oldCard.appendChild(oldText);
+    convView.appendChild(oldCard);
+  }
+  const latestCard = fakeDoc.createElement('div');
+  latestCard.setAttribute('data-testid', 'changed-files-card');
+  const btnNoise = fakeDoc.createElement('button');
+  btnNoise.appendChild(fakeDoc.createTextNode('Accept discard-button.js'));
+  const svgNoise = fakeDoc.createElement('svg');
+  svgNoise.appendChild(fakeDoc.createTextNode('icon-noise.svg'));
+  const hiddenNoise = fakeDoc.createElement('div');
+  hiddenNoise.setAttribute('hidden', '');
+  hiddenNoise.appendChild(fakeDoc.createTextNode('hidden-secret.js'));
+  const ariaHiddenNoise = fakeDoc.createElement('span');
+  ariaHiddenNoise.setAttribute('aria-hidden', 'true');
+  ariaHiddenNoise.appendChild(fakeDoc.createTextNode('aria-noise.js'));
+  const validSpan = fakeDoc.createElement('span');
+  validSpan.appendChild(fakeDoc.createTextNode('Node.js v1.0.rc1 42/42 apps/web/newest-target.tsx +4 -1'));
+  for (const el of [btnNoise, svgNoise, hiddenNoise, ariaHiddenNoise, validSpan]) latestCard.appendChild(el);
+  convView.appendChild(latestCard);
+
+  const revSummary = sgRuntime.extractChangedFilesSummary(convView, 240);
+  assert.ok(revSummary.startsWith('apps/web/newest-target.tsx'), `Expected newest file first, got: ${revSummary}`);
+  for (const noise of ['discard-button.js', 'icon-noise.svg', 'hidden-secret.js', 'aria-noise.js', 'Node.js', 'v1.0.rc1', '42/42']) {
+    assert.equal(revSummary.includes(noise), false, `Must exclude noise "${noise}"`);
+  }
+
+  sgRuntime.destroy();
 });
