@@ -1,17 +1,17 @@
-// Obsidian Prism — Ch23 Prompt Enhancer Client（二态合一状态机 / RPC 桥 / 便签 CRUD / 流式防竞态 / 合法回焦）
-// 单一来源：样式 / DOM / 主题 / 定位 / 宿主发现归 panel.js，文案与错误码归 i18n.js
+// Obsidian Prism — Ch23 Prompt Enhancer Client（极简零面板一键折耳 / 原地流式替换 / 后台不断流 / 合法回焦）
+// 单一来源：样式 / Shadow DOM / 双态定位 / 宿主发现归 panel.js，文案与错误码归 i18n.js
 (function (root) {
  'use strict';
  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
  if (!G) return;
  const MAX_REQUEST_CHARS = 10000, UNDO_STORAGE_KEY = 'agPrism.promptEnhancer.undo.v1';
+ const PRESET_STORAGE_KEY = 'agPrism.promptEnhancer.preset.v1', VALID_PRESETS = new Set(['concise', 'architecture', 'debug', 'elaborate']);
  const MAX_UNDO_ENTRIES = 24, HTML_ATTR = 'data-ag-prism-prompt-enhancer';
  // @host-compat composerEditor / composerFooter / conversationView (src/compat/host-selectors.cjs)
  const T = (fn) => { try { return fn(); } catch {} }, isFn = (v) => typeof v === 'function', isStr = (v) => typeof v === 'string';
  const panelApi = () => G.__agPrismPromptEnhancerPanelFactory || (typeof require === 'function' ? T(() => require('./prompt-enhancer-panel.js')) : null) || {};
  const sanitizeEnhancedText = (raw) => T(() => panelApi().sanitizeEnhancedText(raw)) || '';
  const normCmp = (v) => (isStr(v) ? v.replace(/\u00a0/g, ' ').replace(/\r\n?/g, '\n') : ''), sameEditorText = (a, b) => normCmp(a) === normCmp(b);
- const stop = (ev) => { ev?.preventDefault?.(); ev?.stopPropagation?.(); }, trimStr = (v) => String(v || '').trim();
  const allowFocusReturn = (doc, win, ed) => T(() => (win?.__agPrismStrictInputFocus || G.__agPrismStrictInputFocus)?.allowReturnFocus?.(doc, ed, 250));
  const armTimer = (fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; };
  const fail = (reason, extra) => (extra ? { ok: false, reason, ...extra } : { ok: false, reason });
@@ -72,7 +72,7 @@
   const win = env.window || env.win || G, doc = env.document || env.doc || win?.document || null, panel = panelApi();
   if (!doc || !isFn(panel.mkEl)) return null;
   const globalOf = (k) => win?.[k] || G[k];
-  const readEditor = (ed) => panel.readEditor(ed), hasDraft = (e) => Boolean(e?.editor && readEditor(e.editor).trim());
+  const readEditor = (ed) => panel.readEditor(ed);
   const allowFocus = (ed) => allowFocusReturn(doc, win, ed);
   const defer = (fn) => { const q = globalOf('queueMicrotask'); if (isFn(q)) q(fn); else Promise.resolve().then(fn); };
   const nowMs = isFn(env.now) ? env.now : () => (isFn(win?.Date?.now) ? win.Date.now() : Date.now());
@@ -84,15 +84,12 @@
   const errorText = (code) => T(() => getI18n().errorText(cfgLang, code, doc)) || '';
   const storeOf = (k) => env[k] || T(() => win?.[k]) || null;
   const isFresh = (at, now) => Number.isFinite(at) && now - at <= 9e5 && at - now <= 60000;
+  const readPreset = () => { const v = T(() => storeOf('localStorage')?.getItem?.(PRESET_STORAGE_KEY)); return VALID_PRESETS.has(v) ? v : 'concise'; };
+  const savePreset = (p) => { uiPreset = VALID_PRESETS.has(p) ? p : 'concise'; T(() => storeOf('localStorage')?.setItem?.(PRESET_STORAGE_KEY, uiPreset)); };
   let destroyed = false, active = false, initialized = false, reqSeq = 0;
-  let activeReq = null, domBusUnsub = null, activeListeners = 0, suite = null, undoTimer = 0, copyTimer = 0, coldNotesTimer = 0, frostTimer = 0;
-  let uiState = 'collapsed', uiTab = 'notes', uiView = 'diff', uiPreset = 'concise';
-  let uiHistory = [], uiHistoryIdx = 0, uiStream = '', uiNotes = [], uiQuery = '', uiEditorOpen = false, uiHint = false;
-  let uiNotice = '', uiTone = '', uiErrorCode = '', uiToast = '', uiUndo = null, uiUnsub = null, uiSuggestFault = false;
-  let uiSessionKey = '', notesVersion = 0, initialRefreshDone = false, notesLoaded = false, lastHasDraft = false, resizeObs = null;
-  const obsEls = [null, null, null], uiScroll = { notes: 0, enhance: 0 };
-  let sugOn = false, sugStatus = 'idle', sugItems = [], sugErr = '';
-  let cfgEnabled = false, cfgLang = 'auto', cfgUseCtx = false, cfgCtxCount = 1, cfgProfile = '', cfgModel = '';
+  let activeReq = null, domBusUnsub = null, activeListeners = 0, frostTimer = 0;
+  let uiPreset = readPreset(), initialRefreshDone = false, resizeObs = null;
+  let cfgEnabled = false, cfgLang = 'auto', cfgUseCtx = false, cfgCtxCount = 3, cfgProfile = '', cfgModel = '';
   const applyNormalizedCfg = (next) => {
    if (!next || typeof next !== 'object') return;
    if (typeof next.enabled === 'boolean') cfgEnabled = next.enabled;
@@ -105,18 +102,8 @@
    if (isStr(next.model)) cfgModel = next.model; else if (isStr(next.modelOverride)) cfgModel = next.modelOverride;
   };
   applyNormalizedCfg(env.config);
-  const entries = new Map(), undoMap = new Map(), cleanups = [];
-  const getSuggester = () => globalOf('__agPrismSuggester') || null;
+  const entries = new Map(), undoMap = new Map(), cleanups = [], obsEls = new Set();
   const cidOf = (e) => { const c = e?.editor ? panel.resolveCascadeId(doc, e.root, e.editor) : ''; if (e) e.cascadeId = c; return c; };
-  const SOFT_RE = /^(empty-conversation|no-clear-step|no-suggestions|disabled|cancelled)$/;
-  const setSug = (en, st, items, err) => {
-   const c = String(err || '').replace(/_/g, '-');
-   if (SOFT_RE.test(c)) { sugOn = c !== 'disabled' && Boolean(en); sugStatus = c === 'disabled' || c === 'cancelled' ? 'idle' : 'ready'; sugItems = []; sugErr = c === 'disabled' ? c : ''; }
-   else { sugOn = Boolean(en); sugStatus = st || 'idle'; sugItems = Array.isArray(items) ? items : []; sugErr = err || ''; }
-  };
-  const resetSuggest = () => setSug(sugOn, '', null, 'cancelled');
-  const readSuggestSnap = (sg = getSuggester()) => (isFn(sg?.getSnapshot) ? T(() => sg.getSnapshot()) : null);
-  const suggestSessionOk = (cid = cidOf(activeEntry())) => { const sk = readSuggestSnap()?.sessionKey; return !isStr(sk) || sk === cid; };
   const trackListener = (target, event, handler, options, bucket = cleanups) => {
    if (!isFn(target?.addEventListener) || !isFn(handler)) return () => {};
    target.addEventListener(event, handler, options); activeListeners += 1;
@@ -161,21 +148,15 @@
    if (p) { undoMap.set(cid, p); return p; }
    return null;
   };
-  const setRestoreVis = (e, vis) => { if (e?.restoreBtn) { panel.setHidden(e.restoreBtn, !vis); if (vis) e.restoreBtn.disabled = false; } };
-  const syncEntryBtn = (e) => {
-   const eb = e?.enhanceBtn, rb = e?.restoreBtn;
-   if (!eb) return;
-   const l = getLabels(), ld = Boolean(activeReq && activeReq.root === e.root);
-   const tipFn = (el, txt, tip) => { el.textContent = txt; el.setAttribute('title', tip); el.setAttribute('aria-label', tip); };
-   tipFn(eb, ld ? l.loading : l.button, ld ? l.cancel : l.buttonTitle); tipFn(rb, l.restore, l.restoreTitle);
-   eb.setAttribute('data-loading', ld ? '1' : '0'); eb.setAttribute('aria-busy', String(ld));
-  };
   const hydrateUndo = (e) => {
    const ed = e?.editor;
-   if (!ed) return;
+   if (!ed) return false;
    const cid = cidOf(e), hasMem = undoMap.has(cid), rec = getUndo(cid);
-   if (!rec || (!hasMem && !sameEditorText(readEditor(ed), rec.enhanced))) { if (rec && !hasMem) undoMap.delete(cid); setRestoreVis(e, false); return; }
-   setRestoreVis(e, true);
+   if (!rec) return false;
+   const cur = readEditor(ed);
+   if (!hasMem && !sameEditorText(cur, rec.enhanced)) { undoMap.delete(cid); return false; }
+   if (hasMem && !cur.trim()) { writeUndo(cid, null, null); return false; }
+   return true;
   };
   const openDockAiTab = (fieldId) => {
    const shuttle = globalOf('__agPrismDockShuttle'), dock = globalOf('__agPrismDock');
@@ -185,261 +166,152 @@
    if (isFn(Ev) && isFn(win?.dispatchEvent)) { win.dispatchEvent(new Ev('ag-prism-open-dock', { detail: { tab: 'ai' } })); return true; }
    return isFn(btn?.click) ? (btn.click(), true) : false;
   };
-  const isOpen = () => uiState !== 'collapsed', activeEntry = () => entries.values().next().value || null, anchorEl = () => activeEntry()?.root || null;
-  function renderSuite() {
-   if (destroyed || !suite) return;
-   const e = activeEntry(), cid = cidOf(e);
-   if (cid !== uiSessionKey) {
-    const hadSession = Boolean(uiSessionKey);
-    uiSessionKey = cid; uiHistory = []; uiHistoryIdx = 0; uiStream = '';
-    if (hadSession && (uiState === 'open-review' || uiState === 'open-error')) { uiState = 'open-idle'; uiErrorCode = ''; uiNotice = ''; }
-   }
-   const sg = getSuggester(), snap = readSuggestSnap(sg);
-   if (snap && !uiSuggestFault) {
-    if (isStr(snap.sessionKey) && snap.sessionKey !== cid) resetSuggest();
-    else setSug(snap.enabled !== undefined ? snap.enabled : sugOn, snap.status || sugStatus, snap.suggestions || sugItems, snap.errorCode !== undefined ? snap.errorCode : sugErr);
-   }
-   lastHasDraft = hasDraft(e);
-   suite.render({
-    labels: getLabels(), state: uiState, tab: uiTab, view: uiView, preset: uiPreset, hasDraft: lastHasDraft,
-    ctxOn: cfgUseCtx, canRest: Boolean(e && getUndo(cid)),
-    notice: uiNotice, tone: uiTone, errCode: uiErrorCode, errText: uiErrorCode ? errorText(uiErrorCode) : '',
-    notes: uiNotes, query: uiQuery, edOpen: uiEditorOpen, hint: uiHint, toast: uiToast,
-    history: uiHistory, histIdx: uiHistoryIdx, stream: uiStream,
-    suggest: { enabled: Boolean(sg && sugOn), status: sugStatus, items: sugItems, errCode: sugErr, errText: sugStatus === 'error' ? errorText(sugErr) : '' },
+  const activeEntry = () => entries.values().next().value || null;
+  const focusedEntry = () => {
+   const ae = doc.activeElement;
+   if (ae) for (const e of entries.values()) if (e.editor === ae || e.editor?.contains?.(ae) || e.root?.contains?.(ae)) return e;
+   return activeEntry();
+  };
+  const renderEntry = (e) => {
+   if (destroyed || !e?.suite) return;
+   const canRest = hydrateUndo(e);
+   e.suite.render({
+    labels: getLabels(),
+    running: Boolean(activeReq && activeReq.root === e.root),
+    preset: uiPreset,
+    ctxOn: cfgUseCtx,
+    canRest,
+    menuOpen: Boolean(e.menuOpen),
+    toast: e.toast || '',
+    card: e.card || null,
+    copied: Boolean(e.copied),
    });
-  }
-  const setUiState = (next) => { if (!destroyed) { uiState = next; renderSuite(); } };
-  const scheduleLayout = () => suite?.schedulePosition(anchorEl());
+  };
+  const renderAll = () => { for (const e of entries.values()) renderEntry(e); };
+  const showToast = (e, msg, ms = 3000) => {
+   if (!e) return;
+   clearTimeout(e.toastTimer); e.toastTimer = 0;
+   e.toast = String(msg || '');
+   renderEntry(e);
+   if (e.toast) e.toastTimer = armTimer(() => { e.toastTimer = 0; e.toast = ''; if (!destroyed) renderEntry(e); }, ms);
+  };
+  const scheduleAllLayouts = () => { for (const e of entries.values()) e.suite?.schedulePosition(e.root); };
   function syncResizeObserver() {
-   const RO = globalOf('ResizeObserver'), e = activeEntry();
+   const RO = globalOf('ResizeObserver');
    if (!isFn(RO)) return;
-   const next = [e?.root || null, e?.editor && e.editor !== e.root ? e.editor : null, panel.findFrostBtn?.(e?.root) || null];
-   if (!resizeObs && next.some(Boolean)) resizeObs = T(() => new RO(scheduleLayout)) || null;
-   if (resizeObs) next.forEach((el, i) => { if (obsEls[i] !== el) { if (obsEls[i]) T(() => resizeObs.unobserve?.(obsEls[i])); if (el) T(() => resizeObs.observe?.(el)); obsEls[i] = el; } });
-  }
-  function mountSuite() {
-   if (destroyed || suite || !cfgEnabled || !isFn(panel.createSuite)) return;
-   suite = panel.createSuite({ doc, win, trackListener, cleanups, onAction: (act, arg) => { if (!destroyed && suite) actions[act]?.(arg); } });
-   if (!suite) return;
-   suite.mount(anchorEl(), uiTab); renderSuite();
-   for (const e of entries.values()) syncEntryBtn(e);
-  }
-  const unmountSuite = () => {
-   [undoTimer, copyTimer, coldNotesTimer, frostTimer].forEach(clearTimeout); undoTimer = copyTimer = coldNotesTimer = frostTimer = 0;
-   if (resizeObs) { T(() => resizeObs.disconnect?.()); resizeObs = null; }
-   obsEls.fill(null);
-   if (uiUnsub) { const u = uiUnsub; uiUnsub = null; T(u); }
-   T(() => suite?.unmount()); suite = null; uiUndo = null; uiToast = ''; uiState = 'collapsed';
-  };
-  const saveScroll = () => { uiScroll[uiTab] = suite.els.panel.scrollTop || 0; };
-  const collapseSuite = (refocus) => {
-   if (destroyed || !suite) return;
-   saveScroll(); suite.setPanelOpen(false); setUiState('collapsed'); suite.positionTo(anchorEl());
-   if (refocus) { const ed = activeEntry()?.editor; allowFocus(ed); T(() => ed?.focus?.()); }
-  };
-  const syncTabEffects = () => {
-   T(() => { if (suite) suite.els.panel.scrollTop = uiScroll[uiTab] || 0; });
-   if (uiTab === 'notes') void refreshSuggestions(false);
-   if (!notesLoaded) void loadNotes();
-  };
-  const openSuite = (tabId, nextState) => {
-   if (destroyed || !suite || !cfgEnabled) return;
-   uiTab = tabId ? (tabId === 'enhance' ? 'enhance' : 'notes') : (hasDraft(activeEntry()) ? 'enhance' : 'notes');
-   suite.setPanelOpen(true); setUiState(nextState || (uiHistory.length ? 'open-review' : 'open-idle')); suite.positionTo(anchorEl());
-   syncTabEffects();
-  };
-  const setTab = (id) => {
-   if (destroyed || !suite || !isOpen()) return;
-   saveScroll(); uiTab = id === 'enhance' ? 'enhance' : 'notes'; uiErrorCode = ''; renderSuite(); syncTabEffects();
-  };
-  const showNotice = (text, tone) => { uiNotice = text || ''; uiTone = tone || 'warn'; uiErrorCode = ''; if (suite) renderSuite(); };
-  const reveal = (state) => { if (suite) { if (isOpen()) setUiState(state); else openSuite('enhance', state); } };
-  const reTrigger = () => { uiErrorCode = ''; void triggerEnhancement({ preset: uiPreset, preview: true }); };
-  const closeNoteEd = () => { uiEditorOpen = false; uiHint = false; }, clearHint = () => { if (uiHint) { uiHint = false; renderSuite(); } };
-  const applyNotes = (next, version) => {
-   const v = Number(version);
-   if (!Array.isArray(next) || (Number.isFinite(v) && v < notesVersion)) return false;
-   if (Number.isFinite(v)) notesVersion = v;
-   notesLoaded = true; uiNotes = next; renderSuite();
-   return true;
-  };
-  const notesCall = async (action, payload) => {
-   const res = await callBridge(action, payload, 8000);
-   if (destroyed) return res;
-   if (res?.ok && Array.isArray(res.notes)) applyNotes(res.notes, res.version);
-   else if (res?.ok && action === 'notes-list') notesLoaded = true;
-   else if (res?.errorCode === 'notes_full') { uiEditorOpen = true; uiHint = true; showNotice(String(res?.error || getLabels().tooLong || '').split('|')[0], 'warn'); }
-   return res;
-  };
-  const loadNotes = () => (destroyed || !cfgEnabled ? Promise.resolve() : notesCall('notes-list', {}));
-  const openNoteEditor = (fromDraft) => {
-   const els = suite?.els, e = activeEntry();
-   if (!els) return;
-   uiEditorOpen = true; uiHint = false; uiNotice = ''; els.noteTitle.value = '';
-   els.noteBody.value = fromDraft && e?.editor ? readEditor(e.editor) : '';
-   renderSuite(); T(() => els.noteBody.focus?.());
-  };
-  const saveNote = async () => {
-   const els = suite?.els;
-   if (!els || destroyed) return;
-   const title = trimStr(els.noteTitle.value), content = trimStr(els.noteBody.value);
-   if (!title && !content) { uiHint = true; renderSuite(); return; }
-   const res = await notesCall('notes-upsert', { title: title || content.slice(0, 48), content: content || title, pinned: false });
-   if (destroyed || !res?.ok) return;
-   if (!Array.isArray(res.notes) && res.note) applyNotes([res.note, ...uiNotes], res.version);
-   closeNoteEd(); uiNotice = ''; renderSuite();
-  };
-  const togglePin = async (id) => {
-   const n = uiNotes.find((x) => x.id === id);
-   if (!n) return;
-   const res = await notesCall('notes-upsert', { id: n.id, title: trimStr(n.title), content: trimStr(n.content), pinned: !n.pinned, updateOnly: true });
-   if (!destroyed && !res?.ok && res?.errorCode === 'note_not_found') { uiNotes = uiNotes.filter((x) => x.id !== id); void loadNotes(); renderSuite(); }
-  };
-  const deleteNote = async (id) => {
-   const index = uiNotes.findIndex((x) => x.id === id);
-   if (index < 0) return;
-   const note = uiNotes[index];
-   uiNotes = uiNotes.filter((x) => x.id !== id); uiUndo = { note, index }; uiToast = `${getLabels().nDeleted}: ${note.title || ''}`;
-   clearTimeout(undoTimer);
-   undoTimer = armTimer(() => { undoTimer = 0; uiUndo = null; uiToast = ''; if (!destroyed) renderSuite(); }, 5000);
-   renderSuite();
-   await notesCall('notes-delete', { id });
-  };
-  const undoDelete = async () => {
-   const pending = uiUndo;
-   uiUndo = null; uiToast = ''; clearTimeout(undoTimer); undoTimer = 0;
-   if (!pending) { renderSuite(); return; }
-   const res = await notesCall('notes-restore', { note: pending.note, index: pending.index });
-   if (!destroyed && !res?.ok) { const copy = uiNotes.slice(); copy.splice(pending.index, 0, pending.note); applyNotes(copy); }
-  };
-  const commitDraftWrite = (e, cid, orig, nextText, isApply, msgOk) => {
-   allowFocus(e.editor);
-   if (!writeEditor(doc, win, e.editor, nextText)) { showNotice(getLabels().failed, 'error'); return false; }
-   writeUndo(cid, isApply ? orig : null, isApply ? nextText : null); setRestoreVis(e, isApply);
-   if (msgOk) showNotice(msgOk, 'ok');
-   return true;
-  };
-  const applyEnhanced = (e, origSnap, enhanced, sessionKey) => {
-   const ed = e?.editor;
-   if (!ed) return fail('no-editor');
-   const l = getLabels(), cid = cidOf(e);
-   if ((isStr(sessionKey) && sessionKey !== cid) || !sameEditorText(readEditor(ed), origSnap)) { showNotice(l.replaceConflict, 'warn'); return fail('draft-conflict', { conflict: true }); }
-   return commitDraftWrite(e, cid, origSnap, enhanced, true, l.replaced) ? { ok: true, cascadeId: cid, original: origSnap, enhanced } : fail('write-failed');
-  };
-  const insertIntoComposer = (text) => {
-   const e = activeEntry(), ed = e?.editor, body = String(text || '');
-   if (!ed || !body) return false;
-   commitDraftWrite(e, cidOf(e), readEditor(ed), body, true);
-   collapseSuite(true);
-   return true;
-  };
-  async function refreshSuggestions(force) {
-   const sg = getSuggester();
-   if (!sg || !isFn(sg.requestSuggestions)) { renderSuite(); return; }
-   if (isFn(sg.subscribe) && !uiUnsub) uiUnsub = sg.subscribe(() => { if (!destroyed) { uiSuggestFault = false; renderSuite(); } });
-   uiSuggestFault = false; const e = activeEntry(), cid = cidOf(e), ctx = panel.extractContext(doc, e?.root, 2);
-   try {
-    const r = await sg.requestSuggestions({ force: Boolean(force), draft: e?.editor ? readEditor(e.editor) : '', contextText: ctx.map((c) => c.text).join('\n') });
-    if (r?.ok === false && SOFT_RE.test(String(r.errorCode || '').replace(/_/g, '-'))) setSug(true, sugStatus, sugItems, r.errorCode);
-   } catch { uiSuggestFault = true; setSug(sugOn, 'error', sugItems, 'network_error'); }
-   if (destroyed) return;
-   if (!suggestSessionOk(cid)) { resetSuggest(); void refreshSuggestions(false); return; }
-   renderSuite();
-  }
-  const stepHistory = (delta) => {
-   if (!uiHistory.length) return;
-   const next = Math.max(0, Math.min(uiHistory.length - 1, uiHistoryIdx + delta));
-   if (next !== uiHistoryIdx) { uiHistoryIdx = next; setUiState('open-review'); }
-  };
-  const copyActive = () => {
-   const cur = uiHistory[uiHistoryIdx], els = suite?.els;
-   if (!els || !cur) return;
-   const nav = win?.navigator || (typeof navigator !== 'undefined' ? navigator : null);
-   if (isFn(nav?.clipboard?.writeText)) void Promise.resolve(nav.clipboard.writeText(cur.enhanced)).catch(() => {});
-   els.copyBtn.textContent = getLabels().copied;
-   clearTimeout(copyTimer); copyTimer = armTimer(() => { copyTimer = 0; if (!destroyed) renderSuite(); }, 1600);
-  };
-  const onPrimaryAction = () => {
-   if (uiState === 'open-streaming') { cancelActiveRequest('user-cancel'); return; }
-   const e = activeEntry();
-   if (uiTab !== 'enhance') {
-    if (!suggestSessionOk()) { resetSuggest(); void refreshSuggestions(false); renderSuite(); return; }
-    const txt = (uiNotes.find((x) => x.pinned) || uiNotes[0])?.content || sugItems[0];
-    if (txt) insertIntoComposer(txt);
-    return;
+   const next = new Set();
+   for (const e of entries.values()) {
+    if (e.root) next.add(e.root);
+    if (e.editor && e.editor !== e.root) next.add(e.editor);
+    const fb = panel.findFrostBtn?.(e.root);
+    if (fb) next.add(fb);
    }
-   const cur = uiHistory[uiHistoryIdx];
-   if (!cur) { if (hasDraft(e)) void triggerEnhancement({ preset: uiPreset, preview: true }); return; }
-   if (e?.editor && applyEnhanced(e, cur.original, panel.sanitizeEnhancedText(cur.enhanced) || cur.enhanced, cur.sessionKey).ok) collapseSuite(true);
+   const ov = doc.querySelector?.('.overview-panel-host-sibling,[data-testid="overview-panel-host-sibling"]');
+   if (ov) next.add(ov);
+   if (!resizeObs && next.size) resizeObs = T(() => new RO(scheduleAllLayouts)) || null;
+   if (!resizeObs) return;
+   for (const el of [...obsEls]) if (!next.has(el)) { T(() => resizeObs.unobserve?.(el)); obsEls.delete(el); }
+   for (const el of next) if (!obsEls.has(el)) { T(() => resizeObs.observe?.(el)); obsEls.add(el); }
+  }
+  const applyReviewReplace = (e) => {
+   const ed = e?.editor, rev = e?.pendingReview;
+   if (!ed || !rev) return false;
+   const cid = cidOf(e), prevText = readEditor(ed);
+   allowFocus(ed);
+   if (!writeEditor(doc, win, ed, rev.enhanced)) {
+    e.card = { kind: 'error', errorCode: 'provider_error', errorText: errorText('provider_error') };
+    renderEntry(e); return false;
+   }
+   writeUndo(cid, prevText, rev.enhanced);
+   e.pendingReview = null; e.card = null; renderEntry(e);
+   return true;
   };
-  const actions = {
-   toggle: () => (isOpen() ? collapseSuite(true) : openSuite()),
-   close: () => collapseSuite(true),
-   tab: setTab,
-   restore: () => { restoreDraft(); collapseSuite(true); },
-   refresh: () => void refreshSuggestions(true),
-   preset: (arg) => { if (arg !== uiPreset) { uiPreset = arg; renderSuite(); } else if (hasDraft(activeEntry())) void triggerEnhancement({ preset: arg, preview: true }); },
-   ctxToggle: () => { cfgUseCtx = !cfgUseCtx; cfgCtxCount = 3; renderSuite(); void callBridge('save-config', { includeRecentContext: cfgUseCtx, recentContextCount: 3 }, 6000).catch(() => {}); },
-   diffToggle: () => { uiView = uiView === 'diff' ? 'clean' : 'diff'; renderSuite(); },
-   copy: copyActive, regen: reTrigger, retry: () => (uiTab === 'notes' ? void refreshSuggestions(true) : reTrigger()), primary: onPrimaryAction,
-   step: (arg) => stepHistory(Number(arg) || 0), undo: undoDelete, useSuggestion: insertIntoComposer,
-   noteNew: () => openNoteEditor(false), noteDraft: () => openNoteEditor(true), noteSave: saveNote,
-   noteCancel: () => { closeNoteEd(); renderSuite(); }, clearSearch: () => { uiQuery = ''; renderSuite(); },
-   notePin: togglePin, noteInsert: (arg) => { const n = uiNotes.find((x) => x.id === arg); if (n) insertIntoComposer(n.content); }, noteDelete: deleteNote,
-   checkAi: () => openDockAiTab('ai-profiles-section'), openSuggestSettings: () => openDockAiTab('ai-bindings-section'),
-   'input:search': (arg) => { uiQuery = String(arg || ''); renderSuite(); }, 'input:title': clearHint, 'input:body': clearHint,
+  const copyPending = (e) => {
+   const txt = e?.pendingReview?.enhanced;
+   if (!txt) return;
+   const nav = win?.navigator || (typeof navigator !== 'undefined' ? navigator : null);
+   if (isFn(nav?.clipboard?.writeText)) void Promise.resolve(nav.clipboard.writeText(txt)).catch(() => {});
+   e.copied = true; renderEntry(e);
+   clearTimeout(e.copyTimer);
+   e.copyTimer = armTimer(() => { e.copyTimer = 0; e.copied = false; if (!destroyed) renderEntry(e); }, 1600);
+  };
+  const closeOverlays = (e, refocus) => {
+   if (!e) return false;
+   const had = Boolean(e.menuOpen || e.card);
+   e.menuOpen = false; e.card = null; e.pendingReview = null; e.copied = false;
+   renderEntry(e);
+   if (refocus && e.editor) { allowFocus(e.editor); T(() => e.editor.focus?.()); }
+   return had;
   };
   const cancelActiveRequest = (reason) => {
    if (!activeReq) return false;
    const req = activeReq; activeReq = null;
    const e = entries.get(req.root);
-   if (e) { syncEntryBtn(e); if (reason === 'user-cancel') showNotice(getLabels().cancelled, 'warn'); }
    if (req.id) void callBridge('cancel', { requestId: req.id, reason: reason || 'cancelled' }, 2500).catch(() => {});
-   if (uiState === 'open-streaming') { uiStream = ''; setUiState(uiHistory.length ? 'open-review' : 'open-idle'); }
+   if (e) { if (reason === 'user-cancel') showToast(e, getLabels().cancelled); else renderEntry(e); }
    return true;
+  };
+  const handleAction = (e, act, arg) => {
+   if (destroyed || !e) return;
+   if (act === 'enhance') { if (activeReq?.root === e.root) cancelActiveRequest('user-cancel'); else void triggerEnhancement({ entry: e, preview: false }); }
+   else if (act === 'toggleMenu') { e.menuOpen = !e.menuOpen; renderEntry(e); }
+   else if (act === 'openMenu') { e.menuOpen = true; renderEntry(e); }
+   else if (act === 'preset') { savePreset(arg); e.menuOpen = false; renderAll(); }
+   else if (act === 'toggleCtx') { cfgUseCtx = !cfgUseCtx; cfgCtxCount = 3; renderAll(); void callBridge('save-config', { includeRecentContext: cfgUseCtx, recentContextCount: 3 }, 6000).catch(() => {}); }
+   else if (act === 'checkAi') { e.menuOpen = false; renderEntry(e); openDockAiTab('ai-profiles-section'); }
+   else if (act === 'restore') restoreDraft({ entry: e });
+   else if (act === 'replace') applyReviewReplace(e);
+   else if (act === 'copy') copyPending(e);
+   else if (act === 'retry') { e.card = null; e.pendingReview = null; void triggerEnhancement({ entry: e, preset: uiPreset, preview: false }); }
+   else if (act === 'close') closeOverlays(e, true);
   };
   const removeMountedEntry = (rootEl) => {
    const e = entries.get(rootEl);
    if (!e) return false;
    if (activeReq?.root === rootEl) cancelActiveRequest('unmounted');
+   clearTimeout(e.toastTimer); clearTimeout(e.copyTimer);
+   e.toastTimer = e.copyTimer = 0;
    entries.delete(rootEl);
+   T(() => e.suite?.unmount()); e.suite = null;
    for (const off of e.cleanups.splice(0)) T(off);
-   T(() => e.controlsEl?.remove()); e.restorePos?.();
    return true;
   };
   const mountEntry = (rootEl, edEl) => {
-   const useShadow = Boolean(suite?.useShadow), prev = entries.get(rootEl);
+   const prev = entries.get(rootEl);
    if (prev) {
-    if (prev.editor === edEl && (useShadow ? !prev.controlsEl : prev.controlsEl?.isConnected !== false)) { syncEntryBtn(prev); hydrateUndo(prev); return prev; }
+    if (prev.editor === edEl && prev.suite?.els?.host?.isConnected !== false) {
+     const oldCid = prev.cascadeId, nextCid = cidOf(prev);
+     if (oldCid && nextCid && oldCid !== nextCid) {
+      if (activeReq?.root === rootEl && activeReq.cascadeId !== nextCid) cancelActiveRequest('session-changed');
+      prev.menuOpen = false; prev.card = null; prev.pendingReview = null; prev.toast = '';
+     }
+     renderEntry(prev); prev.suite.positionTo(rootEl);
+     return prev;
+    }
     removeMountedEntry(rootEl);
    }
-   const e = Object.assign({ root: rootEl, editor: edEl, cleanups: [] }, useShadow ? null : panel.mountEntryAnchor(doc, win, rootEl));
+   const e = { root: rootEl, editor: edEl, cascadeId: '', cleanups: [], suite: null, menuOpen: false, card: null, pendingReview: null, toast: '', toastTimer: 0, copied: false, copyTimer: 0 };
    cidOf(e);
-   if (!useShadow) {
-    const bindBtn = (el, fn) => { trackListener(el, 'pointerdown', (ev) => ev?.preventDefault?.(), undefined, e.cleanups); trackListener(el, 'click', fn, undefined, e.cleanups); };
-    bindBtn(e.enhanceBtn, (ev) => { stop(ev); if (activeReq?.root === e.root) cancelActiveRequest('user-cancel'); else if (suite && isOpen()) void triggerEnhancement({ entry: e, preset: uiPreset, preview: true }); else if (suite) openSuite('enhance'); else void triggerEnhancement({ entry: e }); });
-    bindBtn(e.restoreBtn, (ev) => { stop(ev); restoreDraft({ entry: e }); });
-   }
-   trackListener(edEl, 'input', () => {
-    if (destroyed || !isOpen() || e !== activeEntry()) return;
-    scheduleLayout();
-    if (uiTab === 'enhance' && uiState === 'open-idle' && hasDraft(e) !== lastHasDraft) renderSuite();
-   }, undefined, e.cleanups);
-   entries.set(rootEl, e); syncEntryBtn(e); hydrateUndo(e);
+   const trackEntry = (t, ev, fn, opts) => trackListener(t, ev, fn, opts, e.cleanups);
+   e.suite = panel.createSuite({ doc, win, trackListener: trackEntry, onAction: (act, arg) => handleAction(e, act, arg) });
+   if (!e.suite) return null;
+   trackEntry(edEl, 'input', () => {
+    if (destroyed) return;
+    e.suite?.schedulePosition(e.root);
+    const cid = cidOf(e), rec = getUndo(cid);
+    if (rec && !sameEditorText(readEditor(edEl), rec.enhanced)) { writeUndo(cid, null, null); renderEntry(e); }
+   });
+   entries.set(rootEl, e);
+   e.suite.mount(rootEl);
+   renderEntry(e);
    return e;
   };
   const reconcile = () => {
    if (destroyed || !cfgEnabled) return;
    const pairs = panel.discoverPairs(doc), live = new Set(pairs.map((p) => p.root));
-   if (pairs.length && !suite) mountSuite();
    for (const r of [...entries.keys()]) if (!live.has(r) || r.isConnected === false) removeMountedEntry(r);
    for (const p of pairs) mountEntry(p.root, p.editor);
    syncResizeObserver();
-   if (suite) {
-    if (cidOf(activeEntry()) !== uiSessionKey) renderSuite();
-    suite.positionTo(anchorEl());
-   }
   };
   const getDomBus = () => globalOf('__agPrismDomBus') || win?.__agDomBus || null;
   const isRelevantMutation = (m, bus) => !destroyed && cfgEnabled && panel.isForeignChildList(m, bus);
@@ -453,42 +325,59 @@
   };
   const unsubscribeDom = () => { if (domBusUnsub) { const u = domBusUnsub; domBusUnsub = null; T(u); } };
   const onGlobalKeyDown = (ev) => {
-   if (destroyed || !cfgEnabled || !ev) return;
-   if (ev.key === 'Escape') { if (isOpen()) { ev.preventDefault?.(); collapseSuite(true); } else if (activeReq) cancelActiveRequest('user-cancel'); }
-   else if (ev.altKey && ev.shiftKey && String(ev.key || '').toLowerCase() === 'e') { ev.preventDefault?.(); actions.toggle(); }
+   if (destroyed || !cfgEnabled || !ev || ev.isComposing || ev.keyCode === 229) return;
+   if (ev.key === 'Escape') {
+    let closed = false;
+    for (const e of entries.values()) if (e.menuOpen || e.card) closed = closeOverlays(e, true) || closed;
+    if (closed) ev.preventDefault?.();
+    else if (activeReq) cancelActiveRequest('user-cancel');
+   } else if (ev.altKey && ev.shiftKey && String(ev.key || '').toLowerCase() === 'e') {
+    ev.preventDefault?.();
+    if (activeReq) cancelActiveRequest('user-cancel');
+    else void triggerEnhancement({ entry: focusedEntry(), preview: false });
+   }
   };
   const onGlobalPointerDown = (ev) => {
-   if (destroyed || !cfgEnabled || !isOpen() || !suite) return;
-   const host = suite.els.host, path = isFn(ev?.composedPath) ? ev.composedPath() : null;
-   if (!(path?.length ? path.some((n) => n === host || n === suite.els.mount) : Boolean(ev?.target && host.contains?.(ev.target)))) collapseSuite(false);
+   if (destroyed || !cfgEnabled) return;
+   const path = isFn(ev?.composedPath) ? ev.composedPath() : null;
+   for (const e of entries.values()) {
+    if (!e.menuOpen && !e.card) continue;
+    const host = e.suite?.els?.host, mount = e.suite?.els?.mount;
+    const inside = path?.length ? path.some((n) => n === host || n === mount) : Boolean(ev?.target && (host?.contains?.(ev.target) || mount?.contains?.(ev.target)));
+    if (!inside) closeOverlays(e, false);
+   }
   };
   const onFrostClick = (ev) => {
-   const fBtn = panel.findFrostBtn?.(anchorEl());
-   if (!fBtn || !ev?.target || (ev.target !== fBtn && !fBtn.contains?.(ev.target))) return;
-   scheduleLayout();
+   let hit = false;
+   for (const e of entries.values()) {
+    const fBtn = panel.findFrostBtn?.(e.root);
+    if (fBtn && ev?.target && (ev.target === fBtn || fBtn.contains?.(ev.target))) { hit = true; break; }
+   }
+   if (!hit) return;
+   scheduleAllLayouts();
    clearTimeout(frostTimer);
-   frostTimer = armTimer(() => { frostTimer = 0; if (!destroyed) { syncResizeObserver(); scheduleLayout(); } }, 80);
+   frostTimer = armTimer(() => { frostTimer = 0; if (!destroyed) { syncResizeObserver(); scheduleAllLayouts(); } }, 80);
   };
   function activate() {
    if (destroyed || active) return;
    active = true; doc.documentElement?.setAttribute?.(HTML_ATTR, 'on');
    trackListener(doc, 'keydown', onGlobalKeyDown, true); trackListener(doc, 'pointerdown', onGlobalPointerDown, true);
    trackListener(doc, 'click', onFrostClick, true);
-   trackListener(win, 'resize', scheduleLayout, true); trackListener(win, 'scroll', scheduleLayout, { capture: true, passive: true });
-   subscribeDom(); reconcile(); mountSuite();
+   trackListener(win, 'resize', scheduleAllLayouts, true); trackListener(win, 'scroll', scheduleAllLayouts, { capture: true, passive: true });
+   subscribeDom(); reconcile();
    if (!initialRefreshDone) defer(() => { if (!destroyed && active && !initialRefreshDone) { initialRefreshDone = true; void refresh(); } });
   }
   const deactivate = (opts = {}) => {
    active = false; cancelActiveRequest('deactivated'); ownedBridge?.clearPending?.('deactivated');
-   unmountSuite();
+   clearTimeout(frostTimer); frostTimer = 0;
+   if (resizeObs) { T(() => resizeObs.disconnect?.()); resizeObs = null; }
+   obsEls.clear();
    for (const r of [...entries.keys()]) removeMountedEntry(r);
-   flushListeners(); unsubscribeDom(); undoMap.clear();
-   uiHistory = []; uiHistoryIdx = 0; uiStream = ''; uiNotes = []; uiQuery = ''; uiNotice = ''; uiErrorCode = ''; uiSuggestFault = false;
-   uiSessionKey = ''; notesVersion = 0; notesLoaded = false; lastHasDraft = false; initialRefreshDone = false;
+   flushListeners(); unsubscribeDom(); undoMap.clear(); initialRefreshDone = false;
    for (const tg of [win, G]) T(() => { if (tg.__agPrismPromptEnhancerChunk === onChunk) delete tg.__agPrismPromptEnhancerChunk; });
    if (opts.preserveUndo !== true) T(() => storeOf('sessionStorage')?.removeItem?.(UNDO_STORAGE_KEY));
    T(() => doc.getElementById?.('ag-prism-prompt-enhancer-css')?.remove());
-   T(() => doc.querySelectorAll?.('[data-testid^="prism-prompt-enhancer-"]').forEach((n) => n.remove()));
+   T(() => doc.querySelectorAll?.('[data-testid^="prism-prompt-enhancer-"],[data-ag-prism-pe-owned="1"]').forEach((n) => n.remove()));
    T(() => doc.documentElement?.removeAttribute(HTML_ATTR));
   };
   const resolveTarget = (t) => {
@@ -497,12 +386,11 @@
    if (t?.root && entries.has(t.root)) return entries.get(t.root);
    for (const e of entries.values()) if (e.editor === t?.editor || (isStr(t?.cascadeId) && e.cascadeId === t.cascadeId)) return e;
    reconcile();
-   return activeEntry();
+   return focusedEntry();
   };
   const onChunk = (reqId, chunk) => {
    if (destroyed || !activeReq || !chunk || String(chunk.requestId || reqId || '') !== activeReq.id) return false;
-   if (isStr(chunk.text)) uiStream = chunk.text; else if (isStr(chunk.delta)) uiStream += chunk.delta;
-   if (suite && uiState === 'open-streaming') renderSuite();
+   if (isStr(chunk.text)) activeReq.streamText = chunk.text; else if (isStr(chunk.delta)) activeReq.streamText += chunk.delta;
    return true;
   };
   async function triggerEnhancement(opts = {}) {
@@ -511,12 +399,13 @@
    const e = resolveTarget(opts), ed = e?.editor;
    if (!ed) return fail('no-editor');
    const l = getLabels(), rawText = readEditor(ed), has = Boolean(rawText.trim()), over = rawText.length > MAX_REQUEST_CHARS;
-   if (!has || over) { showNotice(has ? l.tooLong : l.emptyInput, 'warn'); return fail(has ? 'too-long' : 'empty-input'); }
+   if (!has || over) { showToast(e, has ? l.tooLong : l.emptyInput); return fail(has ? 'too-long' : 'empty-input'); }
    if (activeReq) cancelActiveRequest('superseded');
-   const cascadeId = cidOf(e), reqId = `pe-${nowMs()}-${++reqSeq}`, preset = isStr(opts.preset) ? opts.preset : 'concise';
-   const reqState = { id: reqId, root: e.root };
-   activeReq = reqState; syncEntryBtn(e);
-   if (suite && isOpen()) { uiStream = ''; uiNotice = ''; uiErrorCode = ''; setUiState('open-streaming'); }
+   const cascadeId = cidOf(e), reqId = `pe-${nowMs()}-${++reqSeq}`;
+   const preset = VALID_PRESETS.has(opts.preset) ? opts.preset : uiPreset;
+   const reqState = { id: reqId, root: e.root, cascadeId, streamText: '' };
+   activeReq = reqState; e.menuOpen = false; e.card = null; e.pendingReview = null; e.toast = '';
+   renderEntry(e);
    const recentContext = cfgUseCtx && cfgCtxCount > 0 ? panel.extractContext(doc, e.root, cfgCtxCount) : [];
    const res = await callBridge('enhance', {
     requestId: reqId, cascadeId, prompt: rawText, lang: cfgLang, profileId: cfgProfile,
@@ -527,44 +416,66 @@
    const sameIdentity = liveEntry === e && e.editor === ed && reqState.root?.isConnected !== false && ed?.isConnected !== false && cidOf(e) === cascadeId;
    if (destroyed || !cfgEnabled || activeReq !== reqState || !sameIdentity) {
     if (activeReq === reqState) activeReq = null;
-    if (liveEntry) syncEntryBtn(liveEntry);
+    if (liveEntry) renderEntry(liveEntry);
     return fail(sameIdentity ? 'cancelled' : 'session-changed', { cancelled: true });
    }
-   activeReq = null; syncEntryBtn(e); uiStream = '';
+   activeReq = null;
    if (!res?.ok) {
-    const msg = res?.reason === 'bridge-offline' ? l.bridgeOffline : res?.error || l.failed;
     const errs = getI18n()?.ERROR_CODES, pickErr = (c) => (isStr(c) && errs?.includes?.(c) ? c : '');
-    const code = pickErr(res?.errorCode) || pickErr(res?.reason) || (res?.reason === 'rpc-timeout' ? 'timeout' : 'provider_error');
-    if (suite) { uiErrorCode = code; uiNotice = ''; reveal('open-error'); } else showNotice(msg, 'error');
+    const code = pickErr(res?.errorCode) || pickErr(res?.reason) || (res?.reason === 'rpc-timeout' ? 'timeout' : res?.reason === 'bridge-offline' ? 'network_error' : 'provider_error');
+    const msg = res?.reason === 'bridge-offline' ? l.bridgeOffline : res?.error || errorText(code) || l.failed;
+    e.card = { kind: 'error', errorCode: code, errorText: errorText(code) };
+    renderEntry(e);
     return fail(res?.reason || 'enhance-failed', { error: msg, errorCode: code });
    }
    const enhanced = panel.sanitizeEnhancedText(res.enhanced || res.text || res.result || '');
-   if (!enhanced) { showNotice(l.failed, 'error'); return fail('empty-result'); }
-   uiHistory = uiHistory.concat({ sessionKey: cascadeId, original: rawText, enhanced }).slice(-5);
-   uiHistoryIdx = uiHistory.length - 1; uiPreset = preset;
-   const warnNotice = res.warning === 'language-mismatch' ? l.langWarning : (res.tokensPreserved === false || res.warning === 'missing-tokens') ? l.tokenWarning : '';
+   if (!enhanced) {
+    e.card = { kind: 'error', errorCode: 'provider_error', errorText: errorText('provider_error') };
+    renderEntry(e);
+    return fail('empty-result');
+   }
+   const warnCode = res.warning === 'language-mismatch' ? 'language-mismatch' : (res.tokensPreserved === false || res.warning === 'missing-tokens') ? 'missing-tokens' : '';
+   const warnNotice = warnCode === 'language-mismatch' ? l.langWarning : warnCode === 'missing-tokens' ? l.tokenWarning : '';
    const draftChanged = !sameEditorText(readEditor(ed), rawText);
-   if (draftChanged || warnNotice || opts.preview === true || (suite && isOpen())) {
-    const text = draftChanged ? l.replaceConflict : warnNotice;
-    if (suite) { uiNotice = text; uiTone = 'warn'; uiErrorCode = ''; reveal('open-review'); } else if (text) showNotice(text, 'warn');
-    const preview = { ok: true, preview: true, original: rawText, enhanced };
-    if (draftChanged) { preview.ok = false; preview.conflict = true; preview.reason = 'draft-conflict'; }
-    else if (warnNotice) preview.warning = res.warning || 'missing-tokens';
+   if (draftChanged || warnNotice || opts.preview === true) {
+    const notice = draftChanged ? l.replaceConflict : warnNotice;
+    e.pendingReview = { original: rawText, enhanced, sessionKey: cascadeId };
+    e.card = { kind: 'safety', notice, enhanced };
+    renderEntry(e);
+    const preview = { ok: !draftChanged, preview: true, original: rawText, enhanced };
+    if (draftChanged) { preview.conflict = true; preview.reason = 'draft-conflict'; }
+    else if (warnCode) preview.warning = warnCode;
     return preview;
    }
-   return applyEnhanced(e, rawText, enhanced);
+   allowFocus(ed);
+   if (!writeEditor(doc, win, ed, enhanced)) {
+    e.card = { kind: 'error', errorCode: 'provider_error', errorText: errorText('provider_error') };
+    renderEntry(e);
+    return fail('write-failed');
+   }
+   writeUndo(cascadeId, rawText, enhanced);
+   renderEntry(e);
+   return { ok: true, cascadeId, original: rawText, enhanced };
   }
   const restoreDraft = (opts = {}) => {
    if (destroyed || !cfgEnabled) return fail('disabled');
    const e = resolveTarget(opts), ed = e?.editor;
    if (!ed) return fail('no-editor');
    const l = getLabels(), cid = cidOf(e), rec = getUndo(cid);
-   if (!rec || (isStr(rec.sessionKey) && rec.sessionKey !== cid)) { setRestoreVis(e, false); return fail('no-undo-record'); }
+   if (!rec || (isStr(rec.sessionKey) && rec.sessionKey !== cid)) { renderEntry(e); return fail('no-undo-record'); }
    const cur = readEditor(ed);
-   if (!sameEditorText(cur, rec.enhanced)) { showNotice(l.restoreConflict, 'warn'); return fail('draft-modified', { currentText: cur, expectedEnhanced: rec.enhanced }); }
-   return commitDraftWrite(e, cid, null, rec.original, false, l.restored) ? { ok: true, cascadeId: cid, restored: rec.original } : fail('write-failed');
+   if (!sameEditorText(cur, rec.enhanced)) { showToast(e, l.restoreConflict); return fail('draft-modified', { currentText: cur, expectedEnhanced: rec.enhanced }); }
+   writeUndo(cid, null, null);
+   allowFocus(ed);
+   if (!writeEditor(doc, win, ed, rec.original)) {
+    e.card = { kind: 'error', errorCode: 'provider_error', errorText: errorText('provider_error') };
+    renderEntry(e);
+    return fail('write-failed');
+   }
+   showToast(e, l.restored);
+   return { ok: true, cascadeId: cid, restored: rec.original };
   };
-  const reconcileActive = () => { if (!active) return activate(); subscribeDom(); reconcile(); renderSuite(); };
+  const reconcileActive = () => { if (!active) return activate(); subscribeDom(); reconcile(); renderAll(); };
   const syncState = (nextCfg, forceInit) => {
    if (destroyed) return getDebugState();
    const wasOn = cfgEnabled;
@@ -578,22 +489,24 @@
    initialRefreshDone = true;
    const res = await callBridge('get-config', {}, 6000);
    if (destroyed) return fail('destroyed');
-   if (res?.ok) {
-    applyConfig(res.config && typeof res.config === 'object' ? (typeof res.enabled === 'boolean' ? { ...res.config, enabled: res.enabled } : res.config) : res);
-    if (cfgEnabled && !notesLoaded && !coldNotesTimer) coldNotesTimer = armTimer(() => { coldNotesTimer = 0; if (!destroyed && active && cfgEnabled && !notesLoaded) void loadNotes(); }, 0);
-   } else if (cfgEnabled) sync();
+   if (res?.ok) applyConfig(res.config && typeof res.config === 'object' ? (typeof res.enabled === 'boolean' ? { ...res.config, enabled: res.enabled } : res.config) : res);
+   else if (cfgEnabled) sync();
    return res;
   }
-  const getDebugState = () => ({
-   destroyed, active, loading: Boolean(activeReq), enabled: Boolean(cfgEnabled),
-   initialized, domBusSubscribed: Boolean(domBusUnsub), entryCount: entries.size, activeListeners,
-   psState: uiState, psTab: uiTab, psTheme: suite?.theme || 'dark', suiteMounted: Boolean(suite),
-   historyCount: uiHistory.length, notesCount: uiNotes.length, includeRecentContext: Boolean(cfgUseCtx),
-  });
+  const getDebugState = () => {
+   const ae = activeEntry();
+   return {
+    destroyed, active, loading: Boolean(activeReq), enabled: Boolean(cfgEnabled),
+    initialized, domBusSubscribed: Boolean(domBusUnsub), entryCount: entries.size, activeListeners,
+    peState: activeReq ? 'running' : 'idle', pePreset: uiPreset, peDock: ae?.suite?.dockMode || 'right',
+    peTheme: ae?.suite?.theme || 'dark', menuOpen: Boolean(ae?.menuOpen), cardOpen: Boolean(ae?.card),
+    includeRecentContext: Boolean(cfgUseCtx),
+   };
+  };
   const destroy = (opts) => { if (!destroyed) { destroyed = true; deactivate(opts); ownedBridge?.dispose(); } };
   for (const tg of [win, G]) T(() => { tg.__agPrismPromptEnhancerChunk = onChunk; });
   if (cfgEnabled) { initialized = true; activate(); }
-  return { applyConfig, sync, refresh, triggerEnhancement, restoreDraft, getDebugState, destroy, openSuite, collapseSuite, applyNotes, loadNotes, onChunk };
+  return { applyConfig, sync, refresh, triggerEnhancement, restoreDraft, getDebugState, destroy, onChunk };
  }
  G.__agPrismPromptEnhancerFactory = createRuntime;
  if (typeof window !== 'undefined' && window && window !== G) window.__agPrismPromptEnhancerFactory = createRuntime;

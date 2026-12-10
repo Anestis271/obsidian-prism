@@ -1,4 +1,4 @@
-// Obsidian Prism — Ch23 Prompt Enhancer Service (0 deps, llm-profiles.json + SSRF-hardened outbound + SSE stream + Notes)
+// Obsidian Prism — Ch23 Prompt Enhancer Service (0 deps, llm-profiles.json + SSRF-hardened outbound + SSE stream)
 import fs from 'node:fs';
 import net from 'node:net';
 import os from 'node:os';
@@ -51,7 +51,6 @@ import {
   isRemoteInsecureHttpWithCredentials,
   streamEnhancementRequest,
 } from './enhancer-stream.mjs';
-import { createPromptNotesStore } from './enhancer-notes-store.mjs';
 
 export {
   PROMPT_ENHANCER_ACTIONS,
@@ -60,6 +59,7 @@ export {
   MAX_ENHANCED_CHARS,
   MAX_RESPONSE_BYTES,
   isReasoningModel,
+  buildNoThinkingParams,
   classifyEnhancementTask,
   buildEnhancementSystemPrompt,
   compactContextText,
@@ -75,9 +75,6 @@ export {
   detectOutputIssue,
 } from './enhancer-helpers.mjs';
 export { DEFAULT_PRESET_ID, PROMPT_ENHANCER_PRESETS, getPresetSpec, normalizePresetId } from './enhancer-presets.mjs';
-export { createPromptNotesStore } from './enhancer-notes-store.mjs';
-
-const PROMPT_NOTES_ACTIONS = new Set(['notes-list', 'notes-upsert', 'notes-delete', 'notes-restore']);
 
 export class PromptEnhancerService {
   constructor(o = {}) {
@@ -102,7 +99,6 @@ export class PromptEnhancerService {
       ...(exp && { configDir: exp }), ...(o.legacyConfigDir && { legacyConfigDir: o.legacyConfigDir }),
       ...(this._fetchImpl && { fetchImpl: this._fetchImpl }), ...(this._dnsLookup && { dnsLookup: this._dnsLookup }), ...(this._logger && { logger: this._logger }),
     });
-    this._notesStore = o.notesStore || createPromptNotesStore({ configDir: this.configDir, filePath: o.notesFile });
     this._config = null;
     this._configRev = undefined;
     this._activeControllers = new Map();
@@ -442,7 +438,7 @@ export class PromptEnhancerService {
     if (ext) { if (ext.aborted) onExt(); else ext.addEventListener('abort', onExt, { once: true }); }
 
     try {
-      const maxTokens = isReasoningModel(r.model) ? Math.min(8192, Math.max(2048, Math.ceil(original.length * 2))) : Math.min(4096, Math.max(1024, Math.ceil(original.length * 1.5)));
+      const maxTokens = isReasoningModel(r.model) ? Math.min(8192, Math.max(2048, Math.ceil(original.length * 2))) : Math.min(4096, Math.max(1536, Math.ceil(original.length * 1.5)));
       const useStream = payload?.stream === true;
 
       if (useStream) {
@@ -609,7 +605,7 @@ export class PromptEnhancerService {
   }
 
   async handleAction(action, payload = {}, hooks = {}) {
-    if (!PROMPT_ENHANCER_ACTIONS.has(action) && !PROMPT_NOTES_ACTIONS.has(action)) {
+    if (!PROMPT_ENHANCER_ACTIONS.has(action)) {
       return { ok: false, error: `Unsupported prompt enhancer action: ${String(action || '')}` };
     }
     const map = {
@@ -619,10 +615,6 @@ export class PromptEnhancerService {
       'test-connection': () => this.testConnection(payload),
       enhance: () => this.enhance(payload, hooks),
       cancel: () => this.cancel(payload),
-      'notes-list': () => this._notesStore.listNotes(),
-      'notes-upsert': () => this._notesStore.upsertNote(payload),
-      'notes-delete': () => this._notesStore.deleteNote(payload?.id),
-      'notes-restore': () => this._notesStore.restoreNote(payload?.note, payload?.index),
     };
     return map[action]();
   }

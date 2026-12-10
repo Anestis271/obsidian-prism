@@ -1,4 +1,4 @@
-// Obsidian Prism — Ch11 Ghost Suggester Client (按 cascadeId 隔离，关闭态 0 MO/0 监听/0 样式)
+// Obsidian Prism — Ch11 Follow-up Cards Suggester Client (按 cascadeId 隔离，关闭态 0 MO/0 监听/0 样式)
 (function (root) {
 'use strict';
 const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -6,15 +6,15 @@ if (!G) return;
 const SUGGESTER_STYLE_ID = 'ag-prism-suggester-css';
 const MODEL_DD_STYLE_ID = 'ag-prism-model-dd-css';
 const SUGGESTER_HTML_ATTR = 'data-ag-prism-suggester';
-const GHOST_ACTIVE_ATTR = 'data-ag-prism-ghost-active';
-const LEGACY_TRIGGER_SEL = '[data-testid="prism-suggest-trigger"], .ag-prism-suggest-btn';
-const OVERLAY_TESTID = 'prism-ghost-overlay';
-const ACCEPT_BTN_TESTID = 'prism-ghost-accept-btn';
-const OVERLAY_SEL = `[data-testid="${OVERLAY_TESTID}"]`;
+const LEGACY_CLEANUP_SEL = '[data-testid="prism-suggest-trigger"], .ag-prism-suggest-btn, [data-testid="prism-ghost-overlay"]';
+const CARDS_TESTID = 'prism-followup-cards';
+const CARD_TESTID = 'prism-followup-card';
+const CARDS_SEL = `[data-testid="${CARDS_TESTID}"]`;
 const BINDING_NAME = '__agPrismSuggestCall';
 const DEFAULT_RPC_TIMEOUT_MS = 18000;
 const AUTO_SETTLE_MS = 750;
 const MAX_SESSION_ENTRIES = 24;
+const SVG_NS = 'http://www.w3.org/2000/svg';
 const EXCLUDED_PANE_SEL =
  '[data-side-panel-focus-scope="true"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"]';
 const RUNNING_TESTIDS = ['input-cancel-button', 'stop-button', 'cancel-button', 'agent-loading'];
@@ -39,7 +39,6 @@ const BLOCKING_UI_SEL = [
  'html[data-ag-pp-open="1"]',
  'html[data-ag-cs-model-menu]',
 ].join(', ');
-const BLOCKING_CONTAINER_SEL = BASE_BLOCK_SELECTORS.join(', ');
 const NO_TR_ATTRS = [
  ['translate', 'no'],
  ['data-no-translate', 'true'],
@@ -47,44 +46,39 @@ const NO_TR_ATTRS = [
  ['data-agy-no-translate', 'true'],
  ['data-antigravity-zh-skip', '1'],
  ['data-ag-no-i18n', ''],
- ['data-agi18n-ignore', 'true'],
+ ['data-agi18n-ignore', '1'],
 ];
-const ARIA_LABELS = {
- 'zh-CN': { accept: '使用建议的提示词' },
- 'zh-TW': { accept: '使用建議的提示詞' },
- en: { accept: 'Use suggested prompt' },
- ja: { accept: '提案されたプロンプトを使用' },
- ko: { accept: '추천 프롬프트 사용' },
- es: { accept: 'Usar sugerencia de prompt' },
- fr: { accept: 'Utiliser la suggestion de prompt' },
- de: { accept: 'Vorgeschlagenen Prompt verwenden' },
- tr: { accept: 'Önerilen istemi kullan' },
+const FOLLOWUP_LABELS = {
+ 'zh-CN': '你可以接着问：|后续追问建议',
+ 'zh-TW': '你可以接著問：|後續追問建議',
+ en: 'Suggested follow-ups:|Suggested follow-ups',
+ ja: '続けて質問できます：|フォローアップ候補',
+ ko: '이어서 물어보기:|후속 질문 제안',
+ es: 'Puedes seguir preguntando:|Sugerencias de seguimiento',
+ fr: 'Vous pouvez demander ensuite :|Suggestions de suivi',
+ de: 'Mögliche Rückfragen:|Vorgeschlagene Rückfragen',
+ tr: 'Şunlarla devam edebilirsiniz:|Takip önerileri',
 };
-const SUGGESTER_CSS = [
- '[data-ag-prism-ghost-active="1"]{position:relative !important;min-height:var(--ag-prism-ghost-min-h,40px);}',
- '[data-ag-prism-ghost-active="1"]>p,[data-ag-prism-ghost-active="1"]>[data-ag-cs-placeholder]{opacity:0 !important;visibility:hidden !important;}',
- '.ag-prism-ghost-overlay{position:absolute;left:8px;right:8px;top:6px;z-index:2;pointer-events:none;user-select:none;font-size:14px;line-height:22px;white-space:pre-wrap;word-break:break-word;max-height:92px;overflow:hidden;}',
- '.ag-prism-ghost-text{color:var(--foreground);opacity:0.52;}',
- '.ag-prism-ghost-tab-btn{pointer-events:auto;display:inline-flex;align-items:center;margin-left:8px;padding:0;border:none;background:transparent;cursor:pointer;vertical-align:1px;outline:none;}',
- '.ag-prism-ghost-kbd{display:inline-flex;align-items:center;gap:3px;padding:1px 6px;border-radius:5px;border:1px solid var(--ag-cs-border-1,rgba(128,128,128,0.28));background:var(--ag-cs-pill-bg,rgba(128,128,128,0.06));font-family:inherit;font-size:11.5px;font-weight:500;line-height:1.45;color:var(--muted-foreground,rgba(128,128,128,0.88));transition:color 120ms ease,border-color 120ms ease,background-color 120ms ease;}',
- '.ag-prism-ghost-tab-btn:hover .ag-prism-ghost-kbd{color:var(--foreground);border-color:var(--ag-cs-border-2,rgba(128,128,128,0.45));background:var(--secondary,rgba(128,128,128,0.12));}',
+const FOLLOWUP_CSS = [
+ '.ag-prism-sg-wrap{--ag-prism-sg-bg:var(--ag-cs-tonal-2,rgba(255,255,255,.038));--ag-prism-sg-bg-hover:var(--ag-cs-hover-wash,rgba(255,255,255,.075));--ag-prism-sg-border:rgba(255,255,255,.055);--ag-prism-sg-border-hover:rgba(255,255,255,.14);--ag-prism-sg-ins:rgba(255,255,255,.045);--ag-prism-sg-fg:rgba(236,240,247,.92);--ag-prism-sg-muted:rgba(212,218,230,.7);--ag-prism-sg-icon:rgba(196,204,218,.66);--ag-prism-sg-icon-hover:#e8edf8;--ag-prism-sg-acc:#6b78e5;--ag-prism-sg-radius:16px;--ag-prism-sg-shadow:inset 0 1px 0 var(--ag-prism-sg-ins);--ag-prism-sg-shadow-hover:inset 0 1px 0 rgba(255,255,255,.08),0 6px 18px -8px rgba(7,9,14,.55);display:flex;flex-direction:column;gap:11px;width:100%;max-width:100%;box-sizing:border-box;margin:16px 0 10px;padding:0;animation:agPrismSgFadeIn 190ms cubic-bezier(.22,1,.36,1) both}',
+ 'html[data-ag-cs-theme="light"] .ag-prism-sg-wrap,html>body:is(.theme-light,.light-theme,.light) .ag-prism-sg-wrap{--ag-prism-sg-bg:#f5f1e9;--ag-prism-sg-bg-hover:#fbf8f2;--ag-prism-sg-border:rgba(28,25,23,.075);--ag-prism-sg-border-hover:rgba(28,25,23,.16);--ag-prism-sg-ins:rgba(255,255,255,.85);--ag-prism-sg-fg:#1d1a16;--ag-prism-sg-muted:#5a5349;--ag-prism-sg-icon:#7a7166;--ag-prism-sg-icon-hover:#c85d3b;--ag-prism-sg-acc:#c85d3b;--ag-prism-sg-shadow:inset 0 1px 0 var(--ag-prism-sg-ins),0 1px 2px rgba(58,45,29,.04);--ag-prism-sg-shadow-hover:inset 0 1px 0 #fff,0 6px 16px -6px rgba(58,45,29,.12)}',
+ '.ag-prism-sg-wrap .ag-prism-sg-label{font-size:13px;font-weight:500;letter-spacing:.01em;line-height:1.4;color:var(--ag-prism-sg-muted);user-select:none;padding:0 2px}',
+ '.ag-prism-sg-wrap .ag-prism-sg-row{display:grid;grid-template-columns:repeat(auto-fit,minmax(190px,1fr));gap:11px;width:100%;align-items:stretch}',
+ '.ag-prism-sg-wrap .ag-prism-sg-card{appearance:none;box-sizing:border-box;display:flex;flex-direction:column;justify-content:space-between;align-items:flex-start;gap:12px;min-width:0;min-height:92px;padding:14px 16px 13px;margin:0;border-radius:var(--ag-prism-sg-radius);border:1px solid var(--ag-prism-sg-border);background:var(--ag-prism-sg-bg);color:var(--ag-prism-sg-fg);box-shadow:var(--ag-prism-sg-shadow);font-family:inherit;text-align:left;cursor:pointer;transition:background-color 140ms ease,border-color 140ms ease,transform 160ms cubic-bezier(.22,1,.36,1),box-shadow 160ms ease}',
+ '.ag-prism-sg-wrap .ag-prism-sg-card:hover{background:var(--ag-prism-sg-bg-hover);border-color:var(--ag-prism-sg-border-hover);box-shadow:var(--ag-prism-sg-shadow-hover);transform:translateY(-1px)}',
+ '.ag-prism-sg-wrap .ag-prism-sg-card:active{transform:translateY(0) scale(.988)}',
+ '.ag-prism-sg-wrap .ag-prism-sg-card:focus-visible{outline:2px solid var(--ag-prism-sg-acc);outline-offset:2px}',
+ '.ag-prism-sg-wrap .ag-prism-sg-text{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;text-overflow:ellipsis;font-size:13px;font-weight:450;line-height:1.48;color:var(--ag-prism-sg-fg);word-break:break-word}',
+ '.ag-prism-sg-wrap .ag-prism-sg-icon{display:block;width:14px;height:14px;color:var(--ag-prism-sg-icon);opacity:.78;flex-shrink:0;transition:opacity 140ms ease,transform 160ms cubic-bezier(.22,1,.36,1),color 140ms ease}',
+ '.ag-prism-sg-wrap .ag-prism-sg-card:hover .ag-prism-sg-icon{opacity:1;color:var(--ag-prism-sg-icon-hover);transform:translateX(2px)}',
+ 'html[data-ag-cs-motion="off"] .ag-prism-sg-wrap,html[data-ag-cs-motion="off"] .ag-prism-sg-wrap :is(.ag-prism-sg-card,.ag-prism-sg-icon){animation:none;transition:none}@media (prefers-reduced-motion:reduce){.ag-prism-sg-wrap,.ag-prism-sg-wrap :is(.ag-prism-sg-card,.ag-prism-sg-icon){animation:none;transition:none}}',
+ '@keyframes agPrismSgFadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}',
 ].join('\n');
-const safeRun = (fn) => {
- try {
-  return fn();
- } catch {}
- return undefined;
-};
-const clearTimer = (id) => {
- if (id) clearTimeout(id);
-};
+const safeRun = (fn) => { try { return fn(); } catch {} return undefined; };
+const clearTimer = (id) => { if (id) clearTimeout(id); };
 const attrText = (el, name) => String(el?.getAttribute?.(name) || '');
-const nodeText = (node) => {
- const raw = node ? node.nodeValue : '';
- return typeof raw === 'string' ? raw : '';
-};
+const nodeText = (node) => { const raw = node ? node.nodeValue : ''; return typeof raw === 'string' ? raw : ''; };
 const isExcludedPaneNode = (el) => Boolean(el && typeof el.closest === 'function' && el.closest(EXCLUDED_PANE_SEL));
-const isInBlockingContainer = (el) => Boolean(el && typeof el.closest === 'function' && el.closest(BLOCKING_CONTAINER_SEL));
 function markNoTrOwned(el) {
  if (el && typeof el.setAttribute === 'function') {
   for (let i = 0; i < NO_TR_ATTRS.length; i++) el.setAttribute(NO_TR_ATTRS[i][0], NO_TR_ATTRS[i][1]);
@@ -109,23 +103,18 @@ function normalizeLang(raw) {
  return '';
 }
 function resolveDocLang(doc) {
- return (
-  safeRun(() => {
-   const de = doc && doc.documentElement;
-   if (de && typeof de.getAttribute === 'function') {
-    const l1 = normalizeLang(de.getAttribute('data-ag-cs-lang'));
-    if (l1) return l1;
-    const l2 = normalizeLang(de.getAttribute('data-ag-prism-lang'));
-    if (l2) return l2;
-   }
-   const navObj = G && 'navigator' in G ? G.navigator : typeof navigator !== 'undefined' ? navigator : null;
-   return normalizeLang(navObj?.language || '') || 'en';
-  }) || 'en'
- );
+ return safeRun(() => {
+  const de = doc?.documentElement;
+  if (de?.getAttribute) {
+   const l1 = normalizeLang(de.getAttribute('data-ag-cs-lang')) || normalizeLang(de.getAttribute('data-ag-prism-lang'));
+   if (l1) return l1;
+  }
+  const navObj = G && 'navigator' in G ? G.navigator : typeof navigator !== 'undefined' ? navigator : null;
+  return normalizeLang(navObj?.language || '') || 'en';
+ }) || 'en';
 }
 function createSuggesterBridge(win) {
- let seq = 0;
- let disposed = false;
+ let seq = 0, disposed = false;
  const pending = new Map();
  const resolve = (id, res) => {
   const entry = pending.get(Number(id));
@@ -141,26 +130,15 @@ function createSuggesterBridge(win) {
   if (typeof binding !== 'function') return Promise.resolve({ ok: false, reason: 'bridge-offline' });
   const id = ++seq;
   return new Promise((resFn) => {
-   const timer = setTimeout(() => {
-    pending.delete(id);
-    resFn({ ok: false, reason: 'rpc-timeout' });
-   }, timeoutMs);
+   const timer = setTimeout(() => { pending.delete(id); resFn({ ok: false, reason: 'rpc-timeout' }); }, timeoutMs);
    pending.set(id, { resolve: resFn, timer });
-   try {
-    binding(JSON.stringify({ id, action, payload: payload || {} }));
-   } catch (err) {
-    clearTimeout(timer);
-    pending.delete(id);
-    resFn({ ok: false, reason: 'rpc-throw', error: String(err && err.message ? err.message : err) });
-   }
+   try { binding(JSON.stringify({ id, action, payload: payload || {} })); }
+   catch (err) { clearTimeout(timer); pending.delete(id); resFn({ ok: false, reason: 'rpc-throw', error: String(err?.message || err) }); }
   });
  };
  const dispose = () => {
   disposed = true;
-  for (const [, entry] of pending.entries()) {
-   clearTimeout(entry.timer);
-   safeRun(() => entry.resolve({ ok: false, reason: 'bridge-disposed' }));
-  }
+  for (const [, entry] of pending.entries()) { clearTimeout(entry.timer); safeRun(() => entry.resolve({ ok: false, reason: 'bridge-disposed' })); }
   pending.clear();
  };
  return { call, resolve, dispose, isDisposed: () => disposed };
@@ -178,61 +156,38 @@ function getActiveMainCascade(doc) {
  if (!doc || typeof doc.querySelectorAll !== 'function') return empty;
  const views = doc.querySelectorAll('[data-testid="conversation-view"]');
  let activeView = null;
- for (let i = 0; i < views.length; i++) {
-  if (!isExcludedPaneNode(views[i]) && isVisibleNode(views[i])) {
-   activeView = views[i];
-   break;
-  }
- }
+ for (let i = 0; i < views.length; i++) if (!isExcludedPaneNode(views[i]) && isVisibleNode(views[i])) { activeView = views[i]; break; }
  const findEditorIn = (rootEl) => {
   if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return null;
-  const candidates = rootEl.querySelectorAll(
-   '.surface-composer [data-lexical-editor="true"], .surface-composer [contenteditable="true"], [data-testid="agent-input-box"] [contenteditable="true"], .surface-composer textarea'
-  );
-  for (let i = 0; i < candidates.length; i++) {
-   if (!isExcludedPaneNode(candidates[i]) && isVisibleNode(candidates[i])) return candidates[i];
-  }
+  const candidates = rootEl.querySelectorAll('.surface-composer [data-lexical-editor="true"], .surface-composer [contenteditable="true"], [data-testid="agent-input-box"] [contenteditable="true"], .surface-composer textarea');
+  for (let i = 0; i < candidates.length; i++) if (!isExcludedPaneNode(candidates[i]) && isVisibleNode(candidates[i])) return candidates[i];
   return null;
  };
  const editor = findEditorIn(activeView) || findEditorIn(doc.body || doc.documentElement);
  const composerRoot = editor?.closest?.('.surface-composer, [data-testid="agent-input-box"]') || null;
- const cascadeHost =
-  (activeView && (attrText(activeView, 'data-cascade-id') ? activeView : activeView.closest?.('[data-cascade-id]'))) ||
-  editor?.closest?.('[data-cascade-id]') ||
-  null;
+ const cascadeHost = (activeView && (attrText(activeView, 'data-cascade-id') ? activeView : activeView.closest?.('[data-cascade-id]'))) || editor?.closest?.('[data-cascade-id]') || null;
  const cascadeId = (attrText(cascadeHost, 'data-cascade-id') || (activeView ? 'default-main' : '')).trim();
  return { view: activeView, composerRoot, cascadeId, editor };
 }
 function extractCleanNodeText(node) {
  if (!node) return '';
- const SKIP_SEL =
-  '[data-testid="worked-for-collapsible"], [data-testid="tool-group-collapsible"], [data-testid="changed-files-card"], [data-testid="user-message-actions"], [data-testid="step-plan"], .ag-prism-thought-overlay, .ag-prism-thought-raw-toggle, button, script, style, svg, [aria-hidden="true"]';
+ const SKIP_SEL = '[data-testid="worked-for-collapsible"], [data-testid="tool-group-collapsible"], [data-testid="changed-files-card"], [data-testid="user-message-actions"], [data-testid="step-plan"], .ag-prism-thought-overlay, .ag-prism-thought-raw-toggle, button, script, style, svg, [aria-hidden="true"]';
  const BLOCK_TAGS = /^(?:P|DIV|LI|PRE|H[1-6]|BLOCKQUOTE|SECTION|ARTICLE)$/;
  const walk = (n) => {
   if (!n) return '';
   if (n.nodeType === 3) return nodeText(n);
-  if (n.nodeType !== 1) return '';
-  if (typeof n.matches === 'function' && safeRun(() => n.matches(SKIP_SEL))) return '';
+  if (n.nodeType !== 1 || (typeof n.matches === 'function' && safeRun(() => n.matches(SKIP_SEL)))) return '';
   const tag = String(n.tagName || '').toUpperCase();
   if (tag === 'BR') return '\n';
   let acc = '';
   for (let c = n.firstChild; c; c = c.nextSibling) acc += walk(c);
   return BLOCK_TAGS.test(tag) ? acc + '\n' : acc;
  };
- return walk(node)
-  .replace(/^(?:Agent said|You said)\s*\n+/i, '')
-  .replace(/^Worked for [^\n]+\n+/i, '')
-  .replace(/^(?:Agent working|Running[^\n]*)\s*\n*/gim, '')
-  .replace(/\n{3,}/g, '\n\n')
-  .trim();
+ return walk(node).replace(/^(?:Agent said|You said)\s*\n+/i, '').replace(/^Worked for [^\n]+\n+/i, '').replace(/^(?:Agent working|Running[^\n]*)\s*\n*/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 }
 function extractTurnsFromView(viewEl) {
  if (!viewEl || typeof viewEl.querySelectorAll !== 'function') return [];
- const rawNodes = Array.from(
-  viewEl.querySelectorAll(
-   '[data-testid="user-message-content"], [data-testid="user-message-bubble"], [data-testid="planner-response-text"], [data-testid="agent-response"]'
-  )
- ).filter((el) => !isExcludedPaneNode(el));
+ const rawNodes = Array.from(viewEl.querySelectorAll('[data-testid="user-message-content"], [data-testid="user-message-bubble"], [data-testid="planner-response-text"], [data-testid="agent-response"]')).filter((el) => !isExcludedPaneNode(el));
  if (rawNodes.length === 0) return [];
  // 尾扫剪枝：满 6 轮且角色翻转即停，绝不回溯早期历史节点
  const rawSet = new Set(rawNodes), hasNestedRaw = new Set(), revTurns = [];
@@ -241,11 +196,7 @@ function extractTurnsFromView(viewEl) {
   let nested = hasNestedRaw.has(el);
   if (!nested) {
    for (let cur = el.parentElement || el.parentNode; cur && cur !== viewEl; cur = cur.parentElement || cur.parentNode) {
-    if (rawSet.has(cur)) {
-     hasNestedRaw.add(el);
-     nested = true;
-     break;
-    }
+    if (rawSet.has(cur)) { hasNestedRaw.add(el); nested = true; break; }
    }
   }
   if (nested) continue;
@@ -283,17 +234,19 @@ function getComposerText(edEl) {
  if (typeof edEl.__lexicalTextContent === 'string') return edEl.__lexicalTextContent;
  return String(edEl.textContent || '');
 }
-const isComposerEmpty = (edEl) =>
- Boolean(edEl) && getComposerText(edEl).trim().length === 0 && !edEl.querySelector?.('[data-lexical-ghost-text], .lexical-ghost-text');
 function insertTextIntoComposer(doc, edEl, text) {
  if (!edEl || !text) return false;
  safeRun(() => edEl.focus?.());
+ const win = doc?.defaultView || G;
  if (typeof edEl.value === 'string') {
   edEl.value = text;
   safeRun(() => {
    edEl.selectionStart = edEl.selectionEnd = text.length;
   });
-  safeRun(() => edEl.dispatchEvent(new Event('input', { bubbles: true })));
+  safeRun(() => {
+   const EvCtor = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
+   if (typeof EvCtor === 'function') edEl.dispatchEvent(new EvCtor('input', { bubbles: true }));
+  });
   return true;
  }
  const viaLexical = safeRun(() => {
@@ -313,7 +266,6 @@ function insertTextIntoComposer(doc, edEl, text) {
  return Boolean(
   safeRun(() => {
    edEl.textContent = text;
-   const win = doc?.defaultView || G;
    const EvCtor = win?.InputEvent || win?.Event;
    if (typeof EvCtor === 'function') {
     edEl.dispatchEvent(new EvCtor('input', { bubbles: true, data: text, inputType: 'insertText' }));
@@ -321,6 +273,60 @@ function insertTextIntoComposer(doc, edEl, text) {
    return true;
   })
  );
+}
+function createReturnArrowSvg(doc) {
+ const mk = (tag, pairs) => {
+  const el = typeof doc.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
+  for (let i = 0; i < pairs.length; i += 2) el.setAttribute(pairs[i], pairs[i + 1]);
+  return el;
+ };
+ const svg = mk('svg', ['class', 'ag-prism-sg-icon', 'viewBox', '0 0 16 16', 'width', '14', 'height', '14', 'fill', 'none', 'aria-hidden', 'true']);
+ const stroke = ['stroke', 'currentColor', 'stroke-width', '1.5', 'stroke-linecap', 'round', 'stroke-linejoin', 'round'];
+ svg.appendChild(mk('path', ['d', 'M3.5 3.5V7.5C3.5 9.15685 4.84315 10.5 6.5 10.5H12.5', ...stroke]));
+ svg.appendChild(mk('path', ['d', 'M9.75 7.75L12.5 10.5L9.75 13.25', ...stroke]));
+ return svg;
+}
+function resolveFollowupMount(snap) {
+ const view = snap?.view;
+ if (!view) return null;
+ const vps = typeof view.querySelectorAll === 'function' ? view.querySelectorAll('[data-testid="autoscroll-viewport"]') : [];
+ let vp = null;
+ for (let i = 0; i < vps.length; i++) if (!isExcludedPaneNode(vps[i])) { vp = vps[i]; break; }
+ if (vp) {
+  const kids = vp.children || vp.childNodes || [];
+  let fb = null;
+  for (let i = 0; i < kids.length; i++) {
+   const ch = kids[i];
+   if (!ch || ch.nodeType !== 1 || String(ch.tagName || '').toUpperCase() !== 'DIV') continue;
+   const t = String(ch.className || '').split(/\s+/);
+   if (t.includes('mx-auto') && t.includes('w-full')) {
+    if (!fb) fb = ch;
+    if (ch.querySelector?.('[data-testid="planner-response-text"], [data-testid="agent-response"], [data-testid="user-message-content"], [data-testid="user-message-bubble"]')) return { parent: ch, before: null };
+   }
+  }
+  if (fb) return { parent: fb, before: null };
+ }
+ let before = null;
+ const kids = view.children || view.childNodes || [];
+ for (let i = 0; i < kids.length; i++) {
+  const ch = kids[i];
+  if (!ch || ch.nodeType !== 1) continue;
+  if (attrText(ch, 'data-testid') === 'agent-input-box' || String(ch.className || '').split(/\s+/).includes('surface-composer')) { before = ch; break; }
+ }
+ if (!before && snap.composerRoot && snap.composerRoot.parentNode === view) before = snap.composerRoot;
+ return { parent: view, before };
+}
+function normalizeSuggestionList(res) {
+ if (Array.isArray(res?.suggestions)) {
+  const out = [];
+  for (let i = 0; i < res.suggestions.length && out.length < 3; i++) {
+   const s = String(res.suggestions[i] || '').trim();
+   if (s) out.push(s);
+  }
+  if (out.length) return out;
+ }
+ if (typeof res?.suggestion === 'string' && res.suggestion.trim()) return [res.suggestion.trim()];
+ return [];
 }
 function createPromptSuggesterRuntime(env = {}) {
  const win = env.window || G;
@@ -345,14 +351,12 @@ function createPromptSuggesterRuntime(env = {}) {
  let backendMeta = { aiReady: false, engine: 'unconfigured', profileName: '', model: '' };
  let mutObserver = null, mountRaf = 0, mountRafUsesTimeout = false;
  let currentCascadeId = '', settleTimer = null, settleCascadeId = '', settleCompletedAt = 0;
- let ttlExpiryTimer = null, composerSyncTimer = null, mutDebounceTimer = 0;
- let isComposing = false, suppressUntilMs = 0, lastOverlayHost = null, lastOverlaySig = '', pendingHiddenCheck = false;
- // P1-3：当前会话锚点，回写前必须复核
+ let ttlExpiryTimer = null, mutDebounceTimer = 0;
+ let lastRenderedHost = null, lastRenderedSig = '', pendingHiddenCheck = false;
  const getCurrentSessionKey = () => {
   const live = getActiveMainCascade(doc)?.cascadeId;
   return (live || currentCascadeId || 'default-main').trim();
  };
- // P1-3：切会话清空快照并丢弃他会话在途请求
  const isolateForSession = (key) => {
   const k = String(key || '');
   if (!k || k === snapshot.sessionKey) return;
@@ -385,7 +389,6 @@ function createPromptSuggesterRuntime(env = {}) {
   Object.assign(snapshot, patch, { enabled: Boolean(config.enabled), updatedAt: Date.now(), sessionKey: getCurrentSessionKey() });
   emitSnapshot();
  };
- // P1-3：仅真实故障才 status:error
  const inferErrorCode = (res, err) => {
   if (res?.errorCode) return String(res.errorCode);
   const reason = String(res?.reason || err?.reason || '');
@@ -397,7 +400,6 @@ function createPromptSuggesterRuntime(env = {}) {
   if (reason === 'upstream-error') return 'provider_error';
   return 'network_error';
  };
- // P1-3：空态 / 关闭 / 取消 非故障，其余才报错
  const settleSnapshot = (res, err, fallbackMsg, hasList) => {
   const code = inferErrorCode(res, err);
   const msg = String(res?.error || err?.message || res?.reason || fallbackMsg || 'request_failed');
@@ -414,8 +416,20 @@ function createPromptSuggesterRuntime(env = {}) {
   target.addEventListener(type, fn, opts);
   listeners.push(() => safeRun(() => target.removeEventListener(type, fn, opts)));
  };
- const getAria = () => ARIA_LABELS[resolveDocLang(doc)] || ARIA_LABELS.en;
- const removeLegacyButtons = () => safeRun(() => doc.querySelectorAll?.(LEGACY_TRIGGER_SEL)?.forEach?.((b) => b.remove()));
+ const getLabels = () => {
+  const raw = FOLLOWUP_LABELS[resolveDocLang(doc)] || FOLLOWUP_LABELS.en;
+  const [header, group] = raw.split('|');
+  return { header, group: group || header };
+ };
+ const removeLegacyDom = () => {
+  safeRun(() => doc.querySelectorAll?.(LEGACY_CLEANUP_SEL)?.forEach?.((n) => n.remove()));
+  safeRun(() =>
+   doc.querySelectorAll?.('[data-ag-prism-ghost-active]')?.forEach?.((el) => {
+    el.removeAttribute('data-ag-prism-ghost-active');
+    el.style?.removeProperty?.('--ag-prism-ghost-min-h');
+   })
+  );
+ };
  const ensureStyle = () => {
   if (destroyed || !config.enabled) return;
   let st = doc.getElementById(SUGGESTER_STYLE_ID);
@@ -423,59 +437,27 @@ function createPromptSuggesterRuntime(env = {}) {
    st = doc.createElement('style');
    st.id = SUGGESTER_STYLE_ID;
    markNoTrOwned(st);
-   st.textContent = SUGGESTER_CSS;
+   st.textContent = FOLLOWUP_CSS;
    (doc.head || doc.documentElement)?.appendChild(st);
   }
  };
  const cancelMountRaf = () => {
   if (!mountRaf) return;
   const id = mountRaf, isTimeout = mountRafUsesTimeout;
-  mountRaf = 0;
-  mountRafUsesTimeout = false;
+  mountRaf = 0; mountRafUsesTimeout = false;
   if (!isTimeout && typeof win?.cancelAnimationFrame === 'function') safeRun(() => win.cancelAnimationFrame(id));
   clearTimer(id);
  };
- const clearTtlTimer = () => {
-  clearTimer(ttlExpiryTimer);
-  ttlExpiryTimer = null;
- };
- const clearComposerSyncTimer = () => {
-  clearTimer(composerSyncTimer);
-  composerSyncTimer = null;
- };
- const clearMutDebounce = () => {
-  clearTimer(mutDebounceTimer);
-  mutDebounceTimer = 0;
- };
- const clearSettleTimer = () => {
-  clearTimer(settleTimer);
-  settleTimer = null;
-  settleCascadeId = '';
-  settleCompletedAt = 0;
- };
- const scheduleComposerOverlaySync = (delayMs = 20) => {
-  clearComposerSyncTimer();
-  composerSyncTimer = setTimeout(() => {
-   composerSyncTimer = null;
-   if (!destroyed && config.enabled) syncOverlayForActiveCascade();
-  }, delayMs);
-  composerSyncTimer?.unref?.();
- };
- const getCaretHost = (edEl) => (edEl ? edEl.closest?.('[data-ag-cs-caret-host]') || edEl.parentElement || null : null);
- const drainMutObserver = () => {
-  if (mutObserver && typeof mutObserver.takeRecords === 'function') safeRun(() => mutObserver.takeRecords());
- };
- const removeOverlayDom = () => {
-  lastOverlayHost = null;
-  lastOverlaySig = '';
+ const clearTtlTimer = () => { clearTimer(ttlExpiryTimer); ttlExpiryTimer = null; };
+ const clearMutDebounce = () => { clearTimer(mutDebounceTimer); mutDebounceTimer = 0; };
+ const clearSettleTimer = () => { clearTimer(settleTimer); settleTimer = null; settleCascadeId = ''; settleCompletedAt = 0; };
+ const drainMutObserver = () => { if (mutObserver && typeof mutObserver.takeRecords === 'function') safeRun(() => mutObserver.takeRecords()); };
+ const removeFollowupCardsDom = () => {
+  lastRenderedHost = null; lastRenderedSig = '';
   if (!doc.querySelectorAll) return;
-  const ov = doc.querySelectorAll(OVERLAY_SEL), hs = doc.querySelectorAll(`[${GHOST_ACTIVE_ATTR}]`);
-  if (!ov.length && !hs.length) return;
-  ov.forEach((n) => n.remove());
-  hs.forEach((el) => {
-   el.removeAttribute(GHOST_ACTIVE_ATTR);
-   el.style?.removeProperty?.('--ag-prism-ghost-min-h');
-  });
+  const nodes = doc.querySelectorAll(CARDS_SEL);
+  if (!nodes.length) return;
+  nodes.forEach((n) => n.remove());
   drainMutObserver();
  };
  const cancelInflight = (cid, timeoutMs) => {
@@ -540,24 +522,23 @@ function createPromptSuggesterRuntime(env = {}) {
  };
  const touchSessionEntry = (cascadeId, patch) => {
   if (!cascadeId) return null;
-  const prev = sessionStore.get(cascadeId) || { turnSig: '', suggestion: '', dismissed: false, sampledSig: '', createdAt: 0 };
+  const prev = sessionStore.get(cascadeId) || { turnSig: '', suggestions: [], dismissed: false, sampledSig: '', createdAt: 0 };
   const next = { ...prev, ...patch };
   sessionStore.delete(cascadeId);
   sessionStore.set(cascadeId, next);
   while (sessionStore.size > MAX_SESSION_ENTRIES) sessionStore.delete(sessionStore.keys().next().value);
   return next;
  };
- const getOfferedSuggestionForActiveCascade = () => {
-  if (destroyed || !config.enabled || isComposing) return null;
-  if (suppressUntilMs > 0 && nowMs() < suppressUntilMs) return null;
+ const getOfferedSuggestionsForActiveCascade = () => {
+  if (destroyed || !config.enabled) return null;
   const snap = getActiveMainCascade(doc);
   if (!snap.cascadeId || !snap.editor || !snap.view) return null;
-  if (isSnapRunning(snap) || hasBlockingUiOpen(doc) || !isComposerEmpty(snap.editor)) return null;
+  if (isSnapRunning(snap) || hasBlockingUiOpen(doc)) return null;
   const entry = sessionStore.get(snap.cascadeId);
-  if (!entry || entry.dismissed || !entry.suggestion || !entry.turnSig) return null;
+  if (!entry || entry.dismissed || !Array.isArray(entry.suggestions) || entry.suggestions.length === 0 || !entry.turnSig) return null;
   const ttlMs = getTtlMs(), now = nowMs();
   if (entry.createdAt > 0 && now - entry.createdAt > ttlMs) {
-   touchSessionEntry(snap.cascadeId, { suggestion: '', turnSig: '', createdAt: 0 });
+   touchSessionEntry(snap.cascadeId, { suggestions: [], turnSig: '', createdAt: 0 });
    return null;
   }
   const curTurns = extractTurnsFromView(snap.view);
@@ -565,68 +546,9 @@ function createPromptSuggesterRuntime(env = {}) {
   const curSig = computeTurnSig(curTurns);
   if (curSig !== entry.turnSig) return null;
   const remainMs = entry.createdAt > 0 ? Math.max(0, ttlMs - (now - entry.createdAt)) : ttlMs;
-  return { ...snap, suggestion: entry.suggestion, turnSig: entry.turnSig, remainMs };
+  return { ...snap, suggestions: [...entry.suggestions], turnSig: entry.turnSig, remainMs };
  };
- const syncOverlayForActiveCascade = () => {
-  clearTtlTimer();
-  const offered = getOfferedSuggestionForActiveCascade();
-  const host = offered ? getCaretHost(offered.editor) : null;
-  if (!offered || !host) {
-   removeOverlayDom();
-   return false;
-  }
-  ttlExpiryTimer = setTimeout(() => {
-   ttlExpiryTimer = null;
-   if (!destroyed && config.enabled) syncOverlayForActiveCascade();
-  }, Math.min(2147483600, offered.remainMs + 60));
-  ttlExpiryTimer?.unref?.();
-  const ariaAccept = getAria().accept;
-  const nextSig = `${offered.cascadeId}\x1f${offered.suggestion}\x1f${ariaAccept}`;
-  let overlay = host.querySelector?.(OVERLAY_SEL);
-  if (overlay && overlay.isConnected !== false && lastOverlayHost === host && lastOverlaySig === nextSig && attrText(host, GHOST_ACTIVE_ATTR) === '1') return true;
-  doc.querySelectorAll?.(OVERLAY_SEL)?.forEach?.((n) => {
-   if (n.parentElement !== host) n.remove();
-  });
-  ensureStyle();
-  if (!overlay) {
-   overlay = doc.createElement('div');
-   overlay.className = 'ag-prism-ghost-overlay';
-   overlay.setAttribute('data-testid', OVERLAY_TESTID);
-   markNoTrOwned(overlay);
-   host.appendChild(overlay);
-  }
-  overlay.setAttribute('data-cascade-owner', offered.cascadeId);
-  while (overlay.firstChild) overlay.removeChild(overlay.firstChild);
-  const textSpan = doc.createElement('span');
-  textSpan.className = 'ag-prism-ghost-text';
-  textSpan.setAttribute('aria-hidden', 'true');
-  textSpan.textContent = offered.suggestion;
-  overlay.appendChild(textSpan);
-  const tabBtn = doc.createElement('button');
-  tabBtn.type = 'button';
-  tabBtn.tabIndex = -1;
-  tabBtn.className = 'ag-prism-ghost-tab-btn';
-  tabBtn.setAttribute('data-testid', ACCEPT_BTN_TESTID);
-  tabBtn.setAttribute('aria-label', ariaAccept);
-  tabBtn.addEventListener('pointerdown', (ev) => ev.preventDefault());
-  tabBtn.addEventListener('mousedown', (ev) => ev.preventDefault());
-  tabBtn.addEventListener('click', (ev) => {
-   ev.preventDefault();
-   ev.stopPropagation();
-   acceptCurrentGhost();
-  });
-  const kbd = doc.createElement('kbd');
-  kbd.className = 'ag-prism-ghost-kbd';
-  kbd.textContent = '⇥ Tab';
-  tabBtn.appendChild(kbd);
-  overlay.appendChild(tabBtn);
-  host.setAttribute(GHOST_ACTIVE_ATTR, '1');
-  lastOverlayHost = host;
-  lastOverlaySig = nextSig;
-  drainMutObserver();
-  return true;
- };
- const dismissGhost = (opts = {}) => {
+ const dismissFollowupCards = (opts = {}) => {
   const snap = getActiveMainCascade(doc);
   const cid = opts.cascadeId || snap.cascadeId || currentCascadeId;
   if (cid) {
@@ -634,85 +556,166 @@ function createPromptSuggesterRuntime(env = {}) {
    const existing = sessionStore.get(cid);
    if (existing) {
     if (opts.markDismissed) touchSessionEntry(cid, { dismissed: true });
-    else if (!opts.keepSuggestion) touchSessionEntry(cid, { suggestion: '', turnSig: '', dismissed: false });
+    else if (!opts.keepSuggestion) touchSessionEntry(cid, { suggestions: [], turnSig: '', dismissed: false });
    }
   }
-  removeOverlayDom();
+  removeFollowupCardsDom();
  };
- const acceptCurrentGhost = () => {
-  if (acceptingNow) return false;
-  const offered = getOfferedSuggestionForActiveCascade();
-  if (!offered) {
-   removeOverlayDom();
-   return false;
-  }
+ const applyFollowupCard = (text, ownerCascadeId = '') => {
+  if (destroyed || !config.enabled || acceptingNow || !text) return false;
+  if (hasBlockingUiOpen(doc)) return false;
+  const snap = getActiveMainCascade(doc);
+  if (!snap.editor || !snap.cascadeId || (ownerCascadeId && snap.cascadeId !== ownerCascadeId)) return false;
   acceptingNow = true;
   try {
-   suppressUntilMs = nowMs() + 80;
-   removeOverlayDom();
-   return insertTextIntoComposer(doc, offered.editor, offered.suggestion);
+   const strictFocus = (win && win.__agPrismStrictInputFocus) || G.__agPrismStrictInputFocus || null;
+   safeRun(() => strictFocus?.allowReturnFocus?.(doc, snap.editor, 250));
+   const ok = insertTextIntoComposer(doc, snap.editor, text);
+   if (!ok) return false;
+   safeRun(() => snap.editor.focus?.());
+   touchSessionEntry(snap.cascadeId, { dismissed: true });
+   removeFollowupCardsDom();
+   return true;
   } finally {
    acceptingNow = false;
   }
  };
+ const selectFollowupCard = (idx = 0) => {
+  const offered = getOfferedSuggestionsForActiveCascade();
+  if (!offered || !offered.suggestions.length) {
+   removeFollowupCardsDom();
+   return false;
+  }
+  const text = offered.suggestions[idx] || offered.suggestions[0];
+  return applyFollowupCard(text, offered.cascadeId);
+ };
+ const syncFollowupCardsForActiveCascade = () => {
+  clearTtlTimer();
+  const offered = getOfferedSuggestionsForActiveCascade();
+  const mount = offered ? resolveFollowupMount(offered) : null;
+  const host = mount?.parent || null;
+  if (!offered || !host) {
+   removeFollowupCardsDom();
+   return false;
+  }
+  ttlExpiryTimer = setTimeout(() => {
+   ttlExpiryTimer = null;
+   if (!destroyed && config.enabled) syncFollowupCardsForActiveCascade();
+  }, Math.min(2147483600, offered.remainMs + 60));
+  ttlExpiryTimer?.unref?.();
+  const labels = getLabels();
+  const nextSig = `${offered.cascadeId}\x1f${offered.turnSig}\x1f${labels.header}\x1f${offered.suggestions.join('\x1e')}`;
+  const existingNodes = doc.querySelectorAll ? doc.querySelectorAll(CARDS_SEL) : [];
+  let reused = null;
+  let removedAny = false;
+  for (let i = 0; i < existingNodes.length; i++) {
+   const n = existingNodes[i];
+   if (
+    !reused &&
+    n.parentNode === host &&
+    n.isConnected !== false &&
+    lastRenderedHost === host &&
+    lastRenderedSig === nextSig &&
+    (!mount.before || n.nextSibling === mount.before)
+   ) {
+    reused = n;
+   } else {
+    n.remove();
+    removedAny = true;
+   }
+  }
+  if (reused) {
+   if (removedAny) drainMutObserver();
+   return true;
+  }
+  ensureStyle();
+  const cardsEl = doc.createElement('div');
+  cardsEl.className = 'ag-prism-sg-wrap';
+  cardsEl.setAttribute('data-testid', CARDS_TESTID);
+  cardsEl.setAttribute('data-cascade-owner', offered.cascadeId);
+  cardsEl.setAttribute('role', 'region');
+  cardsEl.setAttribute('aria-label', labels.group);
+  markNoTrOwned(cardsEl);
+  cardsEl.setAttribute('data-agi18n-ignore', '1');
+
+  const labelEl = doc.createElement('div');
+  labelEl.className = 'ag-prism-sg-label';
+  labelEl.textContent = labels.header;
+  cardsEl.appendChild(labelEl);
+
+  const rowEl = doc.createElement('div');
+  rowEl.className = 'ag-prism-sg-row';
+  for (let i = 0; i < offered.suggestions.length; i++) {
+   const itemText = offered.suggestions[i];
+   const btn = doc.createElement('button');
+   btn.type = 'button';
+   btn.className = 'ag-prism-sg-card';
+   btn.setAttribute('data-testid', CARD_TESTID);
+   btn.setAttribute('data-sg-idx', String(i));
+   btn.addEventListener('click', (ev) => {
+    ev.preventDefault?.();
+    ev.stopPropagation?.();
+    applyFollowupCard(itemText, offered.cascadeId);
+   });
+   const textSpan = doc.createElement('span');
+   textSpan.className = 'ag-prism-sg-text';
+   textSpan.textContent = itemText;
+   btn.appendChild(textSpan);
+   btn.appendChild(createReturnArrowSvg(doc));
+   rowEl.appendChild(btn);
+  }
+  cardsEl.appendChild(rowEl);
+  if (mount.before && typeof host.insertBefore === 'function') host.insertBefore(cardsEl, mount.before);
+  else host.appendChild(cardsEl);
+  lastRenderedHost = host;
+  lastRenderedSig = nextSig;
+  drainMutObserver();
+  return true;
+ };
  const triggerSuggest = async (opts = {}) => {
   if (destroyed || !config.enabled) return { ok: false, reason: 'disabled' };
-  const snap = getActiveMainCascade(doc);
-  const targetCascadeId = snap.cascadeId;
+  const snap = getActiveMainCascade(doc), targetCascadeId = snap.cascadeId;
   if (!targetCascadeId || !snap.view || !snap.editor) return { ok: false, reason: 'no-active-cascade' };
   if (isSnapRunning(snap) || hasBlockingUiOpen(doc)) return { ok: false, reason: 'agent-running' };
   if (inflightByCascade.has(targetCascadeId)) return { ok: false, reason: 'already-loading' };
-  if (!isComposerEmpty(snap.editor)) return { ok: false, reason: 'composer-not-empty' };
   const turns = extractTurnsFromView(snap.view);
-  if (turns.length === 0 || turns[turns.length - 1].role !== 'assistant') {
-   return { ok: false, reason: 'no-completed-assistant-turn' };
-  }
-  const sigNow = computeTurnSig(turns);
-  const forceRefresh = Boolean(opts.forceRefresh);
-  const existing = sessionStore.get(targetCascadeId);
-  if (!forceRefresh && existing && existing.turnSig === sigNow && existing.suggestion && !existing.dismissed) {
-   patchSnapshot({ status: 'ready', suggestions: [existing.suggestion], errorCode: '', error: '' });
-   syncOverlayForActiveCascade();
-   return { ok: true, cached: true, suggestion: existing.suggestion };
+  if (!turns.length || turns[turns.length - 1].role !== 'assistant') return { ok: false, reason: 'no-completed-assistant-turn' };
+  const sigNow = computeTurnSig(turns), forceRefresh = Boolean(opts.forceRefresh), existing = sessionStore.get(targetCascadeId);
+  if (!forceRefresh && existing && existing.turnSig === sigNow && existing.suggestions?.length && !existing.dismissed) {
+   patchSnapshot({ status: 'ready', suggestions: [...existing.suggestions], errorCode: '', error: '' });
+   syncFollowupCardsForActiveCascade();
+   return { ok: true, cached: true, suggestions: [...existing.suggestions], suggestion: existing.suggestions[0] };
   }
   touchSessionEntry(targetCascadeId, { sampledSig: sigNow });
   const requestId = `sg_${++reqCounter}_${Date.now().toString(36)}`;
   inflightByCascade.set(targetCascadeId, requestId);
-  if (snap.cascadeId === targetCascadeId) removeOverlayDom();
+  if (snap.cascadeId === targetCascadeId) removeFollowupCardsDom();
   patchSnapshot({ status: 'loading', errorCode: '', error: '' });
   let res = null, callErr = null;
-  try {
-   res = await bridge.call(
-    'suggest',
-    { cascadeId: targetCascadeId, turns, lang: resolveDocLang(doc), forceRefresh, requestId },
-    DEFAULT_RPC_TIMEOUT_MS
-   );
-  } catch (err) {
-   callErr = err;
-  }
+  try { res = await bridge.call('suggest', { cascadeId: targetCascadeId, turns, lang: resolveDocLang(doc), forceRefresh, requestId }, DEFAULT_RPC_TIMEOUT_MS); }
+  catch (err) { callErr = err; }
   if (destroyed || !config.enabled || inflightByCascade.get(targetCascadeId) !== requestId) {
    patchSnapshot({ status: 'idle' });
    return { ok: false, cancelled: true };
   }
   inflightByCascade.delete(targetCascadeId);
-  // P1-3：迟到他会话响应一律丢弃
   if (getCurrentSessionKey() !== targetCascadeId) return { ok: false, cancelled: true, reason: 'session-changed' };
-  const single = typeof res?.suggestion === 'string' && res.suggestion.trim() ? res.suggestion.trim() : '';
-  if (!res || !res.ok || !single) {
-   touchSessionEntry(targetCascadeId, { suggestion: '', turnSig: '', dismissed: false });
-   settleSnapshot(res, callErr, 'suggest-failed', Boolean(single));
-   syncOverlayForActiveCascade();
+  const list = normalizeSuggestionList(res);
+  if (!res || !res.ok || !list.length) {
+   touchSessionEntry(targetCascadeId, { suggestions: [], turnSig: '', dismissed: false });
+   settleSnapshot(res, callErr, 'suggest-failed', list.length > 0);
+   syncFollowupCardsForActiveCascade();
    return { ok: false, errorCode: snapshot.errorCode, error: snapshot.error };
   }
   const originTs = Number(opts.completedAt) > 0 ? Number(opts.completedAt) : nowMs();
-  touchSessionEntry(targetCascadeId, { turnSig: sigNow, suggestion: single, dismissed: false, sampledSig: sigNow, createdAt: originTs });
-  patchSnapshot({ status: 'ready', suggestions: [single], errorCode: '', error: '' });
-  syncOverlayForActiveCascade();
-  return { ok: true, cascadeId: targetCascadeId, suggestion: single, engine: res.engine, cached: Boolean(res.cached) };
+  touchSessionEntry(targetCascadeId, { turnSig: sigNow, suggestions: list, dismissed: false, sampledSig: sigNow, createdAt: originTs });
+  patchSnapshot({ status: 'ready', suggestions: list, errorCode: '', error: '' });
+  syncFollowupCardsForActiveCascade();
+  return { ok: true, cascadeId: targetCascadeId, suggestions: [...list], suggestion: list[0], engine: res.engine, cached: Boolean(res.cached) };
  };
  const BRIDGE_OFFLINE_MSG = 'Suggester bridge unavailable';
  const requestSuggestions = async (opts = {}) => {
-  const force = Boolean(opts && opts.force);
+  const force = Boolean(opts?.force);
   if (destroyed || !config.enabled) {
    patchSnapshot({ status: 'idle', suggestions: [], errorCode: 'disabled', error: '' });
    return { ok: false, suggestions: [], errorCode: 'disabled', error: '' };
@@ -721,8 +724,7 @@ function createPromptSuggesterRuntime(env = {}) {
   if (!force && snapshot.sessionKey === reqSessionKey && snapshot.status === 'ready' && snapshot.suggestions.length > 0 && Date.now() - snapshot.updatedAt <= getTtlMs()) {
    return { ok: true, suggestions: [...snapshot.suggestions], source: 'cache' };
   }
-  const snap = getActiveMainCascade(doc);
-  const cascadeId = snap.cascadeId || currentCascadeId || 'default-main';
+  const snap = getActiveMainCascade(doc), cascadeId = snap.cascadeId || currentCascadeId || 'default-main';
   const turns = snap.view ? extractTurnsFromView(snap.view) : [];
   const draft = typeof opts.draft === 'string' ? opts.draft : getComposerText(snap.editor);
   const contextText = typeof opts.contextText === 'string' ? opts.contextText : turns.map((t) => t.text).join('\n\n');
@@ -730,30 +732,13 @@ function createPromptSuggesterRuntime(env = {}) {
   inflightByCascade.set(cascadeId, requestId);
   patchSnapshot({ status: 'loading', errorCode: '', error: '' });
   let res = null, callErr = null;
-  try {
-   res = await bridge.call(
-    'suggest',
-    { cascadeId, turns, draft, contextText, lang: resolveDocLang(doc), forceRefresh: force, requestId },
-    DEFAULT_RPC_TIMEOUT_MS
-   );
-  } catch (err) {
-   callErr = err;
-  }
-  if (destroyed || inflightByCascade.get(cascadeId) !== requestId) {
-   return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
-  }
+  try { res = await bridge.call('suggest', { cascadeId, turns, draft, contextText, lang: resolveDocLang(doc), forceRefresh: force, requestId }, DEFAULT_RPC_TIMEOUT_MS); }
+  catch (err) { callErr = err; }
+  if (destroyed || inflightByCascade.get(cascadeId) !== requestId) return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
   inflightByCascade.delete(cascadeId);
-  // P1-3：迟到响应复核会话，不一致丢弃
-  if (getCurrentSessionKey() !== reqSessionKey) {
-   return { ok: false, suggestions: [], errorCode: 'cancelled', error: '', reason: 'session-changed' };
-  }
-  const list = Array.isArray(res?.suggestions)
-   ? res.suggestions.map((s) => String(s || '').trim()).filter(Boolean)
-   : typeof res?.suggestion === 'string' && res.suggestion.trim()
-    ? [res.suggestion.trim()]
-    : [];
-  const bridgeOffline = res?.reason === 'bridge-offline' || res?.reason === 'bridge-disposed';
-  if (bridgeOffline || !res || !res.ok || list.length === 0) {
+  if (getCurrentSessionKey() !== reqSessionKey) return { ok: false, suggestions: [], errorCode: 'cancelled', error: '', reason: 'session-changed' };
+  const list = normalizeSuggestionList(res), bridgeOffline = res?.reason === 'bridge-offline' || res?.reason === 'bridge-disposed';
+  if (bridgeOffline || !res || !res.ok || !list.length) {
    settleSnapshot(bridgeOffline ? { reason: res.reason, error: BRIDGE_OFFLINE_MSG } : res, callErr, 'suggest-failed', list.length > 0);
    return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
   }
@@ -766,72 +751,6 @@ function createPromptSuggesterRuntime(env = {}) {
   return () => {
    subscribers.delete(listener);
   };
- };
- const isFocusAllowedForShortcut = (target, offered) => {
-  if (hasBlockingUiOpen(doc)) return false;
-  const activeEl = doc.activeElement && doc.activeElement.nodeType === 1 ? doc.activeElement : null;
-  const targetEl = target && target.nodeType === 1 ? target : null;
-  const isNeutralTag = (el) => !el || /^(BODY|HTML)$/i.test(String(el.tagName || ''));
-  const focusEl = targetEl && !isNeutralTag(targetEl) ? targetEl : activeEl && !isNeutralTag(activeEl) ? activeEl : targetEl || activeEl;
-  if (!focusEl || isNeutralTag(focusEl)) return true;
-  if (isExcludedPaneNode(focusEl) || isInBlockingContainer(focusEl)) return false;
-  if (offered?.editor && (focusEl === offered.editor || offered.editor.contains?.(focusEl))) return true;
-  if (typeof focusEl.closest === 'function' && focusEl.closest('.surface-composer')) {
-   return Boolean(focusEl.closest('[data-lexical-editor="true"], [contenteditable="true"], textarea, [data-testid="prism-ghost-accept-btn"]'));
-  }
-  return false;
- };
- const isMainComposerTarget = (ev) => {
-  const target = ev && ev.target;
-  return Boolean(target) && !isExcludedPaneNode(target) && typeof target.closest === 'function' && Boolean(target.closest('.surface-composer'));
- };
- const onKeyDown = (ev) => {
-  if (destroyed || !config.enabled) return;
-  const target = ev.target;
-  if (isExcludedPaneNode(target) || isInBlockingContainer(target) || hasBlockingUiOpen(doc)) return;
-  if (ev.key !== 'Tab' && ev.key !== 'Escape') return;
-  if (ev.key === 'Tab' && (ev.shiftKey || ev.ctrlKey || ev.altKey || ev.metaKey)) return;
-  const offered = getOfferedSuggestionForActiveCascade();
-  if (!offered || !isFocusAllowedForShortcut(target, offered)) return;
-  ev.preventDefault();
-  ev.stopPropagation();
-  if (ev.key === 'Tab') {
-   if (typeof ev.stopImmediatePropagation === 'function') ev.stopImmediatePropagation();
-   acceptCurrentGhost();
-  } else {
-   dismissGhost({ cascadeId: offered.cascadeId, markDismissed: true });
-  }
- };
- const onComposerBeforeEdit = (ev) => {
-  if (acceptingNow || !isMainComposerTarget(ev)) return;
-  removeOverlayDom();
-  scheduleComposerOverlaySync(24);
- };
- const onComposerInput = (ev) => {
-  if (acceptingNow || !isMainComposerTarget(ev)) return;
-  if (isComposing) {
-   removeOverlayDom();
-   return;
-  }
-  const snap = getActiveMainCascade(doc);
-  if (!snap.editor || !isComposerEmpty(snap.editor)) removeOverlayDom();
-  scheduleComposerOverlaySync(16);
- };
- const onComposerCompositionStart = (ev) => {
-  if (!isMainComposerTarget(ev)) return;
-  isComposing = true;
-  removeOverlayDom();
- };
- const onComposerCompositionEnd = (ev) => {
-  if (!isMainComposerTarget(ev)) return;
-  isComposing = false;
-  scheduleComposerOverlaySync(20);
- };
- const onComposerKeyUp = (ev) => {
-  if (acceptingNow || isComposing || !isMainComposerTarget(ev)) return;
-  if (ev.key === 'Backspace' || ev.key === 'Delete' || ((ev.key === 'z' || ev.key === 'x') && (ev.ctrlKey || ev.metaKey))) {
-   scheduleComposerOverlaySync(16);
-  }
  };
  const scheduleSettleForCascade = (cid, delayMs, completedAtTs = 0, retriesLeft = 4) => {
   clearSettleTimer();
@@ -850,10 +769,6 @@ function createPromptSuggesterRuntime(env = {}) {
    const latestSnap = getActiveMainCascade(doc);
    if (latestSnap.cascadeId !== targetCid || !latestSnap.view || !latestSnap.editor) return;
    if (isSnapRunning(latestSnap) || hasBlockingUiOpen(doc)) return;
-   if (!isComposerEmpty(latestSnap.editor)) {
-    bgCompletedAtByCascade.delete(targetCid);
-    return;
-   }
    const turns = extractTurnsFromView(latestSnap.view);
    const hasAssistantTail = turns.length > 0 && turns[turns.length - 1].role === 'assistant';
    const sig = hasAssistantTail ? computeTurnSig(turns) : '';
@@ -870,7 +785,7 @@ function createPromptSuggesterRuntime(env = {}) {
  const registerIdleSessionSig = (cid, view) => {
   if (!view || sessionStore.has(cid)) return;
   const existingSig = computeTurnSig(extractTurnsFromView(view));
-  if (existingSig) touchSessionEntry(cid, { turnSig: '', suggestion: '', dismissed: false, sampledSig: existingSig, createdAt: 0 });
+  if (existingSig) touchSessionEntry(cid, { turnSig: '', suggestions: [], dismissed: false, sampledSig: existingSig, createdAt: 0 });
  };
  const checkAgentStateTransition = () => {
   if (destroyed || !config.enabled) return;
@@ -881,7 +796,7 @@ function createPromptSuggesterRuntime(env = {}) {
    currentCascadeId = '';
    clearSettleTimer();
    clearTtlTimer();
-   removeOverlayDom();
+   removeFollowupCardsDom();
    return;
   }
   const runningNow = isSnapRunning(snap);
@@ -890,7 +805,7 @@ function createPromptSuggesterRuntime(env = {}) {
    currentCascadeId = cid;
    clearSettleTimer();
    runningByCascade.set(cid, runningNow);
-   syncOverlayForActiveCascade();
+   syncFollowupCardsForActiveCascade();
    const bgDoneAt = bgCompletedAtByCascade.get(cid) || 0;
    if (bgDoneAt > 0) {
     const ageMs = nowMs() - bgDoneAt;
@@ -905,10 +820,10 @@ function createPromptSuggesterRuntime(env = {}) {
   runningByCascade.set(cid, runningNow);
   if (runningNow) {
    bgCompletedAtByCascade.delete(cid);
-   if (sessionStore.has(cid)) touchSessionEntry(cid, { suggestion: '', turnSig: '', dismissed: false });
+   if (sessionStore.has(cid)) touchSessionEntry(cid, { suggestions: [], turnSig: '', dismissed: false });
    if (settleCascadeId === cid) clearSettleTimer();
    cancelInflight(cid, 2500);
-   removeOverlayDom();
+   removeFollowupCardsDom();
    return;
   }
   if (wasRunning && !runningNow && config.enabled) {
@@ -926,7 +841,7 @@ function createPromptSuggesterRuntime(env = {}) {
    bgCompletedAtByCascade.delete(cid);
   }
   if (!settleTimer && !inflightByCascade.has(cid)) registerIdleSessionSig(cid, snap.view);
-  syncOverlayForActiveCascade();
+  syncFollowupCardsForActiveCascade();
  };
  const scheduleMountCheck = () => {
   if (destroyed || !config.enabled || mountRaf) return;
@@ -959,23 +874,17 @@ function createPromptSuggesterRuntime(env = {}) {
    if (!initRunning) registerIdleSessionSig(currentCascadeId, initSnap.view);
   }
   scanSidebarBackgroundCompletions(currentCascadeId);
-  const bindings = [
-   ['keydown', onKeyDown],
-   ['beforeinput', onComposerBeforeEdit],
-   ['input', onComposerInput],
-   ['paste', onComposerBeforeEdit],
-   ['cut', onComposerBeforeEdit],
-   ['compositionstart', onComposerCompositionStart],
-   ['compositionend', onComposerCompositionEnd],
-   ['keyup', onComposerKeyUp],
-  ];
-  for (const [type, fn] of bindings) on(doc, type, fn, true);
-  on(doc, 'visibilitychange', () => {
-   if (!destroyed && config.enabled && !doc.hidden && pendingHiddenCheck) {
-    pendingHiddenCheck = false;
-    scheduleMutCheck();
-   }
-  });
+  on(
+   doc,
+   'visibilitychange',
+   () => {
+    if (!destroyed && config.enabled && !doc.hidden && pendingHiddenCheck) {
+     pendingHiddenCheck = false;
+     scheduleMutCheck();
+    }
+   },
+   true
+  );
   const domBus = (win && (win.__agDomBus || win.__agPrismDomBus)) || null;
   if (!(domBus?.subscribe || typeof win?.MutationObserver === 'function') || !doc.documentElement) return;
   const isHcPortal = (n) => {
@@ -995,7 +904,7 @@ function createPromptSuggesterRuntime(env = {}) {
      (n.id === 'ag-prism-prompt-suggester-root' ||
       n.id === SUGGESTER_STYLE_ID ||
       n.hasAttribute?.('data-ag-prism-suggester-owned') ||
-      n.getAttribute?.('data-testid') === OVERLAY_TESTID)
+      n.getAttribute?.('data-testid') === CARDS_TESTID)
    );
   const someMutNode = (m, fn) => {
    for (const list of [m.addedNodes, m.removedNodes]) {
@@ -1014,8 +923,8 @@ function createPromptSuggesterRuntime(env = {}) {
    return Boolean(n.querySelector?.(sel));
   };
   const SB_TIDS = new Set(['conversation-row-sidebar', 'status-loading-spinner']);
-  const VP_TIDS = new Set([...RUNNING_TESTIDS, 'thinking-collapsible-trigger']);
-  const OWNED_SEL = `[data-ag-prism-suggester-owned],${OVERLAY_SEL},[data-hover-card-popup],.toast-viewport`;
+  const VP_TIDS = new Set([...RUNNING_TESTIDS, 'thinking-collapsible-trigger', 'user-message-content', 'user-message-bubble', 'planner-response-text', 'agent-response']);
+  const OWNED_SEL = `[data-ag-prism-suggester-owned],${CARDS_SEL},[data-hover-card-popup],.toast-viewport`;
   const SB_SCOPE_SEL = 'aside,[data-testid="sidebar-split"]>div:first-child,[data-testid="conversation-list-sidebar"],[data-testid="project-header"]';
   const SB_QUERY_SEL = '[data-testid="conversation-row-sidebar"],[data-testid="status-loading-spinner"],[data-ag-cs-row-running]';
   const VP_QUERY_SEL = [...VP_TIDS].map((tid) => `[data-testid="${tid}"]`).join(',');
@@ -1057,7 +966,7 @@ function createPromptSuggesterRuntime(env = {}) {
      return;
     }
    }
-   if (sawRootAttr) syncOverlayForActiveCascade();
+   if (sawRootAttr) syncFollowupCardsForActiveCascade();
   };
   const obsOpts = {
    childList: true,
@@ -1076,13 +985,10 @@ function createPromptSuggesterRuntime(env = {}) {
   runtimeActive = false;
   clearSettleTimer();
   clearTtlTimer();
-  clearComposerSyncTimer();
   clearMutDebounce();
   cancelMountRaf();
-  isComposing = false;
-  suppressUntilMs = 0;
-  lastOverlayHost = null;
-  lastOverlaySig = '';
+  lastRenderedHost = null;
+  lastRenderedSig = '';
   pendingHiddenCheck = false;
   if (mutObserver) {
    safeRun(() => mutObserver.disconnect());
@@ -1096,7 +1002,7 @@ function createPromptSuggesterRuntime(env = {}) {
   for (const store of [sessionStore, runningByCascade, sidebarRunningByCascade, bgCompletedAtByCascade]) store.clear();
   currentCascadeId = '';
   snapshot.sessionKey = '';
-  removeOverlayDom();
+  removeFollowupCardsDom();
   doc.getElementById?.(SUGGESTER_STYLE_ID)?.remove?.();
   doc.documentElement?.removeAttribute?.(SUGGESTER_HTML_ATTR);
  };
@@ -1110,13 +1016,13 @@ function createPromptSuggesterRuntime(env = {}) {
    };
   }
   if (nextBackend && typeof nextBackend === 'object') backendMeta = { ...backendMeta, ...nextBackend };
-  removeLegacyButtons();
+  removeLegacyDom();
   const de = doc.documentElement;
   if (config.enabled) {
    activateRuntime();
    ensureStyle();
    if (de) de.setAttribute(SUGGESTER_HTML_ATTR, 'on');
-   syncOverlayForActiveCascade();
+   syncFollowupCardsForActiveCascade();
    patchSnapshot({});
   } else {
    deactivateRuntime();
@@ -1129,7 +1035,7 @@ function createPromptSuggesterRuntime(env = {}) {
   return res;
  };
  const sync = () => {
-  removeLegacyButtons();
+  removeLegacyDom();
   if (config.enabled) checkAgentStateTransition();
   void refresh();
  };
@@ -1138,14 +1044,14 @@ function createPromptSuggesterRuntime(env = {}) {
   destroyed = true;
   deactivateRuntime();
   subscribers.clear();
-  removeLegacyButtons();
+  removeLegacyDom();
   doc.getElementById?.(SUGGESTER_STYLE_ID)?.remove?.();
   doc.getElementById?.(MODEL_DD_STYLE_ID)?.remove?.();
   doc.documentElement?.removeAttribute?.(SUGGESTER_HTML_ATTR);
   bridge.dispose();
  };
  const getDebugState = () => {
-  const offered = getOfferedSuggestionForActiveCascade();
+  const offered = getOfferedSuggestionsForActiveCascade();
   return {
    destroyed,
    active: runtimeActive,
@@ -1154,13 +1060,14 @@ function createPromptSuggesterRuntime(env = {}) {
    config: { ...config },
    backend: { ...backendMeta },
    currentCascadeId,
-   ghostActive: Boolean(offered),
+   cardsActive: Boolean(offered),
    loading: Boolean(currentCascadeId && inflightByCascade.has(currentCascadeId)),
-   suggestion: offered ? offered.suggestion : '',
+   suggestions: offered ? [...offered.suggestions] : [],
+   suggestion: offered ? offered.suggestions[0] || '' : '',
    trackedSessions: sessionStore.size,
   };
  };
- removeLegacyButtons();
+ removeLegacyDom();
  void refresh();
  return {
   sync,
@@ -1171,8 +1078,8 @@ function createPromptSuggesterRuntime(env = {}) {
   getSnapshot: readSnapshot,
   subscribe,
   checkAgentStateTransition,
-  acceptCurrentGhost,
-  dismissGhost,
+  selectFollowupCard,
+  dismissFollowupCards,
   extractConversationTurns: () => {
    const snap = getActiveMainCascade(doc);
    return snap.view ? extractTurnsFromView(snap.view) : [];

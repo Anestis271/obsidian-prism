@@ -7,7 +7,6 @@ import {
 import { formatJsonArgForEval, serializeJsonForEval } from './fs-atomic.mjs';
 import { REFRESH_DOCK_AI, refreshLlmCacheFromLegacy } from './prism-dock-rpc.mjs';
 
-const PROMPT_NOTES_ACTIONS = new Set(['notes-list', 'notes-upsert', 'notes-delete', 'notes-restore']);
 const ENHANCE_STREAM_FRAME_MS = 56;
 const isPlainObject = (v) => Boolean(v && typeof v === 'object' && !Array.isArray(v));
 
@@ -77,7 +76,7 @@ export async function handlePromptEnhancerBinding(
     await sendFireAndForgetEval(entry.session, expr, executionContextId);
   };
 
-  if (!PROMPT_ENHANCER_ALLOWED_ACTIONS.has(action) && !PROMPT_NOTES_ACTIONS.has(action)) {
+  if (!PROMPT_ENHANCER_ALLOWED_ACTIONS.has(action)) {
     const errRes = { ok: false, error: `Unknown prompt enhancer action: ${action || 'empty'}` };
     if (checkCtx()) await sendResolve(errRes, true);
     return errRes;
@@ -229,20 +228,6 @@ export async function handlePromptEnhancerBinding(
       resolveTrustedBroadcastContextId,
       sendFireAndForgetEval,
       syncExpr
-    );
-  }
-
-  if ((action === 'notes-upsert' || action === 'notes-delete' || action === 'notes-restore') && result?.ok) {
-    const notesVer = Number.isSafeInteger(result.notesVersion) ? result.notesVersion : 0;
-    const notesExpr = `try { window.__agPrismPromptEnhancer?.applyNotes?.(${serializeJsonForEval(Array.isArray(result.notes) ? result.notes : [])}, ${notesVer}); } catch {}`;
-    await broadcastExprToSessions(
-      rpc,
-      entry,
-      executionContextId,
-      checkCtx,
-      resolveTrustedBroadcastContextId,
-      sendFireAndForgetEval,
-      notesExpr
     );
   }
 

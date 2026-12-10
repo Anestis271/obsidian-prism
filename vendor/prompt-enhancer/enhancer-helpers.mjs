@@ -21,7 +21,7 @@ export const BAD_KEYS = new Set(['__proto__', 'constructor', 'prototype']);
 export const PROTOS = new Set(['openai-compat', 'anthropic', 'gemini']);
 export const OAI_R_RE = /(?:^|[/:])o[134](?:[-_.]|$)|(?:^|[/:_-])gpt-5(?=$|[-_.a-z])/i;
 export const EXT_R_RE = /deepseek[-_.]?(?:reasoner|r1)(?:$|[-_.a-z0-9])|gemini[-_.a-z0-9]*thinking|(?:^|[/:_-])qwq(?:$|[-_.a-z0-9])|(?:^|[/:_-])(?:thinking|reasoner)(?:$|[-_.\d])/i;
-export const INCOMPAT_RE = /temperature|top_p|topp|presence_penalty|frequency_penalty|max_tokens|max_completion_tokens|maxoutputtokens|thinking|enable_thinking|reasoning_effort|unknown\s+parameter|unrecognized|unsupported|unexpected\s+field/i;
+export const INCOMPAT_RE = /temperature|top_p|topp|presence_penalty|frequency_penalty|max_tokens|max_completion_tokens|maxoutputtokens|thinking|enable_thinking|chat_template_kwargs|reasoning_effort|unknown\s+parameter|unrecognized|unsupported|unexpected\s+field/i;
 export const REFUSAL_RE = /^(?:i(?:'m|\s+am)\s+sorry,?\s+i\s+(?:can't|cannot)|sorry,?\s+i\s+cannot\s+assist|as\s+an\s+ai\b[^.\n]{0,80}\bcannot|(?:作为(?:一个)?\s*ai\s*(?:助手|模型)?|抱歉)[，,]?\s*我(?:无法|不能))/i;
 export const ANSWERED_RE = /^(?:(?:certainly!|sure,?)\s+here(?:'s|\s+is)\s+the\s+(?:code|fix|solution)|i\s+have\s+(?:updated|fixed|implemented)|好的[，,]?\s*我已经(?:帮你|为您)(?:修改|修复|实现))/i;
 export const PREAMBLE_RE = /^(?:(?:here(?:'s|\s+is)\s+(?:the\s+|an?\s+)?(?:enhanced|improved|refined|rewritten|optimized)\s+prompt|(?:enhanced|improved|refined)\s+prompt|(?:以下(?:是)?)?(?:优化|增强|改进|润色)后的提示词(?:如下)?)\s*[:：]\s*\n*)+/i;
@@ -46,6 +46,24 @@ export const ISSUE_MAP = {
 
 export const isReasoningModel = (m) => { const s = String(m || '').trim(); return Boolean(s && (OAI_R_RE.test(s) || EXT_R_RE.test(s))); };
 export const isOaiR = (m) => OAI_R_RE.test(String(m || '').trim());
+export function buildNoThinkingParams(model, baseUrl = '') {
+  const m = String(model || '').trim().toLowerCase();
+  if (!m) return null;
+  const isOllamaPort = /:11434(?:\/|$)/.test(String(baseUrl || ''));
+  if (/(?:^|[/:])glm-5(?:\.\d+)?(?:[-_.]|$)/i.test(m)) return { reasoning_effort: 'low' };
+  if (/qwen3|qwq|qwen/i.test(m)) {
+    const params = {
+      enable_thinking: false,
+      chat_template_kwargs: { enable_thinking: false },
+    };
+    if (isOllamaPort) params.reasoning_effort = 'none';
+    return params;
+  }
+  if (/glm|zhipu|deepseek|doubao|kimi|moonshot/i.test(m)) return { thinking: { type: 'disabled' } };
+  if (isOaiR(m) || /reasoning/i.test(m)) return { reasoning_effort: 'low' };
+  if (isOllamaPort && /r1|think|nemotron/i.test(m)) return { reasoning_effort: 'none' };
+  return null;
+}
 export const clampMs = (v, fb = 25000) => { const n = Number(v); return Number.isFinite(n) && n > 0 ? Math.max(50, Math.min(120000, Math.round(n))) : fb; };
 export const mkErr = (m, p) => Object.assign(new Error(m), p);
 export const fileRev = (p) => { try { const st = fs.statSync(assertNoSymlink(p)); return `${st.mtimeMs}|${st.ctimeMs}|${st.ino}|${st.size}`; } catch { return null; } };
@@ -339,6 +357,8 @@ export function buildChatReq({ baseUrl, apiKey = '', protocol = 'openai-compat',
   }
   if (apiKey) h.Authorization = `Bearer ${apiKey}`;
   const body = { model, stream: false, messages: systemPrompt ? [{ role: 'system', content: systemPrompt }, ...msgs] : msgs };
+  const noThink = buildNoThinkingParams(model, b);
+  if (noThink) Object.assign(body, noThink);
   if (extraBody && typeof extraBody === 'object' && !Array.isArray(extraBody)) Object.assign(body, extraBody);
   if (reason) {
     for (const k of ['temperature', 'top_p', 'presence_penalty', 'frequency_penalty']) delete body[k];

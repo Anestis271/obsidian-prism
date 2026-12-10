@@ -26,6 +26,8 @@ const LANG_RULES = [
 const SYCO_RE = /^(?:(?:太厉害了|太棒了|太好了|太强了|非常好|非常棒|很棒|好棒|真棒|牛啊|完美|好的|明白|收到|谢谢(?:你)?|非常感谢|辛苦了|Awesome|Great(?:\s+job|\s+work)?|Nice(?:\s+work)?|Looks\s+good|Perfect|Amazing|Got\s+it|Okay|Thanks(?:\s+a\s+lot)?|Thank\s+you|素晴らしい|すごい|完璧です|了解です|わかりました|ありがとう(?:ございます)?)[!！,，。.\s]+)+/i;
 const PLACEHOLDER_RE = /\[[^\]\n]{1,24}(?:数据|结果|输出|日志|内容|路径|代码|data|result|output|log|path|here)[^\]\n]*\]/i;
 const SELF_VOICE_RE = /^(?:我(?:先|去|先去|现在去|去打开|去看看|去看下|去试下|去试试|自己去)|让我(?:先)?(?:去|自己去)|(?:let\s+me|i\s+will|i'll)\s+go\s+(?:check|look|test|try|open)\b)/i;
+const STOP_SUGGESTION_RE = /^(?:suggestion|suggestions|output|none|null|nothing|n\/a|empty|silence|无|暂无)\s*:?\.?$/i;
+const JSON_FRAG_RE = /^[\[{]|^[\]}]+$|^["']?(?:suggestions?|output|items|next)["']?\s*:/i;
 const INJECT_TAG_RE = /<\/?(?:current_draft|workspace_context|conversation_turn|conversation_context|thought_source|system_instruction|raw_prompt|recent_context)\b[^>]*>/gi;
 const LANG_LABELS = { 'zh-CN': 'Simplified Chinese (简体中文)', 'zh-TW': 'Traditional Chinese (繁體中文)', en: 'English', ja: 'Japanese', ko: 'Korean', es: 'Spanish', fr: 'French', de: 'German', tr: 'Turkish' };
 
@@ -78,16 +80,76 @@ export function readConfigFileSafely(filePath) {
   catch { return null; }
 }
 
-export function parseSingleSuggestion(rawText = '') {
-  const text = String(rawText || '').replace(/<think\b[^>]*>[\s\S]*?<\/think>/gi, '').replace(/```[\w-]*|```/g, '').trim();
-  if (!text) return '';
-  const clean = (s) => String(s || '').replace(/^\s*(?:[-*•]|\d+[.)、])\s*/, '').replace(/^["'「『“”]+|["'」』“”]+$/g, '').replace(SYCO_RE, '').replace(/\s+/g, ' ').replace(/[。.]+$/, '').trim();
-  const valid = (s) => Boolean(s && s.length >= 2 && s.length <= 120 && !/^(?:suggestion|output|none|null|nothing|n\/a|empty|silence|无|暂无)\s*:?\.?$/i.test(s) && !s.startsWith('{') && !s.startsWith('[') && !PLACEHOLDER_RE.test(s) && !SELF_VOICE_RE.test(s));
+export function parseSuggestions(rawText = '') {
+  const text = String(rawText || '')
+    .replace(/<think(?:ing)?\b[^>]*>[\s\S]*?<\/think(?:ing)?>/gi, '')
+    .replace(/```[\w-]*|```/g, '')
+    .trim();
+  if (!text) return [];
+  const clean = (s) =>
+    String(s || '')
+      .replace(/^\s*(?:[-*•]\s+|\d+[.)、:](?!\d)\s*)/, '')
+      .replace(/^["'「『“”]+|["'」』“”]+$/g, '')
+      .replace(SYCO_RE, '')
+      .replace(/\s+/g, ' ')
+      .replace(/[。.]+$/, '')
+      .replace(/^["'「『“”]+|["'」』“”]+$/g, '')
+      .trim();
+  const valid = (s) =>
+    Boolean(
+      s &&
+        s.length >= 2 &&
+        s.length <= 96 &&
+        !STOP_SUGGESTION_RE.test(s) &&
+        !JSON_FRAG_RE.test(s) &&
+        !PLACEHOLDER_RE.test(s) &&
+        !SELF_VOICE_RE.test(s)
+    );
+  const out = [];
+  const seen = new Set();
+  const pushItem = (raw) => {
+    if (out.length >= 3 || typeof raw !== 'string') return;
+    const c = clean(raw);
+    if (!valid(c)) return;
+    const key = c.toLowerCase();
+    if (seen.has(key)) return;
+    seen.add(key);
+    out.push(c);
+  };
+  const tryJson = (raw, allowEmpty = false) => {
+    try {
+      const p = JSON.parse(raw);
+      if (Array.isArray(p)) {
+        for (const item of p) pushItem(typeof item === 'string' ? item : item?.text || item?.prompt || item?.suggestion);
+        return allowEmpty || out.length > 0;
+      }
+      if (p && typeof p === 'object') {
+        if (Array.isArray(p.suggestions)) {
+          for (const item of p.suggestions) pushItem(typeof item === 'string' ? item : item?.text || item?.prompt || item?.suggestion);
+          return allowEmpty || out.length > 0;
+        }
+        if (typeof p.suggestion === 'string') {
+          pushItem(p.suggestion);
+          return allowEmpty || out.length > 0;
+        }
+      }
+    } catch {}
+    return false;
+  };
   if (text.startsWith('{') || text.startsWith('[')) {
-    try { const p = JSON.parse(text), c = clean(typeof p?.suggestion === 'string' ? p.suggestion : Array.isArray(p?.suggestions) ? p.suggestions[0] : Array.isArray(p) ? p[0] : ''); if (valid(c)) return c; } catch {}
+    if (tryJson(text, true)) return out;
   }
-  for (const line of text.split(/\r?\n/)) { const c = clean(line); if (valid(c)) return c; }
-  return '';
+  const arrMatch = /\[[\s\S]*\]/.exec(text);
+  if (arrMatch && tryJson(arrMatch[0], false)) return out;
+  for (const line of text.split(/\r?\n/)) {
+    pushItem(line);
+    if (out.length >= 3) break;
+  }
+  return out;
+}
+
+export function parseSingleSuggestion(rawText = '') {
+  return parseSuggestions(rawText)[0] || '';
 }
 
 const sameOrigin = (u1, u2) => { try { return new URL(String(u1 || '').trim()).origin === new URL(String(u2 || '').trim()).origin; } catch { return false; } };
@@ -237,8 +299,27 @@ export class PromptSuggesterService {
     if (!turns.length && !draft && !contextText) return fail('empty_conversation', 'empty-conversation', { error: 'No conversation history yet' });
 
     const lang = detectConversationLang(turns.length ? turns : [{ role: 'user', text: draft || contextText }], input?.lang || 'en'), force = Boolean(input?.forceRefresh);
-    const cacheKey = crypto.createHash('sha256').update(JSON.stringify({ v: 9, turns, draft, contextText, lang, engine: `${ai.baseUrl}|${ai.model}|${ai.protocol}` })).digest('hex').slice(0, 24);
-    if (!force) { const hit = this._getCache(cacheKey, cfg.ttlMinutes); if (hit?.suggestion) return { ok: true, suggestion: hit.suggestion, engine: 'ai', model: hit.model || ai.model, lang, cached: true }; }
+    const cacheKey = crypto.createHash('sha256').update(JSON.stringify({ v: 10, turns, draft, contextText, lang, engine: `${ai.baseUrl}|${ai.model}|${ai.protocol}` })).digest('hex').slice(0, 24);
+    if (!force) {
+      const hit = this._getCache(cacheKey, cfg.ttlMinutes);
+      const hitList = Array.isArray(hit?.suggestions) && hit.suggestions.length
+        ? hit.suggestions.slice(0, 3)
+        : typeof hit?.suggestion === 'string' && hit.suggestion.trim()
+          ? [hit.suggestion.trim()]
+          : [];
+      if (hitList.length) {
+        return {
+          ok: true,
+          suggestions: hitList,
+          suggestion: hitList[0] || '',
+          engine: 'ai',
+          model: hit.model || ai.model,
+          profileName: hit.profileName || ai.profileName,
+          lang,
+          cached: true,
+        };
+      }
+    }
 
     const reqId = String(input?.requestId || `sug_${Date.now()}`).trim(), abortCtl = new AbortController();
     try { this._inflight.get(reqId)?.abort(); } catch {}
@@ -250,7 +331,7 @@ export class PromptSuggesterService {
       const chatMessages = turns.map((t) => ({ role: t.role === 'user' ? 'user' : 'assistant', content: t.text }));
       if (chatMessages.at(-1)?.role === 'user') chatMessages.push({ role: 'assistant', content: '(Acknowledged.)' });
       const label = LANG_LABELS[normalizeLang(lang, 'en')] || LANG_LABELS.en;
-      const instr = `[SAMPLING_INSTRUCTION — DO NOT ANSWER AS ASSISTANT]\n[SUGGESTION MODE: Predict user's next reply along existing goal — never invent tasks.]\nSuggest confirmation, next step, or verify. Reply NOTHING if done or inspection needed. No audits, features, self-monologues, or >1 sentence. ONE ${label} phrase (4-22 CJK/2-12 words), no quotes/period.`;
+      const instr = `[SAMPLING_INSTRUCTION — DO NOT ANSWER AS ASSISTANT]\n[FOLLOW-UP MODE: Predict 2-3 complementary, concise follow-up messages the user might send next in ${label} — never invent unrelated tasks.]\nOutput a compact JSON array of 2-3 distinct follow-up prompts (["...", "...", "..."]) or 2-3 short lines, tight to the last assistant reply (verify, check edge case, or next step). Each <= 42 chars (English <= 12 words), no greeting/meta-talk/placeholders/JSON noise. Reply NOTHING only if completely done.`;
       chatMessages.push({ role: 'user', content: [contextText && `<workspace_context>\n${contextText}\n</workspace_context>`, draft && `<current_draft>\n${draft}\n</current_draft>`, instr].filter(Boolean).join('\n\n') });
 
       const lowEffort = buildNoThinkingParams(ai.model, ai.baseUrl) || (/^gemini-(?:2\.5|3)/i.test(String(ai.model || '').trim().toLowerCase()) ? { reasoning_effort: 'low' } : null);
@@ -258,11 +339,12 @@ export class PromptSuggesterService {
       if (!comp.ok) return comp.cancelled ? fail('cancelled', 'cancelled', { cancelled: true }) : comp.blocked ? fail('insecure_http_blocked', 'insecure_http_blocked', { blocked: true, code: 'insecure_http_blocked', error: comp.error }) : fail(comp.errorCode || 'provider_error', 'upstream-error', { error: comp.error });
       const raw = String(comp.text || '');
       if (/^\s*(?:NOTHING|NONE|NULL)\s*\.?\s*$/i.test(raw)) return fail('no_suggestions', 'no-clear-step');
-      const suggestion = parseSingleSuggestion(raw);
-      if (!suggestion) return fail('no_suggestions', 'empty-suggestion', { error: 'Model returned empty suggestion' });
+      const suggestions = parseSuggestions(raw);
+      const suggestion = suggestions[0] || '';
+      if (!suggestions.length) return fail('no_suggestions', 'empty-suggestion', { error: 'Model returned empty suggestion' });
 
-      this._setCache(cacheKey, { suggestion, engine: 'ai', model: ai.model });
-      return { ok: true, suggestion, engine: 'ai', model: ai.model, profileName: ai.profileName, lang, cached: false };
+      this._setCache(cacheKey, { suggestions, suggestion, engine: 'ai', model: ai.model, profileName: ai.profileName });
+      return { ok: true, suggestions, suggestion, engine: 'ai', model: ai.model, profileName: ai.profileName, lang, cached: false };
     } catch (err) {
       const isTout = err?.name === 'TimeoutError' || abortCtl.signal.reason?.name === 'TimeoutError' || /timed?\s*out/i.test(String(err?.message || ''));
       return abortCtl.signal.aborted && !isTout ? fail('cancelled', 'cancelled', { cancelled: true }) : fail(classifySuggesterError({ error: err, timedOut: isTout }), 'upstream-error', { error: redactWithKeys(err?.message || 'Suggestion request failed', keys).slice(0, 180) });

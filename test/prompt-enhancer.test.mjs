@@ -600,7 +600,9 @@ test('Ch23 regression: 3-arg domBus onDomMutations mounts late editors, refresh(
   doc.body.appendChild(lateBox);
   win.emitDomMutations([{ type: 'childList', target: doc.body, addedNodes: [lateBox], removedNodes: [] }]);
   assert.equal(rt.getDebugState().entryCount, 2);
-  assert.ok(lateFoot.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
+  assert.ok(lateBox.querySelector('[data-testid="prism-prompt-enhancer-suite"]'));
+  assert.ok(lateBox.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
+  assert.equal(lateFoot.querySelector('[data-testid="prism-prompt-enhancer-btn"]'), null);
 
   // 3) In-flight enhance RPC resolves immediately with reason:'deactivated' when refresh() gets enabled:false (calls deactivate -> clearPending)
   editor.value = 'enhance me while deactivating';
@@ -846,10 +848,12 @@ test('discoverPairs deduplicates nested composer roots by editor while keeping s
 
   const rt = peClient.createRuntime({ win, doc, config: { enabled: true, lang: 'zh-CN' } });
   assert.equal(rt.getDebugState().entryCount, 1);
-  assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-controls"]').length, 1);
+  assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-suite"]').length, 1);
   assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-btn"]').length, 1);
-  assert.ok(footer.querySelector('[data-testid="prism-prompt-enhancer-controls"]'));
-  assert.equal(innerWrap.querySelector('[data-testid="prism-prompt-enhancer-controls"]'), null);
+  assert.ok(rootBox.querySelector('[data-testid="prism-prompt-enhancer-suite"]'));
+  assert.ok(rootBox.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
+  assert.equal(innerWrap.querySelector('[data-testid="prism-prompt-enhancer-suite"]'), null);
+  assert.equal(innerWrap.querySelector('[data-testid="prism-prompt-enhancer-btn"]'), null);
 
   // Separate split-view composer still gets its own button
   const root2 = doc.createElement('div');
@@ -864,8 +868,10 @@ test('discoverPairs deduplicates nested composer roots by editor while keeping s
 
   rt.sync();
   assert.equal(rt.getDebugState().entryCount, 2);
+  assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-suite"]').length, 2);
   assert.equal(doc.querySelectorAll('[data-testid="prism-prompt-enhancer-btn"]').length, 2);
-  assert.ok(foot2.querySelector('[data-testid="prism-prompt-enhancer-controls"]'));
+  assert.ok(root2.querySelector('[data-testid="prism-prompt-enhancer-suite"]'));
+  assert.ok(root2.querySelector('[data-testid="prism-prompt-enhancer-btn"]'));
   rt.destroy();
 });
 

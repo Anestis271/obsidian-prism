@@ -7,7 +7,7 @@ import { createLlmProfilesService, validateOutboundProfileUrl } from '../../src/
 import { cleanProfileInput, maskApiKey, requestModelsViaProxy, resolveConfiguredProxy, resolveConfiguredProxyMode } from '../../src/daemon/llm-profiles-ops.mjs';
 import { isClashFakeIp, isExplicitLoopbackHost, isPrivateOrReservedIp } from '../../src/security/net-guard.mjs';
 import {
-  adaptBody, buildChatReq, clampMs, extractAssistantResult, fmtFail, inferProto, isMaskedKey,
+  adaptBody, buildChatReq, buildNoThinkingParams, clampMs, extractAssistantResult, fmtFail, inferProto, isMaskedKey,
   isReasoningModel, mkErr, normUrl, pinnedDirectReq, readBoundedText, redactAll, sanitizeEnhancerTurns,
 } from '../prompt-enhancer/enhancer-helpers.mjs';
 import { isKeylessAllowedEndpoint } from '../thought-translator/translator-service.mjs';
@@ -166,7 +166,13 @@ async function sendSuggesterOutbound(svc, targetUrl, init, profile, opts = {}) {
 }
 
 async function sendSuggesterChat(svc, params, profile, opts = {}) {
-  const req = buildChatReq(params), extraKeys = params.extraBody && typeof params.extraBody === 'object' ? Object.keys(params.extraBody) : [];
+  const baseUrl = params?.baseUrl || profile?.baseUrl || '';
+  const noThink = buildNoThinkingParams(params?.model, baseUrl);
+  const mergedExtra = noThink || (params?.extraBody && typeof params.extraBody === 'object' && !Array.isArray(params.extraBody))
+    ? { ...(noThink || {}), ...(params?.extraBody && typeof params.extraBody === 'object' && !Array.isArray(params.extraBody) ? params.extraBody : {}) }
+    : null;
+  const req = buildChatReq({ ...params, extraBody: mergedExtra });
+  const extraKeys = mergedExtra ? Object.keys(mergedExtra) : [];
   const post = (body) => sendSuggesterOutbound(svc, req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(body) }, profile, opts);
   let res = await post(req.body);
   if (!res.ok && (res.status === 400 || res.status === 422)) { const adapted = adaptBody(req.body, req.protocol, res.rawText || res.error, extraKeys); if (adapted) res = await post(adapted); }
@@ -222,7 +228,11 @@ export async function requestSuggesterCompletion(svc, ai, { chatMessages, temp, 
   const { baseUrl, apiKey, protocol: proto, model, useProxy, timeoutMs, tr } = ai;
   const insecure = checkRemoteInsecureHttp(baseUrl, apiKey, null, Boolean(ai.allowInsecureHttp));
   if (insecure) return insecure;
-  const reqArgs = { baseUrl, apiKey, protocol: proto, model, messages: chatMessages, temperature: temp, maxTokens: 400, extraBody: lowEffort };
+  const noThink = buildNoThinkingParams(model, baseUrl);
+  const extraBody = noThink || (lowEffort && typeof lowEffort === 'object' && !Array.isArray(lowEffort))
+    ? { ...(noThink || {}), ...(lowEffort && typeof lowEffort === 'object' && !Array.isArray(lowEffort) ? lowEffort : {}) }
+    : null;
+  const reqArgs = { baseUrl, apiKey, protocol: proto, model, messages: chatMessages, temperature: temp, maxTokens: 512, extraBody };
   const mapFail = (res, fb) => ({ ok: false, cancelled: res.cancelled, ...(res.blocked && { blocked: true, code: res.code }), errorCode: res.errorCode || classifySuggesterError(res), reason: res.reason, error: redactAll(res.error || fb, secretKeys) });
   if (tr?.requestChatCompletion) {
     const comp = await tr.requestChatCompletion({ ...reqArgs, signal, timeoutMs: 0, maxResponseBytes: MAX_BYTES, proxyOverride: useProxy === false ? { proxyMode: 'direct' } : null, ...(ai.allowInsecureHttp === true && { allowInsecureHttp: true }) });
