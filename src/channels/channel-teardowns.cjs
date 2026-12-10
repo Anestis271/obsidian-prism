@@ -544,6 +544,8 @@ const HOME_STUDIO_REMOVE_EXPRESSION = `(() => {
   try { delete globalThis.__agPrismHomeStorage; } catch {}
   try { delete window.__agPrismHomeExpand; } catch {}
   try { delete globalThis.__agPrismHomeExpand; } catch {}
+  try { delete window.__agPrismHomeModelsChart; } catch {}
+  try { delete globalThis.__agPrismHomeModelsChart; } catch {}
   try { delete window.__agPrismHomeI18n; } catch {}
   try { delete globalThis.__agPrismHomeI18n; } catch {}
   try { delete window.__agCsUsageCore; } catch {}

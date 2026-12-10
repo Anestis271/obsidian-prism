@@ -520,6 +520,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     const studioPath = path.join(rootDir, 'home-studio-panel.js');
     const storagePath = path.join(rootDir, 'src', 'runtime', 'home-studio-storage.js');
     const expandPath = path.join(rootDir, 'src', 'runtime', 'home-studio-expand.js');
+    const modelsChartPath = path.join(rootDir, 'src', 'runtime', 'home-studio-models-chart.js');
     const usagePath = path.join(rootDir, 'usage-core.js');
     if (!fs.existsSync(studioPath)) {
       return { sig: '', minRuntime: '', codeHash: '' };
@@ -527,6 +528,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     const hasUsage = fs.existsSync(usagePath);
     const hasStorage = fs.existsSync(storagePath);
     const hasExpand = fs.existsSync(expandPath);
+    const hasModelsChart = fs.existsSync(modelsChartPath);
     const sigParts = [];
     const fileEntries = [];
     if (hasUsage) {
@@ -540,6 +542,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     if (hasExpand) {
       sigParts.push(getFileSig(expandPath));
       fileEntries.push({ rel: 'src/runtime/home-studio-expand.js', fullPath: expandPath });
+    }
+    if (hasModelsChart) {
+      sigParts.push(getFileSig(modelsChartPath));
+      fileEntries.push({ rel: 'src/runtime/home-studio-models-chart.js', fullPath: modelsChartPath });
     }
     sigParts.push(getFileSig(studioPath));
     fileEntries.push({ rel: 'home-studio-panel.js', fullPath: studioPath });
@@ -575,6 +581,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         }
         if (hasStorage) parts.push(stripNodeCjs(fs.readFileSync(storagePath, 'utf8')));
         if (hasExpand) parts.push(stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(expandPath, 'utf8'))));
+        if (hasModelsChart) parts.push(stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(modelsChartPath, 'utf8'))));
         let studioSrc = stripNodeCjs(minifyEmbeddedCssTemplate(fs.readFileSync(studioPath, 'utf8')))
           .replace(
             "const loadRuntimeMod = (key, relPath) => G[key] || (typeof require === 'function' ? (() => { try { return require(relPath); } catch { return null; } })() : null);",
@@ -618,7 +625,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
           if (/^(?:devtools:\\/\\/|(?:data|chrome(?:-extension)?|edge|blob|plugin):)/i.test(String(W.location?.href || ''))) return R(!1, 'skipped-non-host');
           const a = W.__agPrism || W.__agClaudeStyle, M = () => G[K] || W[K] || G[L] || W[L], S = (f) => T(() => (a?.syncHomeStudio || (f && a?.sync))?.call(a)), lc = a?.getState?.()?.cfg;
           if (lc && typeof lc === 'object' && (lc.homeLayout || lc.homeMode || 'studio') !== 'studio') {
-            T(() => { const p = '.ag-cs-home-'; a?.detachHomeStudio?.(); D.getElementById?.('ag-prism-studio-v101-css')?.remove?.(); D.querySelectorAll?.(p + 'panel-seat,' + p + 'panel')?.forEach?.((n) => n.remove()); D.documentElement?.removeAttribute?.('data-ag-prism-scope'); for (const o of [W, G]) { delete o[K]; delete o[L]; delete o.__agPrismHomeStorage; delete o.__agPrismHomeExpand; delete o.__agPrismHomeI18n; } });
+            T(() => { const p = '.ag-cs-home-'; a?.detachHomeStudio?.(); D.getElementById?.('ag-prism-studio-v101-css')?.remove?.(); D.querySelectorAll?.(p + 'panel-seat,' + p + 'panel')?.forEach?.((n) => n.remove()); D.documentElement?.removeAttribute?.('data-ag-prism-scope'); for (const o of [W, G]) { delete o[K]; delete o[L]; delete o.__agPrismHomeStorage; delete o.__agPrismHomeExpand; delete o.__agPrismHomeModelsChart; delete o.__agPrismHomeI18n; } });
             return R(!0, 'off', { skippedByLiveCfg: !0 });
           }
           if (typeof targetI18n < 'u' && targetI18n) {

@@ -4377,10 +4377,11 @@ test('Home Studio labels retained session usage as history across all 9 locales 
     // 3) Static source redlines & preserved exports
     assert.equal(typeof homeStudioPanel.hasPersistedTokens, 'function', 'hasPersistedTokens export must remain intact');
     const hspSrc = fs.readFileSync(require.resolve('../home-studio-panel.js'), 'utf8');
+    const chartSrc = fs.readFileSync(require.resolve('../src/runtime/home-studio-models-chart.js'), 'utf8');
     assert.equal(hspSrc.includes('⇄'), false, 'Session scope toggle must use inline SVG instead of Unicode ⇄');
     assert.ok(hspSrc.includes('M7 10h14l-4-4m0 8H3l4 4'));
     assert.ok(hspSrc.includes("'aria-hidden', 'true'") && hspSrc.includes("'aria-pressed'"));
-    assert.ok(hspSrc.includes(':focus-visible{outline:2px solid var(--_a)'));
+    assert.ok((hspSrc + '\n' + chartSrc).includes(':focus-visible{outline:2px solid var(--_a)'));
     assert.ok(hspSrc.includes('ag-prism:homeSessionScope.v1'));
     assert.equal(hspSrc.includes("lang === 'yue'"), false, 'home-studio-panel.js must not reintroduce legacy yue branches');
   } finally {

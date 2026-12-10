@@ -692,7 +692,7 @@ test('Issue #350 (Bug 3): Studio Home reserves 68px top clearance below floating
   assert.ok(flat.indexOf(crabRule) > flat.indexOf(studioRule), 'has-crab padding-bottom override must appear after base Studio Home padding-block rule');
 });
 
-test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads new language immediately, and includes en fallback under auto within 72 KB budget', () => {
+test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads new language immediately, and includes en fallback under auto within 84 KB budget', () => {
   const spec = cdp.findChannel('homeStudio');
   assert.ok(spec, 'homeStudio channel spec must exist');
   assert.ok(spec.configKeys.includes('language'), 'homeStudio.configKeys must include language');
@@ -704,12 +704,12 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
   assert.equal(spec.cfgSig({ homeLayout: 'classic', language: 'zh-CN' }), 'off');
   assert.equal(new Set([sigEn, sigZh, sigJa, sigAuto]).size, 4, 'homeStudio cfgSig must vary with language');
 
-  // All 10 locales (including auto with dual-slice fallback) must remain <= 73,728 B (72 KB)
+  // All 10 locales (including auto with dual-slice fallback) must remain <= 86,016 B (84 KB)
   const hashes = new Map();
   for (const loc of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
     const expr = cdp.buildHomeStudioChannelExpression({ ...cdp.DEFAULT_CONFIG, homeLayout: 'studio', language: loc }, { noDiskCache: true });
     const bytes = Buffer.byteLength(expr, 'utf8');
-    assert.ok(bytes > 0 && bytes <= 73_728, `homeStudio (${loc}) must be <= 73,728 B, got ${bytes} B`);
+    assert.ok(bytes > 0 && bytes <= 86_016, `homeStudio (${loc}) must be <= 86,016 B, got ${bytes} B`);
     const hm = /^\/\*#h:([A-Za-z0-9._-]+)\*\//.exec(expr);
     assert.ok(hm && hm[1], `homeStudio (${loc}) must carry /*#h:...*/ header`);
     hashes.set(loc, hm[1]);
@@ -730,7 +730,7 @@ test('Ch12 homeStudio tracks language in cfgSig & expression hash, hot-reloads n
     });
     const autoExpr = autoBuilders.buildHomeStudioChannelExpression({ homeLayout: 'studio', language: 'auto' });
     const autoBytes = Buffer.byteLength(autoExpr, 'utf8');
-    assert.ok(autoBytes <= 73_728, `auto (${sysLoc}) must be <= 73,728 B, got ${autoBytes} B`);
+    assert.ok(autoBytes <= 86_016, `auto (${sysLoc}) must be <= 86,016 B, got ${autoBytes} B`);
     if (sysLoc === 'ja-JP') {
       const sbAuto = {
         document: { documentElement: { removeAttribute() {} }, getElementById: () => null, querySelectorAll: () => [] },
