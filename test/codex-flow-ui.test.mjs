@@ -54,7 +54,13 @@ function createTestEnv() {
     return el;
   };
   doc.createElement = (tag) => enhance(origCreate(tag));
-  doc.createElementNS = (_ns, tag) => enhance(origCreate(tag));
+  doc.createElementNS = (ns, tag) => {
+    const el = enhance(origCreate(tag));
+    if (ns === 'http://www.w3.org/2000/svg') {
+      Object.defineProperty(el, 'className', { get() { return el.getAttribute('class') || ''; }, configurable: true });
+    }
+    return el;
+  };
   enhance(doc.documentElement);
   enhance(doc.head);
   enhance(doc.body);

@@ -476,7 +476,7 @@
       });
       toggleBtn.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
       toggleBtn.appendChild(mk('span', '', tr('galleryCount', { n: items.length })));
-      const chev = mkSvg(doc, ICONS.chev, 13); chev.className = 'ag-cf-gal-chev';
+      const chev = mkSvg(doc, ICONS.chev, 13); chev.setAttribute('class', 'ag-cf-gal-chev');
       toggleBtn.appendChild(chev);
       rootEl.appendChild(toggleBtn);
 

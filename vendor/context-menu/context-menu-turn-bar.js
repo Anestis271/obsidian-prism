@@ -178,7 +178,7 @@
         btn.appendChild(mk('span', 'ag-cs-ctx-lbl', label));
         if (subItems?.length) {
           const ch = mkSvg(doc, 'chevRight', 13);
-          ch.className = 'ag-cs-ctx-chev';
+          ch.setAttribute('class', 'ag-cs-ctx-chev');
           btn.appendChild(ch);
           const openSub = () => {
             closeSubmenu();
@@ -199,7 +199,10 @@
             const br = btn.getBoundingClientRect?.() || { top: mr.top };
             const vw = Number(win?.innerWidth) || 1280, vh = Number(win?.innerHeight) || 800;
             const sw = sub.getBoundingClientRect?.()?.width || 210, sh = sub.getBoundingClientRect?.()?.height || 136;
-            const left = (mr.right + 4 + sw <= vw - 8) ? mr.right + 4 : Math.max(8, mr.left - sw - 4);
+            const mLeft = parseFloat(menu.style?.left); const mW = menu.offsetWidth || mr.width || 228;
+            const anchorLeft = Number.isFinite(mLeft) ? mLeft : mr.left;
+            const anchorRight = Number.isFinite(mLeft) ? mLeft + mW : mr.right;
+            const left = (anchorRight + 6 + sw <= vw - 8) ? anchorRight + 6 : Math.max(8, anchorLeft - sw - 6);
             const top = Math.max(8, Math.min(br.top - 4, vh - sh - 8));
             if (sub.style) { sub.style.left = Math.round(left) + 'px'; sub.style.top = Math.round(top) + 'px'; }
             activeSubmenu = sub;
@@ -265,11 +268,34 @@
       return menu;
     }
 
+    function resolveToolbarMount(toolbarEl) {
+      const kids = toolbarEl?.children;
+      if (kids && kids.length) {
+        for (let i = 0; i < kids.length; i++) {
+          const ch = kids[i];
+          if (!ch || ch.tagName !== 'DIV' || ch.getAttribute?.('data-ag-owned') === '1') continue;
+          const cls = typeof ch.className === 'string' ? ch.className : '';
+          if (/\bflex\b/.test(cls) && !/\bflex-col\b/.test(cls)) {
+            const tsSpan = [...(ch.children || [])].find((n) => n && n.tagName === 'SPAN' && !n.getAttribute?.('data-ag-owned'));
+            return { host: ch, before: tsSpan || null };
+          }
+        }
+      }
+      return { host: toolbarEl, before: null };
+    }
+
     function syncToolbar(toolbarEl) {
       if (dead || !toolbarEl || toolbarEl.isConnected === false) return;
+      const { host, before } = resolveToolbarMount(toolbarEl);
       const hasDiff = hasTurnFileChanges(toolbarEl, win);
       let diffBtn = toolbarEl.querySelector?.('[data-ag-turn-act="turn-diff"]');
       let moreBtn = toolbarEl.querySelector?.('[data-ag-turn-act="more"]');
+
+      const mountNode = (node, ref) => {
+        if (ref && ref.parentNode === host && isFn(host.insertBefore)) host.insertBefore(node, ref);
+        else if (before && before.parentNode === host && isFn(host.insertBefore)) host.insertBefore(node, before);
+        else host.appendChild(node);
+      };
 
       if (hasDiff) {
         if (!diffBtn) {
@@ -293,9 +319,9 @@
               for (let i = 0; i < chips.length; i++) chips[i].click?.();
             }
           });
-          if (moreBtn && moreBtn.parentNode === toolbarEl && isFn(toolbarEl.insertBefore)) toolbarEl.insertBefore(diffBtn, moreBtn);
-          else toolbarEl.appendChild(diffBtn);
+          mountNode(diffBtn, moreBtn);
         } else {
+          if (diffBtn.parentNode !== host) mountNode(diffBtn, moreBtn);
           diffBtn.setAttribute('title', tr('openTurnDiff'));
           diffBtn.setAttribute('aria-label', tr('openTurnDiff'));
           const lbl = diffBtn.querySelector?.('span');
@@ -315,8 +341,9 @@
         moreBtn.setAttribute('aria-label', tr('moreActions'));
         moreBtn.appendChild(mkSvg(doc, 'more', 15));
         moreBtn.addEventListener('click', (ev) => { stopEv(ev); openUpwardMenu(toolbarEl, moreBtn); });
-        toolbarEl.appendChild(moreBtn);
+        mountNode(moreBtn, null);
       } else {
+        if (moreBtn.parentNode !== host) mountNode(moreBtn, null);
         moreBtn.setAttribute('title', tr('moreActions'));
         moreBtn.setAttribute('aria-label', tr('moreActions'));
       }

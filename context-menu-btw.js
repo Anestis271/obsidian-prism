@@ -295,7 +295,8 @@
       const [vw, vh] = vp(), mr = menuEl.getBoundingClientRect?.() || { left: 80, right: 320, top: 80 };
       const ar = anchorBtn.getBoundingClientRect?.() || { top: mr.top }, sr = sub.getBoundingClientRect?.();
       const sw = Math.round(sr?.width > 0 ? sr.width : 210), sh = Math.round(sr?.height > 0 ? sr.height : subList.length * 36 + 12);
-      const left = mr.right + 4 + sw <= vw - 8 ? mr.right + 4 : Math.max(8, mr.left - sw - 4);
+      const mLeft = lastPos ? lastPos.left : mr.left, mRight = lastPos ? lastPos.left + lastPos.width : mr.right;
+      const left = mRight + 6 + sw <= vw - 8 ? mRight + 6 : Math.max(8, mLeft - sw - 6);
       const top = Math.max(8, Math.min(ar.top - 4, vh - sh - 8));
       if (sub.style) Object.assign(sub.style, { left: Math.round(left) + 'px', top: Math.round(top) + 'px' });
       submenuEl = sub;
@@ -352,7 +353,7 @@
       for (const row of rows) {
         const btn = mkRowBtn(row, 15), idx = items.length;
         if (row.submenu?.length) {
-          const ch = mkSvg('chev', 13); ch.className = 'ag-cs-ctx-chev'; btn.appendChild(ch);
+          const ch = sa(mkSvg('chev', 13), { class: 'ag-cs-ctx-chev' }); btn.appendChild(ch);
           btn.setAttribute('aria-haspopup', 'menu');
           btn.onmouseenter = () => { setActive(idx); openSub(btn, row.submenu); };
           btn.addEventListener('click', (e) => { stop(e); openSub(btn, row.submenu); });
@@ -366,8 +367,8 @@
       (getPortal() || doc.body).appendChild(el);
       menuEl = el;
       const [vw, vh] = vp(), rc = el.getBoundingClientRect?.();
-      const w = Math.round((rc?.width > 0 ? rc.width : el.offsetWidth) || 248);
-      const h = Math.round((rc?.height > 0 ? rc.height : el.offsetHeight) || (rows.length * 38 + (qaList.length ? 48 : 16)));
+      const w = Math.round((el.offsetWidth > 0 ? el.offsetWidth : rc?.width) || 248);
+      const h = Math.round((el.offsetHeight > 0 ? el.offsetHeight : rc?.height) || (rows.length * 38 + (qaList.length ? 48 : 16)));
       const fit = (v, sz, lim) => { const n = +v || 0, f = n + sz + 8 > lim; return [Math.round(Math.max(8, Math.min(f ? n - sz : n, Math.max(8, lim - sz - 8)))), f]; };
       const [left, flipX] = fit(x, w, vw), [top, flipY] = fit(y, h, vh);
       if (flipY) el.setAttribute('data-ag-ctx-dir', 'up');

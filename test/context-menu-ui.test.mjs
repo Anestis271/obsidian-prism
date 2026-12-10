@@ -34,7 +34,7 @@ function createCtxUiEnv({ lang = 'zh-CN', innerWidth = 1280, innerHeight = 800 }
     const origSetAttr = el.setAttribute.bind(el);
     el.setAttribute = (k, v) => {
       origSetAttr(k, v);
-      if (k === 'class') el.className = String(v);
+      if (k === 'class' && !el._isSvg) el.className = String(v);
     };
     const origQsa = el.querySelectorAll.bind(el);
     el.querySelectorAll = (sel) => {
@@ -83,7 +83,15 @@ function createCtxUiEnv({ lang = 'zh-CN', innerWidth = 1280, innerHeight = 800 }
   };
 
   doc.createElement = (tag) => enhance(origCreate(tag));
-  doc.createElementNS = (_ns, tag) => enhance(origCreate(tag));
+  doc.createElementNS = (ns, tag) => {
+    const el = enhance(origCreate(tag));
+    if (ns === 'http://www.w3.org/2000/svg') {
+      el._isSvg = true;
+      // Mirror Chromium SVGElement.prototype.className (read-only SVGAnimatedString getter)
+      Object.defineProperty(el, 'className', { get() { return el.getAttribute('class') || ''; }, configurable: true });
+    }
+    return el;
+  };
   enhance(doc.documentElement);
   enhance(doc.head);
   enhance(doc.body);
@@ -277,7 +285,7 @@ test('3. Per-turn footer bar: conditional [Turn Diff] only when files modified +
   const conv = mk('div');
   conv.setAttribute('data-testid', 'conversation-view');
 
-  // Turn A: pure Q&A (no file edits)
+  // Turn A: pure Q&A (no file edits) with real Antigravity flex-col outer + inner horizontal row + timestamp span
   const turnA = mk('div');
   turnA.setAttribute('data-testid', 'conversation-turn');
   const respA = mk('div');
@@ -285,6 +293,16 @@ test('3. Per-turn footer bar: conditional [Turn Diff] only when files modified +
   respA.textContent = 'Pure explanation answer.';
   const barA = mk('div');
   barA.setAttribute('data-testid', 'cascade-system-message-toolbar');
+  barA.setAttribute('class', 'flex flex-col px-2');
+  const barARow = mk('div');
+  barARow.setAttribute('class', '-mx-1 flex flex-wrap items-center gap-x-1 pt-3');
+  const barANative = mk('div');
+  barANative.setAttribute('class', 'flex shrink-0 items-center');
+  const barATs = mk('span');
+  barATs.textContent = '8m ago';
+  barARow.appendChild(barANative);
+  barARow.appendChild(barATs);
+  barA.appendChild(barARow);
   turnA.appendChild(respA);
   turnA.appendChild(barA);
 
@@ -331,9 +349,12 @@ test('3. Per-turn footer bar: conditional [Turn Diff] only when files modified +
 
   ctl.sync({ enabled: true });
 
-  // Turn A: strictly NO [Turn Diff], ONLY [...]
+  // Turn A: strictly NO [Turn Diff], ONLY [...] mounted inline inside inner flex row before timestamp span
   assert.equal(barA.querySelector('[data-ag-turn-act="turn-diff"]'), null, 'Pure Q&A turn must NOT show [Turn Diff]');
-  assert.ok(barA.querySelector('[data-ag-turn-act="more"]'), 'Pure Q&A turn must mount [...]');
+  const moreBtnA = barA.querySelector('[data-ag-turn-act="more"]');
+  assert.ok(moreBtnA, 'Pure Q&A turn must mount [...]');
+  assert.equal(moreBtnA.parentNode, barARow, '[...] must mount inline inside inner horizontal flex row (not wrapped onto second row)');
+  assert.equal(barARow.children.indexOf(moreBtnA) < barARow.children.indexOf(barATs), true, '[...] must sit before timestamp span on same baseline');
 
   // Turn B & Turn C: BOTH [Turn Diff] and [...]
   const diffBtnB = barB.querySelector('[data-ag-turn-act="turn-diff"]');
