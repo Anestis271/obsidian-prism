@@ -245,6 +245,9 @@ export const WORKBENCH_I18N = {
   expandAll: ['全部展开', '全部展開', 'Expand', 'すべて展開', '모두 펼치기', 'Expandir', 'Tout déplier', 'Aufklappen'],
   collapseAll: ['全部折叠', '全部摺疊', 'Collapse', 'すべて閉じる', '모두 접기', 'Contraer', 'Tout replier', 'Zuklappen'],
   copyPath: ['复制路径', '複製路徑', 'Path', 'パス', '경로', 'Ruta', 'Chemin', 'Pfad'],
+  fullWidth: ['铺满宽屏', '鋪滿寬屏', 'Full width', 'ワイド表示', '전체 너비', 'Ancho completo', 'Pleine largeur', 'Volle Breite'],
+  narrowWidth: ['舒适居中', '舒適置中', 'Comfortable width', '標準幅', '편한 너비', 'Ancho comodo', 'Largeur confortable', 'Lesebreite'],
+  openEditor: ['在编辑器打开', '在編輯器開啟', 'Open in editor', 'エディタで開く', '편집기에서 열기', 'Abrir en editor', 'Ouvrir dans editeur', 'Im Editor oeffnen'],
 };
 for (const [k, v] of Object.entries(WORKBENCH_I18N_TR)) { if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v); }
 
@@ -422,7 +425,42 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     readSvgDimensionsFromElement,
   } = createWorkbenchSvgTools({ triggerBlobDownload, showToast, tr });
 
-  const mdStageApi = createWorkbenchMdStage({ el, tr, copyPlainText, showToast, formatBytes });
+  function isTrustedParentOrigin(raw) {
+    try {
+      const u = new URL(String(raw || ''));
+      if (!u.origin || u.origin === 'null') return '';
+      if (u.protocol === 'vscode-file:' || u.protocol === 'app:') return u.origin;
+      if ((u.protocol === 'http:' || u.protocol === 'https:') && /^(?:127\.0\.0\.1|localhost|\[::1\])$/i.test(u.hostname)) return u.origin;
+    } catch {}
+    return '';
+  }
+
+  function resolveParentOrigin() {
+    const cands = [
+      typeof location !== 'undefined' && location.ancestorOrigins ? location.ancestorOrigins[0] : '',
+      urlQs.get('parentOrigin') || '',
+      typeof document !== 'undefined' ? document.referrer : '',
+    ];
+    for (const c of cands) {
+      const ok = isTrustedParentOrigin(c);
+      if (ok) return ok;
+    }
+    return '';
+  }
+
+  function postToParent(msg) {
+    try {
+      if (!window.parent || window.parent === window) return;
+      const origin = resolveParentOrigin();
+      if (origin) window.parent.postMessage(msg, origin);
+      else if (typeof location === 'undefined' || !location.protocol || location.protocol === 'about:') window.parent.postMessage(msg, '*');
+    } catch {}
+  }
+
+  const mdStageApi = createWorkbenchMdStage({
+    el, tr, copyPlainText, showToast, formatBytes,
+    onOpenExternal: () => postToParent({ type: 'ag-prism-workbench-aux-action', action: 'open-editor', path: state.path }),
+  });
   const svgStageApi = createWorkbenchSvgStage({
     el,
     tr,
@@ -1497,6 +1535,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   // Live theme / language / payload hot-sync via postMessage (strictly parent-frame only)
   window.addEventListener('message', (ev) => {
     if (!ev || (typeof window.parent !== 'undefined' && ev.source !== window.parent)) return;
+    const expectedOrigin = resolveParentOrigin();
+    if (expectedOrigin && ev.origin !== expectedOrigin) return;
     const d = ev.data;
     if (!d || typeof d !== 'object') return;
 
@@ -1531,6 +1571,13 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       return;
     }
 
+    if (d.type === 'ag-prism-workbench-command') {
+      if (d.action === 'toggle-source') state.cleanupFn?.setMode?.();
+      else if (d.action === 'toggle-toc') state.cleanupFn?.toggleToc?.();
+      else if (d.action === 'toggle-width') state.cleanupFn?.toggleWidth?.();
+      return;
+    }
+
     if (d.type === 'ag-prism-workbench-sync') {
       let needRemount = false;
       const prevLang = state.lang;
@@ -1541,6 +1588,17 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (d.corners) state.corners = d.corners;
       if (d.lang) state.lang = d.lang;
       if (d.title) state.name = d.title;
+      if (d.cssVariables && typeof d.cssVariables === 'object') {
+        const cv = d.cssVariables;
+        for (const [k, v] of Object.entries(cv)) {
+          if (typeof k === 'string' && k.startsWith('--')) htmlEl.style.setProperty(k, String(v));
+        }
+        if (cv['--ag-cs-tonal-0']) htmlEl.style.setProperty('--wb-bg', String(cv['--ag-cs-tonal-0']));
+        if (cv['--ag-cs-tonal-1']) htmlEl.style.setProperty('--wb-surface', String(cv['--ag-cs-tonal-1']));
+        if (cv['--ag-cs-tonal-2']) htmlEl.style.setProperty('--wb-panel', String(cv['--ag-cs-tonal-2']));
+        if (cv['--ag-cs-tonal-3']) htmlEl.style.setProperty('--wb-elevated', String(cv['--ag-cs-tonal-3']));
+        if (cv['--font-sans']) htmlEl.style.setProperty('--wb-font-sans', String(cv['--font-sans']));
+      }
 
       if (d.kind && d.kind !== state.kind) {
         state.kind = d.kind;
@@ -1581,6 +1639,41 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (nextRaw.includes('<svg') && state.kind !== 'svg') state.kind = 'mermaid';
       void mountCurrentResource();
     }
+  });
+
+  window.addEventListener('contextmenu', (ev) => {
+    if (!ev || ev.shiftKey || ev.defaultPrevented || state.kind !== 'markdown' || !window.parent || window.parent === window) return;
+    const t = ev.target && ev.target.nodeType === 1 ? ev.target : ev.target?.parentElement;
+    if (!t) return;
+    const linkEl = t.closest?.('a[href]');
+    const codeEl = !linkEl ? t.closest?.('pre code, pre, .wb-md-code-wrap') : null;
+    const href = linkEl ? String(linkEl.getAttribute('href') || '').trim() : '';
+    let codeText = '', codeLang = '';
+    if (codeEl) {
+      const ce = codeEl.classList?.contains?.('wb-md-code-wrap') ? codeEl.querySelector('code') || codeEl : codeEl;
+      codeText = String(ce?.textContent || '');
+      codeLang = String(codeEl.querySelector?.('.wb-md-code-lang')?.textContent || '').trim().toLowerCase();
+    }
+    let selectedText = '';
+    try { selectedText = String(window.getSelection?.()?.toString?.() || '').trim(); } catch {}
+    const mdState = state.cleanupFn?.getState?.() || null;
+    ev.preventDefault();
+    postToParent({
+      type: 'ag-prism-workbench-contextmenu',
+      path: state.path,
+      title: state.name || state.path,
+      clientX: ev.clientX,
+      clientY: ev.clientY,
+      contextKind: href ? 'link' : codeText ? 'code-block' : 'preview',
+      selectedText,
+      codeText,
+      codeLang,
+      href,
+      markdownText: mdState?.rawText || state.rawContent || state.textBuffer || '',
+      isSourceMode: mdState?.mode === 'source',
+      canToggleWidth: Boolean(mdState?.canToggleWidth),
+      widthMode: mdState?.widthMode || 'centered',
+    });
   });
 
   void mountCurrentResource();

@@ -23,8 +23,10 @@
   };
   const ICON_RULES = [
     [/paste/i, 'clipboard'], [/copy/i, 'copy'], [/fork/i, 'git-fork'], [/diff/i, 'diff'],
-    [/quote/i, 'quote'], [/btw/i, 'btw'], [/export|markdown/i, 'markdown'], [/share|save/i, 'share'],
-    [/slash|compact|learn|grill|plan/i, 'slash'], [/delete|clear|close/i, 'trash'],
+    [/quote/i, 'quote'], [/btw/i, 'btw'], [/source/i, 'togglePreviewSource'], [/external|openlink/i, 'openExternal'],
+    [/toc/i, 'toc'], [/width/i, 'widthToggle'], [/exitfull/i, 'exitFullscreen'], [/export/i, 'exportMd'],
+    [/markdown/i, 'markdown'], [/save/i, 'save'], [/share/i, 'share'], [/lightbox/i, 'eye'], [/link/i, 'link'],
+    [/slash|compact|learn|grill/i, 'slash'], [/plan/i, 'plan'], [/delete|clear|close/i, 'trash'],
     [/fullscreen|maximize/i, 'maximize'], [/new/i, 'plus'],
   ];
 
@@ -329,7 +331,7 @@
         const zm = zonesMod();
         const ctx = opts.ctx || (zm?.detectContextZone && opts.target ? zm.detectContextZone(opts.target, sel, { doc, win }) : null);
         spec = (ctx && zm?.buildMenuSpec)
-          ? zm.buildMenuSpec(ctx, { doc, win, cfg: { language: lang }, triggerBtw, onToast: showToast, portal: getPortal(), onSidebarAction: env.onSidebarAction, onAuxAction: env.onAuxAction })
+          ? zm.buildMenuSpec(ctx, { doc, win, cfg: { language: lang }, triggerBtw, onToast: showToast, portal: getPortal(), onSidebarAction: env.onSidebarAction, onAuxAction: env.onAuxAction || win?.__agPrismOmni?.handleAuxAction })
           : fallbackSpec(sel);
       }
       if (!spec) return null;
@@ -337,7 +339,8 @@
 
       const el = mkBox('ag-cs-ctx-menu', { tabindex: '-1', 'data-ag-cs-ctx-mode': sel ? 'selection' : 'plain', 'data-ag-cs-ctx-zone': activeZone, 'data-ag-cs-ctx-lang': lang });
       const qaList = Array.isArray(spec.quickActions) ? spec.quickActions.slice(0, 4) : [];
-      const rows = Array.isArray(spec.items) ? spec.items.slice(0, 5) : [];
+      const qaIds = new Set(qaList.map((q) => q.id));
+      const rows = (Array.isArray(spec.items) ? spec.items : []).filter((r) => r && !qaIds.has(r.id)).slice(0, 5);
       items = [];
       if (qaList.length) {
         const rail = sa(mk('div'), { class: 'ag-cs-ctx-rail', role: 'group' });

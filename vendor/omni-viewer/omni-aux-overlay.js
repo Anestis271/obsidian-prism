@@ -218,6 +218,10 @@
       if (!rec || !rec.bar) return;
       const s = strings || getStrings();
       const isAuto = isAutoPreviewFilePath(rec.filePath);
+      const hideOuterBar = Boolean(isAuto && rec.activeMode === 'workbench');
+      rec.bar.hidden = hideOuterBar;
+      if (hideOuterBar) rec.layer?.setAttribute?.('data-aux-single-bar', '1');
+      else rec.layer?.removeAttribute?.('data-aux-single-bar');
       if (rec.btnWb) rec.btnWb.textContent = isAuto ? s.omniViewPreview : s.omniViewWorkbench;
       if (rec.btnRaw) rec.btnRaw.textContent = isAuto ? s.omniViewSource : s.omniViewRaw;
       if (rec.sizeBlocked && rec.activeMode === 'raw') {

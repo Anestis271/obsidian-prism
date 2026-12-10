@@ -428,3 +428,72 @@ test('6. P1 regressions: clearComposer (win, doc, ed, ""), diffWithClipboard rea
   imgSpec.items.find((it) => it.id === 'openImageLightbox').run();
   assert.equal(thumbBtn.clicked, 1);
 });
+
+test('7. Global 0-duplicate quickActions vs items across all 4 zones & MD aux 4-state honest actions', async () => {
+  const zones = loadZones();
+  const { doc, root } = makeDoc();
+  const writes = [];
+  const toasts = [];
+  const saved = [];
+  const auxActions = [];
+  const fakeWin = {
+    navigator: { clipboard: { async writeText(v) { writes.push(v); } } },
+    __agPrismArtifactPolish: {
+      canToggleWidth: () => true,
+      getWidthMode: () => 'centered',
+      toggleWidth: () => 'full',
+      toggleToc: () => auxActions.push('art-toc'),
+      getTitle: () => 'Spec Plan',
+      extractMarkdown: () => '# Spec Plan\n\nBody text.',
+    },
+  };
+  const fakeShare = {
+    async saveCodeBlockToFile(text, opts) { saved.push({ text, opts }); return { ok: true }; },
+  };
+  const env = {
+    doc, win: fakeWin, share: fakeShare, cfg: { language: 'zh-CN' },
+    onToast: (m, t) => toasts.push({ m, t }),
+    onAuxAction: (a, c) => { auxActions.push([a, c.kind]); return true; },
+  };
+
+  // Strict 0 duplicate action IDs between quickActions & items on all 4 zones
+  const allCtxs = [
+    { zone: 'conversation', kind: 'message-bubble', messageText: 'hi', turns: [{ role: 'user', text: 'hi' }], target: doc.body },
+    { zone: 'conversation', kind: 'code-block', codeText: 'const a = 1;', codeLang: 'js', target: doc.body },
+    { zone: 'sidebar', kind: 'session-item', cascadeId: 'c1', title: 'S1', target: doc.body },
+    { zone: 'sidebar', kind: 'project-row', filePath: 'C:/repo', target: doc.body },
+    { zone: 'composer', kind: 'composer', editor: makeNode('textarea', { value: 'abc' }), hasSelection: true, hasText: true, target: doc.body },
+    { zone: 'aux', kind: 'aux-tab', tabId: 't1', tabTitle: 'Doc.md', target: doc.body },
+    { zone: 'aux', kind: 'aux-preview', isArtifact: true, previewText: 'Body', target: doc.body },
+  ];
+  for (const ctx of allCtxs) {
+    const spec = zones.buildMenuSpec(ctx, env);
+    const qIds = new Set(spec.quickActions.map((q) => q.id));
+    for (const it of spec.items) assert.equal(qIds.has(it.id), false, `${ctx.zone}/${ctx.kind} duplicated ${it.id}`);
+  }
+
+  // Native Artifact blank menu: hides dead workspace actions, shows width + fullscreen flip + real .md export & toast
+  const fsBtn = makeNode('button', { 'data-testid': 'toggle-maximize-pane', 'aria-label': 'Restore Pane' });
+  root.appendChild(fsBtn);
+  const artView = makeNode('div', { 'data-testid': 'artifact-view' });
+  const auxBody = makeNode('div', { 'data-side-panel-body': '1' }, 'Rendered text');
+  artView.appendChild(auxBody);
+  root.appendChild(artView);
+
+  const artCtx = zones.detectContextZone(auxBody, '', { doc, win: fakeWin });
+  assert.equal(artCtx.isArtifact, true);
+  assert.equal(artCtx.isWorkspaceFile, false);
+  const artSpec = zones.buildMenuSpec(artCtx, env);
+  assert.equal(artSpec.items.some((i) => i.id === 'togglePreviewSource' || i.id === 'openExternal'), false, 'Artifact must hide source/external actions');
+  assert.equal(artSpec.quickActions.find((q) => q.id === 'toggleFullscreen')?.label, '退出全屏');
+  assert.ok(artSpec.quickActions.some((q) => q.id === 'widthToggle'));
+  await artSpec.items.find((i) => i.id === 'exportMarkdown').run();
+  assert.equal(saved[0].opts.filename, 'Spec Plan.md');
+  assert.equal(saved[0].text, '# Spec Plan\n\nBody text.');
+  assert.equal(toasts[toasts.length - 1].t, 'ok');
+
+  // Workspace MD file menu keeps togglePreviewSource & openExternal
+  const wsSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-preview', isWorkbenchMd: true, isWorkspaceFile: true, filePath: 'D:/repo/README.md', markdownText: '# Hello', target: doc.body }, env);
+  assert.equal(wsSpec.items.some((i) => i.id === 'togglePreviewSource'), true);
+  assert.equal(wsSpec.items.some((i) => i.id === 'openExternal'), true);
+});

@@ -246,6 +246,57 @@ test('M5 Stage 1: Editorial Markdown Stage supports frontmatter, alerts, tables,
   }
 });
 
+test('M5 Stage 1b: MD snake_case guard, strict frontmatter, nested lists, images & line-numbered source', () => {
+  const doc = createMiniDom();
+  const prevDoc = globalThis.document;
+  globalThis.document = doc;
+  try {
+    const h = makeHelpers(doc);
+    const mdApi = createWorkbenchMdStage(h);
+    const toolsEl = doc.createElement('div');
+    const stageEl = doc.createElement('div');
+
+    // Horizontal rule --- followed by prose must NOT fold as frontmatter
+    const hrRes = mdApi.splitFrontmatter('---\n\nJust a regular paragraph with a: colon.\n---\nNext section');
+    assert.equal(hrRes.fmEntries.length, 0, 'non-YAML --- section must not fold as frontmatter');
+
+    const mdSample = [
+      '# Section A',
+      'Use `my_var_name` and plain snake_case_identifier without italics, plus _real_ emphasis.',
+      '![Safe Diagram](https://example.com/a.png) and ![Evil](javascript:alert(1))',
+      '- Parent item',
+      '  - Nested child item',
+      '```js',
+      '  const x = 1;',
+      '```',
+      '## Section B',
+    ].join('\n');
+
+    const cleanup = mdApi.mountMarkdownStage({
+      rawText: mdSample,
+      state: { meta: { size: mdSample.length }, truncated: false, nextOffset: 0 },
+      toolsEl, stageEl, setMetaPills: h.setMetaPills,
+    });
+    const ems = stageEl.querySelectorAll('.wb-md-em');
+    assert.equal(ems.length, 1, 'snake_case_identifier must not trigger <em> while _real_ does');
+    assert.equal(ems[0].textContent, 'real');
+    const imgs = stageEl.querySelectorAll('.wb-md-img');
+    assert.equal(imgs.length, 1, 'only safe image URL renders');
+    assert.equal(imgs[0].src, 'https://example.com/a.png');
+    const lists = stageEl.querySelectorAll('.wb-md-list');
+    assert.ok(lists.length >= 2 && lists[1].parentNode?.tagName === 'LI', 'nested list must render nested <ul> inside parent <li>');
+    assert.equal(stageEl.querySelector('.wb-md-code-pre').getAttribute('data-wrap'), '0', 'code blocks default to wrap=0 horizontal scroll');
+    assert.ok(stageEl.querySelector('.wb-md-src-gutter'), 'source mode must include line-number gutter');
+    cleanup.toggleToc();
+    assert.equal(stageEl.querySelector('.wb-md-toc-pop').hidden, false);
+    cleanup.toggleWidth();
+    assert.equal(stageEl.querySelector('.wb-md-canvas').getAttribute('data-width'), 'full');
+    cleanup();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});
+
 test('M5 Stage 2: SVG Artboard + Floating HUD + ?embed=aux & complete pointer/RO cleanup', async () => {
   const doc = createMiniDom();
   const prevDoc = globalThis.document;

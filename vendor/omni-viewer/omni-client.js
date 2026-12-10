@@ -774,6 +774,7 @@
         ['accent', vs.accent], ['corners', vs.corners], ['lang', vs.lang],
       ];
       if (opts.embed) pairs.push(['embed', String(opts.embed)]);
+      if (W?.location?.origin && W.location.origin !== 'null') pairs.push(['parentOrigin', String(W.location.origin)]);
       if (opts.name) pairs.push(['name', String(opts.name)]);
       if (opts.lineStart) pairs.push(['lineStart', String(opts.lineStart)]);
       if (opts.lineEnd) pairs.push(['lineEnd', String(opts.lineEnd)]);
@@ -784,11 +785,25 @@
       return `${meta.baseUrl}/viewer?${qs}${hash}`;
     }
 
+    function readHostCssVariables() {
+      const out = {};
+      try {
+        const cs = D?.documentElement && typeof W?.getComputedStyle === 'function' ? W.getComputedStyle(D.documentElement) : null;
+        if (!cs) return out;
+        for (const k of ['--ag-cs-tonal-0', '--ag-cs-tonal-1', '--ag-cs-tonal-2', '--ag-cs-tonal-3', '--font-sans', '--ag-prism-bg-popover', '--ag-prism-border-default', '--ag-prism-text-primary']) {
+          const v = String(cs.getPropertyValue(k) || '').trim();
+          if (v) out[k] = v;
+        }
+      } catch (_) {}
+      return out;
+    }
+
     function buildSyncPayload(sessionOverride) {
       const { theme, palette, lightPreset, accent, corners, lang } = readVisualState();
       return {
         type: 'ag-prism-workbench-sync',
         theme, palette, lightPreset, accent, corners, lang,
+        cssVariables: readHostCssVariables(),
         path: sessionOverride?.filePath || '',
         ...(sessionOverride?.lineStart ? { lineStart: sessionOverride.lineStart } : {}),
         ...(sessionOverride?.lineEnd ? { lineEnd: sessionOverride.lineEnd } : {}),
@@ -1224,12 +1239,101 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         else if (ev?.type === 'scroll') scheduleAuxLayoutSync(true);
       }
     }
+    function findMountedAuxRec(ctx) {
+      for (const rec of mountedAuxSwitches) {
+        if (ctx?.target && rec.iframe === ctx.target) return rec;
+        if (ctx?.filePath && rec.filePath === ctx.filePath) return rec;
+      }
+      return Array.from(mountedAuxSwitches).find((r) => r.activeMode === 'workbench' && r.iframe?.isConnected) || null;
+    }
+
+    function handleAuxAction(action, ctx) {
+      if (action === 'toggle-fullscreen') {
+        D?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.click?.();
+        return true;
+      }
+      if (action === 'open-link' && ctx?.href) {
+        void openUrl(ctx.href, 'auto');
+        return true;
+      }
+      if (ctx?.isArtifact) {
+        const artApi = W?.__agPrismArtifactPolish || G.__agPrismArtifactPolish;
+        if (action === 'toggle-toc') { artApi?.toggleToc?.(); return true; }
+        if (action === 'toggle-width') { artApi?.toggleWidth?.(); return true; }
+        return false;
+      }
+      const rec = findMountedAuxRec(ctx);
+      if (action === 'open-editor') {
+        if (rec?.switchMode) { void rec.switchMode(false); return true; }
+        const fp = ctx?.filePath || rec?.filePath || '';
+        if (fp) { void openExternalTarget(fp); return true; }
+        return false;
+      }
+      if (action === 'open-external') {
+        const fp = ctx?.filePath || rec?.filePath || '';
+        if (fp) { void openExternalTarget(fp); return true; }
+        return false;
+      }
+      if (action === 'toggle-source' || action === 'toggle-toc' || action === 'toggle-width') {
+        if (rec?.iframe?.contentWindow && serverMeta?.baseUrl) {
+          try {
+            rec.iframe.contentWindow.postMessage({ type: 'ag-prism-workbench-command', action }, serverMeta.baseUrl);
+            return true;
+          } catch (_) {}
+        }
+        if (action === 'toggle-source' && rec?.switchMode) {
+          void rec.switchMode(rec.activeMode !== 'workbench');
+          return true;
+        }
+      }
+      return false;
+    }
+
     function onWindowMessage(ev) {
-      if (!enabled || !ev || !ev.data || typeof ev.data !== 'object' || !serverMeta?.baseUrl || ev.origin !== serverMeta.baseUrl || ev.data.type !== 'ag-prism-workbench-ready') return;
+      if (!enabled || !ev || !ev.data || typeof ev.data !== 'object' || !serverMeta?.baseUrl || ev.origin !== serverMeta.baseUrl) return;
+      let matchedRec = null;
       for (const rec of mountedAuxSwitches) {
         if (rec.iframe && rec.iframe.isConnected && ev.source === rec.iframe.contentWindow) {
-          rec.iframe.setAttribute('data-wb-ready', '1'); pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath }); return;
+          matchedRec = rec;
+          break;
         }
+      }
+      if (!matchedRec) return;
+      if (ev.data.type === 'ag-prism-workbench-ready') {
+        matchedRec.iframe.setAttribute('data-wb-ready', '1');
+        pushWorkbenchSyncToIframe(matchedRec.iframe, { filePath: matchedRec.filePath });
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-aux-action') {
+        handleAuxAction(ev.data.action, { filePath: ev.data.path || matchedRec.filePath, target: matchedRec.iframe });
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-contextmenu') {
+        const cm = W?.__agPrismContextMenu || G.__agPrismContextMenu;
+        if (!cm?.openAt) return;
+        const ir = matchedRec.iframe.getBoundingClientRect?.() || { left: 0, top: 0 };
+        const hostX = Math.round((ir.left || 0) + (Number(ev.data.clientX) || 0));
+        const hostY = Math.round((ir.top || 0) + (Number(ev.data.clientY) || 0));
+        const kind = ev.data.contextKind === 'code-block' ? 'aux-code' : ev.data.contextKind === 'link' ? 'aux-link' : 'aux-preview';
+        const ctx = {
+          zone: 'aux',
+          kind,
+          isWorkbenchMd: true,
+          isWorkspaceFile: Boolean(matchedRec.filePath),
+          filePath: matchedRec.filePath,
+          tabTitle: ev.data.title || getBaseName(matchedRec.filePath),
+          selectedText: String(ev.data.selectedText || ''),
+          codeText: String(ev.data.codeText || ''),
+          codeLang: String(ev.data.codeLang || ''),
+          href: String(ev.data.href || ''),
+          markdownText: String(ev.data.markdownText || ''),
+          isSourceMode: Boolean(ev.data.isSourceMode),
+          canToggleWidth: Boolean(ev.data.canToggleWidth),
+          widthMode: ev.data.widthMode || 'centered',
+          target: matchedRec.iframe,
+          bodyEl: matchedRec.hostEl,
+        };
+        cm.openAt(hostX, hostY, { ctx, target: matchedRec.iframe, selectedText: ctx.selectedText });
       }
     }
 
@@ -1887,6 +1991,7 @@ broadcastThemeAndLocaleSync();
       openUrl,
       openFile,
       openInHostNativeBrowserTab,
+      handleAuxAction,
       destroy,
       getState,
       _getOpenedTabs: () => openedNativeTabs.map((x) => ({ ...x })),
