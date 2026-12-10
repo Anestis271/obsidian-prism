@@ -635,4 +635,13 @@ test('S3 #225 & codex-flow-client integration: /customizations detail [<- Back] 
   assert.equal(doc.getElementById(custNavMod.STYLE_ID), null);
   assert.equal(doc.getElementById(antiMod.STYLE_ID), null);
   assert.equal(getWinListenerCount(), 0);
+
+  // Chained third-party wrapper after our hook: destroy() must degrade to transparent pass-through (zero null.apply crash!)
+  const nav2 = custNavMod.createCustomizationsNavController({ win, doc, getLang: () => 'zh-CN' });
+  const chainedPush = win.history.pushState;
+  win.history.pushState = function thirdPartyWrap(...args) { return chainedPush.apply(this, args); };
+  nav2.destroy();
+  assert.doesNotThrow(() => win.history.pushState(null, '', '/customizations/after-destroy'));
+  assert.equal(win.location.pathname, '/customizations/after-destroy');
+  win.history.pushState = origPush;
 });

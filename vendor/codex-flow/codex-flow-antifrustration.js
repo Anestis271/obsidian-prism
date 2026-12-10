@@ -42,11 +42,11 @@
     '& .ag-af-perm-folded{max-height:54px !important;overflow:hidden !important;position:relative;}',
     '& .ag-af-perm-item-hidden{display:none !important;}',
     '& .ag-af-perm-toggle{appearance:none;margin-top:4px;padding:2px 8px;border:1px solid var(--ag-prism-border-subtle);border-radius:6px;background:var(--ag-prism-bg-elevated);color:var(--ag-prism-text-secondary);font:500 11px/1.4 var(--font-sans,system-ui,sans-serif);cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:background-color .12s ease,color .12s ease;&:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);}}',
-    '& .ag-af-side-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;margin-bottom:6px;border-bottom:1px solid var(--ag-prism-border-subtle);background:var(--ag-prism-bg-subtle);border-radius:8px;position:relative;}',
+    '& .ag-af-side-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;margin-bottom:6px;border-bottom:1px solid var(--ag-prism-border-subtle);background:var(--ag-prism-bg-pill);border-radius:8px;position:relative;}',
     '& .ag-af-side-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--ag-prism-border-subtle);border-radius:7px;background:var(--ag-prism-bg-elevated);color:var(--ag-prism-text-secondary);font:500 11.5px/1.3 var(--font-sans,system-ui,sans-serif);cursor:pointer;transition:background-color .12s ease,color .12s ease,border-color .12s ease;&:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);border-color:var(--ag-prism-accent-border);}}',
     '& .ag-af-outline-pop{position:absolute;top:calc(100% + 4px);left:6px;z-index:9945;min-width:190px;max-width:290px;max-height:240px;overflow:auto;padding:4px;border-radius:12px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);}',
     '& .ag-af-outline-item{appearance:none;width:100%;text-align:left;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--ag-prism-text-primary);font:400 12px/1.35 var(--font-sans,system-ui,sans-serif);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;&:hover{background:var(--ag-prism-bg-hover);}}',
-    '& .ag-af-subagent-badge{display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;border-radius:999px;background:var(--ag-prism-warn,#f59e0b);box-shadow:0 0 0 2px var(--ag-prism-bg-surface);margin-left:5px;flex:0 0 auto;pointer-events:none;}',
+    '& .ag-af-subagent-badge{display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;border-radius:999px;background:var(--ag-prism-status-warning);box-shadow:0 0 0 2px var(--ag-prism-bg-card);margin-left:5px;flex:0 0 auto;pointer-events:none;}',
     '}',
   ].join('\n');
 
@@ -58,15 +58,8 @@
     if (!s || s === 'auto') s = String(win?.navigator?.language || 'en').toLowerCase().replace(/_/g, '-');
     if (s === 'yue' || s.startsWith('yue-')) return 'zh-CN';
     if (s.startsWith('zh')) return /tw|hk|mo|hant/.test(s) ? 'zh-TW' : 'zh-CN';
-    if (s.startsWith('ja')) return 'ja';
-    if (s.startsWith('ko')) return 'ko';
-    if (s.startsWith('es')) return 'es';
-    if (s.startsWith('fr')) return 'fr';
-    if (s.startsWith('de')) return 'de';
-    if (s.startsWith('tr')) return 'tr';
-    if (s.startsWith('vi')) return 'vi';
-    if (s.startsWith('pt')) return 'pt-BR';
-    return 'en';
+    for (const loc of ['ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi']) if (s.startsWith(loc)) return loc;
+    return s.startsWith('pt') ? 'pt-BR' : 'en';
   }
 
   function t(lang, key, vars) {
@@ -188,6 +181,7 @@
     const nowFn = isFn(opts.now) ? opts.now : () => Date.now();
     const tr = (k, v) => t(getLang(), k, v);
 
+    const foldedNodes = new Set();
     let dead = false, styleEl = null, pillEl = null;
     // #267 state
     const lru = new Map();
@@ -198,7 +192,7 @@
     let lastChimeAt = -1e12, lastNotifyAt = -1e12, suppressedChimes = 0, suppressedNotifies = 0;
     let origMediaPlay = null, wrappedMediaPlay = null, mediaProto = null;
     let origNotification = null, wrappedNotification = null;
-    const foldedNodes = new Set();
+    const activePopCloses = [];
 
     function ensureStyle() {
       if (dead || !doc?.createElement) return null;
@@ -455,8 +449,12 @@
         outBtn.type = 'button'; outBtn.className = 'ag-af-side-btn ag-af-outline-btn';
         outBtn.appendChild(mkSvg(doc, ['M4 6h16', 'M4 12h12', 'M4 18h8'], 'ag-af-side-ico', 12));
         const outTxt = doc.createElement('span'); outTxt.textContent = tr('outline'); outBtn.appendChild(outTxt);
-        let pop = null;
-        const closePop = () => { try { pop?.remove?.(); } catch {} pop = null; };
+        let pop = null, popUnsubs = [];
+        const closePop = () => {
+          while (popUnsubs.length) try { popUnsubs.pop()(); } catch {}
+          try { pop?.remove?.(); } catch {}
+          pop = null;
+        };
         outBtn.addEventListener('click', (e) => {
           e?.preventDefault?.(); e?.stopPropagation?.();
           if (pop) { closePop(); return; }
@@ -482,7 +480,14 @@
             }
           }
           bar.appendChild(pop);
+          if (isFn(doc?.addEventListener)) {
+            const onOut = (ev) => { if (pop && !pop.contains?.(ev?.target) && ev?.target !== outBtn && !outBtn.contains?.(ev?.target)) closePop(); };
+            const onEsc = (ev) => { if (ev?.key === 'Escape') closePop(); };
+            doc.addEventListener('pointerdown', onOut, true); doc.addEventListener('keydown', onEsc, true);
+            popUnsubs.push(() => doc.removeEventListener('pointerdown', onOut, true), () => doc.removeEventListener('keydown', onEsc, true));
+          }
         });
+        activePopCloses.push(closePop);
 
         const qBtn = markOwned(doc.createElement('button'));
         qBtn.type = 'button'; qBtn.className = 'ag-af-side-btn ag-af-quote-btn';
@@ -510,36 +515,35 @@
         else pane.appendChild(bar);
       }
 
-      // Pending-approval amber badge on matching subagent tab in [data-side-panel-strip]
-      const strip = doc.querySelector?.('[data-side-panel-strip]');
-      if (!strip) return;
+      // Pending-approval amber badge on matching subagent tab across all [data-side-panel-strip] instances
+      const strips = doc.querySelectorAll?.('[data-side-panel-strip]') || [];
+      if (!strips.length) return;
       const subConvs = doc.querySelectorAll?.('[data-testid="subagent-tab-conversation"]') || [];
       const pendingIds = new Set();
       let anyActivePending = false;
       for (let i = 0; i < subConvs.length; i++) {
         const sc = subConvs[i];
-        const hasPending = Boolean(sc.querySelector?.(PERM_CARD_SEL + ',[data-status="pending-approval"]'));
-        if (!hasPending) continue;
+        if (!sc.querySelector?.(PERM_CARD_SEL + ',[data-status="pending-approval"]')) continue;
         anyActivePending = true;
         const sid = sc.getAttribute?.('data-subagent-id') || sc.getAttribute?.('data-tab-id') || sc.getAttribute?.('data-cascade-id');
         if (sid) pendingIds.add(String(sid));
       }
-      const tabs = strip.querySelectorAll?.('button,[role="tab"],[data-subagent-id],[data-tab-id]') || [];
-      for (let i = 0; i < tabs.length; i++) {
-        const tab = tabs[i];
-        const tid = tab.getAttribute?.('data-subagent-id') || tab.getAttribute?.('data-tab-id') || tab.getAttribute?.('data-cascade-id') || '';
-        const isPending = tab.getAttribute?.('data-pending-approval') === 'true' || tab.getAttribute?.('data-status') === 'pending-approval' ||
-          (tid && pendingIds.has(String(tid))) ||
-          (anyActivePending && !pendingIds.size && (tab.getAttribute?.('aria-selected') === 'true' || tab.getAttribute?.('data-active') === 'true'));
-        const existing = tab.querySelector?.('.ag-af-subagent-badge');
-        if (isPending && !existing) {
-          const dot = markOwned(doc.createElement('span'));
-          dot.className = 'ag-af-subagent-badge';
-          dot.setAttribute('title', tr('pendingApproval'));
-          dot.setAttribute('aria-label', tr('pendingApproval'));
-          tab.appendChild(dot);
-        } else if (!isPending && existing) {
-          try { existing.remove(); } catch {}
+      for (let s = 0; s < strips.length; s++) {
+        const tabs = strips[s].querySelectorAll?.('button,[role="tab"],[data-subagent-id],[data-tab-id]') || [];
+        for (let i = 0; i < tabs.length; i++) {
+          const tab = tabs[i];
+          const tid = tab.getAttribute?.('data-subagent-id') || tab.getAttribute?.('data-tab-id') || tab.getAttribute?.('data-cascade-id') || '';
+          const isPending = tab.getAttribute?.('data-pending-approval') === 'true' || tab.getAttribute?.('data-status') === 'pending-approval' ||
+            (tid && pendingIds.has(String(tid))) ||
+            (anyActivePending && !pendingIds.size && (tab.getAttribute?.('aria-selected') === 'true' || tab.getAttribute?.('data-active') === 'true'));
+          const existing = tab.querySelector?.('.ag-af-subagent-badge');
+          if (isPending && !existing) {
+            const dot = markOwned(doc.createElement('span'));
+            dot.className = 'ag-af-subagent-badge';
+            dot.setAttribute('title', tr('pendingApproval'));
+            dot.setAttribute('aria-label', tr('pendingApproval'));
+            tab.appendChild(dot);
+          } else if (!isPending && existing) { try { existing.remove(); } catch {} }
         }
       }
     }
@@ -549,30 +553,37 @@
       const HME = win?.HTMLMediaElement || G.HTMLMediaElement;
       if (HME?.prototype && isFn(HME.prototype.play) && !wrappedMediaPlay) {
         mediaProto = HME.prototype;
-        origMediaPlay = mediaProto.play;
+        let basePlay = mediaProto.play;
+        while (basePlay && isFn(basePlay.__agPrismAfOrig)) basePlay = basePlay.__agPrismAfOrig;
+        origMediaPlay = basePlay;
+        const prevPlay = basePlay;
         wrappedMediaPlay = function agPrismCooldownPlay() {
-          if (isShortAmbientChime(this)) {
+          if (!dead && isShortAmbientChime(this)) {
             const tNow = nowFn();
-            if (tNow - lastChimeAt < cooldownMs) {
-              suppressedChimes += 1;
-              return Promise.resolve();
-            }
+            if (tNow - lastChimeAt < cooldownMs) { suppressedChimes += 1; return Promise.resolve(); }
             lastChimeAt = tNow;
           }
-          return origMediaPlay.apply(this, arguments);
+          return prevPlay.apply(this, arguments);
         };
+        wrappedMediaPlay.__agPrismAfOrig = prevPlay;
         try { mediaProto.play = wrappedMediaPlay; } catch { mediaProto = null; origMediaPlay = null; wrappedMediaPlay = null; }
       }
       if (win && isFn(win.Notification) && !wrappedNotification) {
-        origNotification = win.Notification;
-        wrappedNotification = new Proxy(origNotification, {
+        let baseNotif = win.Notification;
+        while (baseNotif && isFn(baseNotif.__agPrismAfOrig)) baseNotif = baseNotif.__agPrismAfOrig;
+        origNotification = baseNotif;
+        const prevNotif = baseNotif;
+        wrappedNotification = new Proxy(prevNotif, {
+          get(target, prop, receiver) { return prop === '__agPrismAfOrig' ? prevNotif : Reflect.get(target, prop, receiver); },
           construct(target, args, newTarget) {
-            const tNow = nowFn();
-            if (tNow - lastNotifyAt < cooldownMs) {
-              suppressedNotifies += 1;
-              return { title: String(args[0] || ''), suppressed: true, close() {}, addEventListener() {}, removeEventListener() {} };
+            if (!dead) {
+              const tNow = nowFn();
+              if (tNow - lastNotifyAt < cooldownMs) {
+                suppressedNotifies += 1;
+                return { title: String(args[0] || ''), suppressed: true, close() {}, addEventListener() {}, removeEventListener() {} };
+              }
+              lastNotifyAt = tNow;
             }
-            lastNotifyAt = tNow;
             return Reflect.construct(target, args, newTarget === wrappedNotification ? target : newTarget);
           },
         });
@@ -581,35 +592,25 @@
     }
 
     function restoreAlertCooldown() {
-      if (mediaProto && wrappedMediaPlay && mediaProto.play === wrappedMediaPlay) {
-        try { mediaProto.play = origMediaPlay; } catch {}
-      }
+      if (mediaProto && wrappedMediaPlay && mediaProto.play === wrappedMediaPlay) try { mediaProto.play = origMediaPlay; } catch {}
       mediaProto = null; origMediaPlay = null; wrappedMediaPlay = null;
-      if (win && wrappedNotification && win.Notification === wrappedNotification) {
-        try { win.Notification = origNotification; } catch {}
-      }
+      if (win && wrappedNotification && win.Notification === wrappedNotification) try { win.Notification = origNotification; } catch {}
       origNotification = null; wrappedNotification = null;
     }
 
     function sync() {
       if (dead) return;
-      ensureStyle();
-      syncScrollGuard();
-      syncQueuedRecall();
-      syncPermissionCards();
-      syncSidePanels();
+      ensureStyle(); syncScrollGuard(); syncQueuedRecall(); syncPermissionCards(); syncSidePanels();
     }
 
     function destroy() {
       if (dead) return;
       dead = true;
       if (restoreRaf) { try { win?.cancelAnimationFrame?.(restoreRaf); } catch {} restoreRaf = 0; }
-      unbindViewport();
-      restoreAlertCooldown();
+      unbindViewport(); restoreAlertCooldown();
+      while (activePopCloses.length) try { activePopCloses.pop()(); } catch {}
       for (const nd of foldedNodes) {
-        nd.classList?.remove?.('ag-af-perm-folded');
-        nd.removeAttribute?.('data-ag-af-fold-bound');
-        nd.removeAttribute?.('data-ag-af-expanded');
+        nd.classList?.remove?.('ag-af-perm-folded'); nd.removeAttribute?.('data-ag-af-fold-bound'); nd.removeAttribute?.('data-ag-af-expanded');
         const kids = Array.from(nd.children || []);
         for (let i = 0; i < kids.length; i++) kids[i].classList?.remove?.('ag-af-perm-item-hidden');
       }
@@ -621,15 +622,10 @@
       styleEl = null;
     }
 
-    installAlertCooldown();
-    sync();
-
+    installAlertCooldown(); sync();
     return {
       sync, destroy,
-      getDebugState: () => ({
-        destroyed: dead, locked, hasNewOutput, curCid, lruSize: lru.size,
-        suppressedChimes, suppressedNotifies, styleMounted: Boolean(doc?.getElementById?.(STYLE_ID)),
-      }),
+      getDebugState: () => ({ destroyed: dead, locked, hasNewOutput, curCid, lruSize: lru.size, suppressedChimes, suppressedNotifies, styleMounted: Boolean(doc?.getElementById?.(STYLE_ID)) }),
     };
   }
 

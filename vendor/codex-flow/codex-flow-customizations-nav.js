@@ -31,7 +31,7 @@
 
   const CUST_NAV_CSS = [
     'html[data-ag-cs-style]{',
-    '& .ag-cf-cust-back{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;margin:0 0 8px 0;border-radius:10px;background:var(--ag-prism-bg-elevated);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-subtle);color:var(--ag-prism-text-primary);font:500 12.5px/1.2 var(--font-sans,system-ui,sans-serif);cursor:pointer;transition:background-color .14s ease,border-color .14s ease,transform .14s ease;&:hover{background:var(--ag-prism-bg-hover);border-color:var(--ag-prism-accent-border);transform:translateX(-1px);}}',
+    '& .ag-cf-cust-back{appearance:none;display:inline-flex;align-items:center;gap:6px;padding:5px 11px;margin:0 0 8px 0;border-radius:10px;background:var(--ag-prism-bg-elevated);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-surface);color:var(--ag-prism-text-primary);font:500 12.5px/1.2 var(--font-sans,system-ui,sans-serif);cursor:pointer;transition:background-color .14s ease,border-color .14s ease,transform .14s ease;&:hover{background:var(--ag-prism-bg-hover);border-color:var(--ag-prism-accent-border);transform:translateX(-1px);}}',
     '& .ag-cf-cust-back[data-floating="1"]{position:fixed;top:52px;left:286px;z-index:9935;background:var(--ag-prism-bg-popover);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);}',
     '}',
   ].join('\n');
@@ -159,18 +159,30 @@
     function installHistoryHooks() {
       const h = win?.history;
       if (h && isFn(h.pushState) && !wrappedPush) {
-        origPushState = h.pushState;
+        let basePush = h.pushState;
+        while (basePush && isFn(basePush.__agPrismCustOrig)) basePush = basePush.__agPrismCustOrig;
+        origPushState = basePush;
+        const prevPush = basePush;
         wrappedPush = function agPrismPushState() {
-          if (LIST_RE.test(getRoutePath(win)) && scrollerEl) savedListScrollTop = Number(scrollerEl.scrollTop) || savedListScrollTop;
-          const res = origPushState.apply(this, arguments);
-          sync();
+          if (!dead && LIST_RE.test(getRoutePath(win)) && scrollerEl) savedListScrollTop = Number(scrollerEl.scrollTop) || savedListScrollTop;
+          const res = prevPush.apply(this, arguments);
+          if (!dead) sync();
           return res;
         };
+        wrappedPush.__agPrismCustOrig = prevPush;
         try { h.pushState = wrappedPush; } catch { origPushState = null; wrappedPush = null; }
       }
       if (h && isFn(h.replaceState) && !wrappedReplace) {
-        origReplaceState = h.replaceState;
-        wrappedReplace = function agPrismReplaceState() { const res = origReplaceState.apply(this, arguments); sync(); return res; };
+        let baseRep = h.replaceState;
+        while (baseRep && isFn(baseRep.__agPrismCustOrig)) baseRep = baseRep.__agPrismCustOrig;
+        origReplaceState = baseRep;
+        const prevRep = baseRep;
+        wrappedReplace = function agPrismReplaceState() {
+          const res = prevRep.apply(this, arguments);
+          if (!dead) sync();
+          return res;
+        };
+        wrappedReplace.__agPrismCustOrig = prevRep;
         try { h.replaceState = wrappedReplace; } catch { origReplaceState = null; wrappedReplace = null; }
       }
       if (isFn(win?.addEventListener)) {

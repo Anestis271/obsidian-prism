@@ -36,6 +36,9 @@
     '& .ag-pp-drop-line{position:fixed;z-index:9996;height:2px;border-radius:2px;background:var(--ag-prism-accent);box-shadow:0 0 8px var(--ag-prism-accent-border);pointer-events:none;}',
     '& .ag-pp-drag-ghost{position:fixed;z-index:9997;max-width:220px;padding:5px 10px;border-radius:10px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);color:var(--ag-prism-text-primary);font:500 12px/1.3 var(--font-sans,system-ui,sans-serif);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;pointer-events:none;transform:translate3d(12px,-50%,0);}',
     '& .ag-pp-sec-expall,& .ag-pp-sec-addproj{appearance:none;width:22px;height:22px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ag-prism-text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease;&:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);}}',
+    '& [data-ag-pp-virtual-host="1"]{padding-bottom:var(--ag-pp-shift-y,0px);box-sizing:content-box;}',
+    '& [data-ag-pp-shift-item="1"]{margin-top:var(--ag-pp-shift-y,0px) !important;}',
+    '& .ag-prism-partitions-root[data-ag-part-anchor="virtual-after-projects"]{position:absolute;left:0;right:0;top:var(--ag-pp-anchor-y,60px);z-index:15;}',
     '}',
   ].join('\n');
 
@@ -76,6 +79,73 @@
     return svg;
   }
 
+  function parseTranslateY(el) {
+    const raw = String(el?.style?.transform || el?.getAttribute?.('style') || '');
+    const m = raw.match(/translateY\(\s*(-?\d+(?:\.\d+)?)px\s*\)/i);
+    return m ? Number(m[1]) : null;
+  }
+
+  function findVirtualCanvas(listEl) {
+    const kids = [...(listEl?.children || [])];
+    for (let i = 0; i < kids.length; i++) {
+      const ch = kids[i];
+      if (!ch || ch.getAttribute?.('data-ag-owned') === '1' || ch.classList?.contains?.('ag-prism-partitions-root')) continue;
+      if (ch.querySelector?.('[data-sidebar-section-drop-id="main-section-header"],[data-sidebar-section-drop-id="pinned"],[data-testid="pinned-section-header"]')) return ch;
+    }
+    return null;
+  }
+
+  function measureVirtualAnchorY(canvas) {
+    if (!canvas?.children) return 60;
+    const items = [...canvas.children];
+    let projBottom = null, pinnedBottom = null;
+    for (let i = 0; i < items.length; i++) {
+      const ch = items[i];
+      if (!ch || ch.getAttribute?.('data-ag-owned') === '1' || ch.classList?.contains?.('ag-prism-partitions-root')) continue;
+      const drop = ch.getAttribute?.('data-sidebar-section-drop-id') || ch.querySelector?.('[data-sidebar-section-drop-id]')?.getAttribute?.('data-sidebar-section-drop-id') || '';
+      const ty = parseTranslateY(ch);
+      const h = Number(ch.offsetHeight) || Number(ch.getBoundingClientRect?.().height) || 23;
+      if (drop === 'main-section-header') {
+        projBottom = Math.round((ty !== null ? ty : 37) + h);
+        break;
+      }
+      if (drop === 'pinned' || ch.querySelector?.('[data-testid="pinned-section-header"]')) {
+        pinnedBottom = Math.round((ty !== null ? ty : 0) + h);
+      }
+    }
+    const y = projBottom !== null ? projBottom : (pinnedBottom !== null ? pinnedBottom : (canvas._agPpAnchorY || 60));
+    canvas._agPpAnchorY = y;
+    return y;
+  }
+
+  function syncVirtualCanvasShift(canvas, rootEl, anchorY) {
+    if (!canvas || !rootEl) return;
+    const y = Number.isFinite(anchorY) ? anchorY : measureVirtualAnchorY(canvas);
+    rootEl.style?.setProperty?.('--ag-pp-anchor-y', y + 'px');
+    if (rootEl.style) rootEl.style.top = y + 'px';
+    const boxH = Math.ceil(Number(rootEl.offsetHeight) || Number(rootEl.getBoundingClientRect?.().height) || 0);
+    const shiftH = boxH > 0 ? boxH + 4 : 0;
+    canvas.setAttribute?.('data-ag-pp-virtual-host', '1');
+    canvas.style?.setProperty?.('--ag-pp-shift-y', shiftH + 'px');
+    const items = [...(canvas.children || [])];
+    for (let i = 0; i < items.length; i++) {
+      const ch = items[i];
+      if (!ch || ch === rootEl || ch.getAttribute?.('data-ag-owned') === '1') continue;
+      const drop = ch.getAttribute?.('data-sidebar-section-drop-id') || ch.querySelector?.('[data-sidebar-section-drop-id]')?.getAttribute?.('data-sidebar-section-drop-id') || '';
+      const ty = parseTranslateY(ch);
+      if (drop !== 'pinned' && drop !== 'main-section-header' && ty !== null && ty >= y - 1) ch.setAttribute?.('data-ag-pp-shift-item', '1');
+      else ch.removeAttribute?.('data-ag-pp-shift-item');
+    }
+  }
+
+  function clearVirtualCanvasShift(canvas) {
+    if (!canvas) return;
+    canvas.removeAttribute?.('data-ag-pp-virtual-host');
+    canvas.style?.removeProperty?.('--ag-pp-shift-y');
+    const items = [...(canvas.children || [])];
+    for (let i = 0; i < items.length; i++) items[i]?.removeAttribute?.('data-ag-pp-shift-item');
+  }
+
   // Strictly anchor .ag-prism-partitions-root BELOW native Pinned section and INSIDE Projects hierarchy.
   function resolvePartitionsMountAnchor(listEl) {
     if (!listEl?.children) return { parent: listEl, before: listEl?.firstChild || null, anchorKind: 'top-fallback' };
@@ -101,16 +171,24 @@
       const idx = kids.indexOf(afterNode);
       return { parent: listEl, before: idx >= 0 && idx + 1 < kids.length ? kids[idx + 1] : null, anchorKind };
     }
+    const vCanvas = findVirtualCanvas(listEl);
+    if (vCanvas) {
+      return { parent: vCanvas, before: null, anchorKind: 'virtual-after-projects', canvas: vCanvas, anchorY: measureVirtualAnchorY(vCanvas) };
+    }
     return { parent: listEl, before: listEl.firstChild || null, anchorKind: 'before-canvas' };
   }
 
   function mountPartitionsRoot(listEl, rootEl) {
     if (!listEl || !rootEl) return 'none';
-    const { parent, before, anchorKind } = resolvePartitionsMountAnchor(listEl);
+    const info = resolvePartitionsMountAnchor(listEl);
+    const { parent, before, anchorKind } = info;
     rootEl.setAttribute?.('data-ag-part-anchor', anchorKind);
-    if (rootEl.parentNode === parent && rootEl.nextSibling === before) return anchorKind;
-    if (before && before !== rootEl && before.parentNode === parent && isFn(parent.insertBefore)) parent.insertBefore(rootEl, before);
-    else if (!before || before !== rootEl) parent.appendChild(rootEl);
+    if (!(rootEl.parentNode === parent && rootEl.nextSibling === before)) {
+      if (before && before !== rootEl && before.parentNode === parent && isFn(parent.insertBefore)) parent.insertBefore(rootEl, before);
+      else if (!before || before !== rootEl) parent.appendChild(rootEl);
+    }
+    if (anchorKind === 'virtual-after-projects' && info.canvas) syncVirtualCanvasShift(info.canvas, rootEl, info.anchorY);
+    else if (rootEl.style) rootEl.style.top = '';
     return anchorKind;
   }
 
@@ -168,6 +246,7 @@
 
     let dead = false, styleEl = null, drag = null, ghostEl = null, lineEl = null, dropHighlightEl = null;
     let scrollRaf = 0, scrollListEl = null, scrollSpeed = 0, pendingAutoAssign = null;
+    let vCanvasEl = null, vRootEl = null, vCanvasMo = null, vRootRo = null;
     const unsubs = [];
     const tr = (k, v) => t(getLang(), k, v);
 
@@ -331,9 +410,41 @@
       return true;
     }
 
-    function syncAfterRender(_listEl, rootEl) {
+    function detachVirtualObservers() {
+      if (vCanvasMo) { try { vCanvasMo.disconnect(); } catch {} vCanvasMo = null; }
+      if (vRootRo) { try { vRootRo.disconnect(); } catch {} vRootRo = null; }
+      if (vCanvasEl) { clearVirtualCanvasShift(vCanvasEl); vCanvasEl = null; }
+      vRootEl = null;
+    }
+
+    function bindVirtualObservers(canvas, rootEl) {
+      if (!canvas || !rootEl) { detachVirtualObservers(); return; }
+      if (vCanvasEl === canvas && vRootEl === rootEl) { syncVirtualCanvasShift(canvas, rootEl); return; }
+      detachVirtualObservers();
+      vCanvasEl = canvas; vRootEl = rootEl;
+      syncVirtualCanvasShift(canvas, rootEl);
+      const MO = win?.MutationObserver || G.MutationObserver;
+      if (isFn(MO)) {
+        vCanvasMo = new MO(() => {
+          if (dead) return;
+          if (vCanvasEl && vRootEl?.isConnected !== false) syncVirtualCanvasShift(vCanvasEl, vRootEl);
+          else detachVirtualObservers();
+        });
+        try { vCanvasMo.observe(canvas, { childList: true, attributes: true, subtree: false, attributeFilter: ['style'] }); } catch {}
+      }
+      const RO = win?.ResizeObserver || G.ResizeObserver;
+      if (isFn(RO)) {
+        vRootRo = new RO(() => { if (!dead && vCanvasEl && vRootEl?.isConnected !== false) syncVirtualCanvasShift(vCanvasEl, vRootEl); });
+        try { vRootRo.observe(rootEl); } catch {}
+      }
+    }
+
+    function syncAfterRender(listEl, rootEl) {
       if (dead || !rootEl?.querySelectorAll) return;
       ensureStyle();
+      const vCanvas = rootEl.getAttribute?.('data-ag-part-anchor') === 'virtual-after-projects' ? findVirtualCanvas(listEl) : null;
+      if (vCanvas) bindVirtualObservers(vCanvas, rootEl);
+      else detachVirtualObservers();
       const expMap = getState()?.expandedProjects || {}, secs = rootEl.querySelectorAll('.ag-prism-part-section');
       for (let i = 0; i < secs.length; i++) {
         const sec = secs[i], partId = sec.getAttribute?.('data-part-id'), actions = sec.querySelector?.('.ag-prism-part-sec-actions');
@@ -382,7 +493,7 @@
 
     function destroy() {
       if (dead) return;
-      dead = true; cancelDrag(); pendingAutoAssign = null;
+      dead = true; cancelDrag(); pendingAutoAssign = null; detachVirtualObservers();
       while (unsubs.length) try { unsubs.pop()(); } catch {}
       try { doc?.querySelectorAll?.('.ag-pp-sec-expall,.ag-pp-sec-addproj')?.forEach?.((n) => n.remove()); } catch {}
       try { (isFn(doc?.getElementById) ? doc.getElementById(STYLE_ID) : styleEl)?.remove?.(); } catch {}

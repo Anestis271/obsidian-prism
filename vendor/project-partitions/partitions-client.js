@@ -475,7 +475,7 @@
       dnd?.s(projectsByPart);
 
       const renderSig = buildPartitionsRenderSig({ enabled, lang, nowLabel: labels.now, state, activeCid, projects, projectsByPart, convsByProject, showAllConvsFor, maxVisibleConvs: MAX_VISIBLE_CONVS, formatRelativeTime });
-      if (existingRoot && existingRoot.isConnected && renderSig === lastSig) { host.syncScrollMargin(listEl, existingRoot); syncHideStyleSheet(); return; }
+      if (existingRoot && existingRoot.isConnected && renderSig === lastSig) { if (dnd && ga(existingRoot, 'data-ag-part-anchor') === 'before-canvas') dnd.m(listEl, existingRoot); host.syncScrollMargin(listEl, existingRoot); syncHideStyleSheet(); return; }
 
       const openConv = (cid) => { host.navigateToConversation(cid); setTimeout(() => scheduleRender(false), 60); };
       const toggleAll = (pid, cur) => { if (cur) showAllConvsFor.delete(pid); else showAllConvsFor.add(pid); scheduleRender(false); };

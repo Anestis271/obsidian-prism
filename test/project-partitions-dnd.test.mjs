@@ -313,6 +313,47 @@ test('S1 hierarchy anchor: mounts strictly BELOW Pinned and INSIDE Projects head
   const kind2 = dndMod.mountPartitionsRoot(list2, root2);
   assert.equal(kind2, 'below-pinned');
   assert.deepEqual(list2.children, [p2Hdr, p2Row, root2, normalRow]);
+
+  // Also test real Antigravity 2.39.0 virtualized canvas (.w-full.relative with translateY rows)
+  const list3 = doc.createElement('div');
+  list3.setAttribute('data-testid', 'conversation-list-sidebar');
+  const canvas = doc.createElement('div');
+  canvas.className = 'w-full relative';
+  canvas.style = { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; } };
+  const vPinned = doc.createElement('div');
+  vPinned.setAttribute('style', 'position: sticky; top: 0px; width: 100%; z-index: 10;');
+  vPinned.setAttribute('data-sidebar-section-drop-id', 'pinned');
+  vPinned._rect = { left: 0, top: 0, width: 248, height: 23, right: 248, bottom: 23 };
+  const vGap = doc.createElement('div');
+  vGap.setAttribute('style', 'position: absolute; top: 0px; transform: translateY(23px);');
+  vGap._rect = { left: 0, top: 23, width: 248, height: 14, right: 248, bottom: 37 };
+  const vProjHdr = doc.createElement('div');
+  vProjHdr.setAttribute('style', 'position: absolute; top: 0px; transform: translateY(37px); z-index: 20;');
+  vProjHdr.setAttribute('data-sidebar-section-drop-id', 'main-section-header');
+  vProjHdr._rect = { left: 0, top: 37, width: 248, height: 23, right: 248, bottom: 60 };
+  const vProj1 = doc.createElement('div');
+  vProj1.setAttribute('style', 'position: absolute; top: 0px; transform: translateY(60px);');
+  vProj1.setAttribute('data-sidebar-section-drop-id', 'proj-native-1');
+  const vConv1 = doc.createElement('div');
+  vConv1.setAttribute('style', 'position: absolute; top: 0px; transform: translateY(93px);');
+  canvas.appendChild(vPinned); canvas.appendChild(vGap); canvas.appendChild(vProjHdr); canvas.appendChild(vProj1); canvas.appendChild(vConv1);
+  list3.appendChild(canvas);
+
+  const root3 = doc.createElement('div');
+  root3.className = 'ag-prism-partitions-root';
+  root3.style = { setProperty(k, v) { this[k] = v; } };
+  root3._rect = { left: 0, top: 60, width: 248, height: 96, right: 248, bottom: 156 };
+  const kind3 = dndMod.mountPartitionsRoot(list3, root3);
+  assert.equal(kind3, 'virtual-after-projects');
+  assert.equal(root3.parentNode, canvas);
+  assert.equal(root3.style.top, '60px');
+  assert.equal(canvas.getAttribute('data-ag-pp-virtual-host'), '1');
+  assert.equal(canvas.style['--ag-pp-shift-y'], '100px');
+  assert.equal(vPinned.getAttribute('data-ag-pp-shift-item'), null, 'Pinned header must NEVER be shifted');
+  assert.equal(vGap.getAttribute('data-ag-pp-shift-item'), null, 'Pinned rows above Projects must NOT be shifted');
+  assert.equal(vProjHdr.getAttribute('data-ag-pp-shift-item'), null, 'Projects header must stay above Partitions');
+  assert.equal(vProj1.getAttribute('data-ag-pp-shift-item'), '1', 'Ungrouped project rows below Projects must shift down');
+  assert.equal(vConv1.getAttribute('data-ag-pp-shift-item'), '1', 'Conversation rows below Projects must shift down');
 });
 
 test('S1 direct pointer DnD: >5px threshold, project assign/remove, partition & project reorder, Escape cancel, edge auto-scroll', () => {
