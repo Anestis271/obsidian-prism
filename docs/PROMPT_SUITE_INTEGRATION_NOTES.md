@@ -19,8 +19,8 @@
    - **默认启用近 3 轮对话上下文**：`DEFAULT_PROMPT_ENHANCER_CONFIG`、`sanitizePromptEnhancerConfig`、`PromptEnhancerService.enhance()` 与 `prompt-enhancer-client.js` 默认 `includeRecentContext: true, recentContextCount: 3`（显式配置 `false` 或菜单关闭仍严格遵循）；空对话自动降级 `recentContext: []` 并省略 `<recent_context>`。
    - **对齐 `Ch11` 的干净递归子树提取**：`extractCleanNodeText` 与 `extractCleanContext` 位于 `prompt-enhancer-client.js`（`prompt-enhancer-panel.js` 保持兼容代理钩子并稳居 `< 40 KB`），自动去重嵌套 `user-message-bubble` / `user-message-content`、跳过 `worked-for-collapsible` / `tool-group-collapsible` / `changed-files-card` / `user-message-actions` / `step-plan` / `.ag-prism-thought-overlay` / `prism-followup-cards` 等噪声子树与流式节点，同时保留 `<br>` 与块级/代码块换行格式。
 4. **通道编译实测读数（28/28 门禁通过）**：
-   - `Ch11 suggester`：**`66,096 B / 73,728 B`**（余量 `7,632 B`）；
-   - `Ch23 promptEnhancer`：**`59,649 B / 65,536 B`**（余量 `5,887 B`）；
+   - `Ch11 suggester`：**`65,672 B / 73,728 B`**（`suggester-client.js = 52,931 B`，余量 `8,056 B`）；
+   - `Ch23 promptEnhancer`：**`59,664 B / 65,536 B`**（`prompt-enhancer-panel.js = 37,777 B`，余量 `5,872 B`）；
    - 默认关闭态（`off`）维持 `0 B` 编译 / `0` 注入三零契约。
 
 ---
@@ -51,7 +51,20 @@
 
 ---
 
-## 四、实机验收与热同步核验要点
+## 四、Anti-AI-Slop 原生单色桌面工艺定案（给主线 Wave 0a 参考）
+
+1. **竞品调研与工艺准则融合**：综合 Linear / Raycast / Cursor 原生桌面菜单、Gemini Web 无框哑光紧凑追问卡与 `impeccable/craft-floor.md` 工艺基线，落地**四项清零铁律**：
+   - **0 彩色外发光**（移除全部呼吸光晕圈，运行态仅保留星标温和明暗脉冲）；
+   - **0 侧边装饰彩条**（移除菜单 `inset 2px 0 0` / `inset 0 -2px 0` 竖条与底条）；
+   - **0 塑料顶高光线**（移除卡片和菜单生硬 `inset 0 1px 0` 亮线）；
+   - **0 满屏蓝框蓝底块**（卡片改无框紧凑哑光 `border:0`；菜单单选改纯中性亮白字+小勾，开关改常显纯黑白滑动条 `.ag-pe-sw`）。
+2. **为何直连 `style.css` 原生炭黑系而非 `src/theme/prism-theme-tokens.css`（供主线 Wave 0a 后续参考）**：
+   - 实机复验发现 `src/theme/prism-theme-tokens.css` 中 Obsidian 默认底面 `--ag-prism-bg-card: #131824db` 与 `--ag-prism-bg-popover: #10141ef5` 偏向冷海军蓝，且自带 `#60a5fa` 蓝框与光晕，与 `style.css` 真实渲染的主画布/输入框炭黑色系（`#0E0E11` / `--card: #141418`）产生明显色温断层；
+   - 因此 `FOLLOWUP_CSS` 与 `EAR_CSS` 直接消费 `style.css` 原生宿主变量（`--card`、`--secondary`、`--ag-cs-menu-bg(-l)`、`--foreground`、`--secondary-foreground`、`--muted-foreground`、`--ag-cs-border-1/2`、`--ag-cs-hover-wash`），天然无缝适配 Obsidian 暗炭 / Warm 暖炭 / Crystal 浅纸 / Alabaster 暖石浅纸 / Host。主线后续修订 Wave 0a 令牌层时建议同步将 `prism-theme-tokens.css` 的 Obsidian 默认底色对齐回中性炭黑。
+
+---
+
+## 五、实机验收与热同步核验要点
 
 1. 跑绿 `npm run version:check`、`npm run test:gates`（28/28）及全部域单测后，经 `tools/install-plugin.cjs` 执行 0-DIFF 原子热同步（核验 `config.json` SHA-256 零变化，确认已移除的 `enhancer-notes-store.mjs` 在目标插件目录同步清理干净）；
 2. 清 `.bundle-cache` 重启 Prism daemon，运行 `node scripts/probe-host-compat.mjs --live`（`brokenCritical=0`）；

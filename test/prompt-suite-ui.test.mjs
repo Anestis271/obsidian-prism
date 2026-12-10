@@ -666,8 +666,20 @@ test('7. Ch11 + Ch23 zero-leak invariants: 0 :has(, 0 innerHTML, 0 alert/confirm
   const declaredVars = [...new Set(css.match(/--[a-z0-9-]+(?=\s*:)/g) || [])];
   ok(declaredVars.length >= 15);
   for (const v of declaredVars) ok(v.startsWith('--ag-prism-pe-'), `declared var ${v}`);
+  const HOST_CSS_VARS = new Set(['--background', '--card', '--secondary', '--foreground', '--secondary-foreground', '--muted-foreground', '--border', '--card-border', '--error', '--warning']);
   const allVars = [...new Set(css.match(/--[a-z0-9-]+/g) || [])];
-  for (const v of allVars) ok(v.startsWith('--ag-prism-') || v === '--ag-cs-accent', `var ${v}`);
+  for (const v of allVars) ok(v.startsWith('--ag-prism-') || v.startsWith('--ag-cs-') || HOST_CSS_VARS.has(v), `var ${v}`);
+  ok(css.includes('.ag-pe-sw'), 'EAR_CSS .ag-pe-sw');
+  const sgCss = fs.readFileSync(path.join(ROOT, 'vendor/prompt-suggester/suggester-client.js'), 'utf8').match(/const FOLLOWUP_CSS = \[([\s\S]*?)\]\.join/)?.[1] || '';
+  for (const ban of ['#131824', 'inset 2px 0 0', 'inset 0 1px 0', 'agPeBreath']) {
+    eq(css.includes(ban), false, `EAR_CSS ban ${ban}`);
+    eq(sgCss.includes(ban), false, `FOLLOWUP_CSS ban ${ban}`);
+  }
+  const probe = pePanel.createSuite({ doc: dom.doc, win: dom.win, onAction: () => {} });
+  probe.render({ ctxOn: false, labels: {} });
+  const ctxSw = q(tid(probe.els.mount, 'ctx'), '.ag-pe-sw');
+  ok(ctxSw && ctxSw.hidden === false, 'ctx toggle switch .ag-pe-sw visible when off');
+  probe.unmount();
 
   const ch23 = builders.buildPromptEnhancerChannel({ promptEnhancer: 'on', language: 'en' }, { noCache: true });
   ok(Buffer.byteLength(ch23, 'utf8') < 65536, `Ch23 bytes ${Buffer.byteLength(ch23, 'utf8')}`);
