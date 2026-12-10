@@ -14,11 +14,13 @@
    - 双路接入 `buildNoThinkingParams(model, baseUrl)`（`vendor/prompt-enhancer/enhancer-helpers.mjs` 与 `vendor/prompt-suggester/suggester-llm-adapter.mjs`），在 `glm-5*` / `qwen3` / `deepseek` / OpenAI 推理模型 / Ollama `:11434` 自动抑思考提速，`enhancer-service.mjs` 非推理 `maxTokens` 下限提升至 `>= 1536`、流式总超时保持 `>= 55s`。
 2. **`Ch11` 重塑为 Gemini Web 末轮追问卡片**：
    - 彻底取消输入框幽灵灰字叠加层与 `Tab` 键劫持，升级 `parseSuggestions`（一次返回 2–3 条互补追问，兼容 `parseSingleSuggestion`）并在 `[data-testid="autoscroll-viewport"] > div.mx-auto.w-full` 末端（含极简 DOM 兜底）渲染含 `↪` SVG 的轻量卡片，点击经 `allowReturnFocus` 直接填入输入框并聚焦。
-3. **`Ch23` 重塑为零面板右侧背面微折耳**：
+3. **`Ch23` 重塑为零面板右侧背面微折耳（默认开启近 3 轮干净上下文消歧）**：
    - 挂载于 `.surface-composer` Shadow DOM（`z-index: 1` 物理退在积雪 `z:2` / 蟹猫 `z:22` / Dock `z:9992` 后方），宽窗贴右侧外缘 `bottom: 16px`，窄窗或右侧概览重叠时自动切顶缘微药丸并动态对齐 `[data-testid="holiday-frost-dismiss-button"]` 同高；单点/`Alt+Shift+E` 后台极速流式优化并原地替换草稿 + 零跳动侧挂「`↶ 撤回`」微胶囊，右键/`▾` 按需展开迷你风格菜单，冲突或安全拦截时仅弹轻量安全微卡。
+   - **默认启用近 3 轮对话上下文**：`DEFAULT_PROMPT_ENHANCER_CONFIG`、`sanitizePromptEnhancerConfig`、`PromptEnhancerService.enhance()` 与 `prompt-enhancer-client.js` 默认 `includeRecentContext: true, recentContextCount: 3`（显式配置 `false` 或菜单关闭仍严格遵循）；空对话自动降级 `recentContext: []` 并省略 `<recent_context>`。
+   - **对齐 `Ch11` 的干净递归子树提取**：`extractCleanNodeText` 与 `extractCleanContext` 位于 `prompt-enhancer-client.js`（`prompt-enhancer-panel.js` 保持兼容代理钩子并稳居 `< 40 KB`），自动去重嵌套 `user-message-bubble` / `user-message-content`、跳过 `worked-for-collapsible` / `tool-group-collapsible` / `changed-files-card` / `user-message-actions` / `step-plan` / `.ag-prism-thought-overlay` / `prism-followup-cards` 等噪声子树与流式节点，同时保留 `<br>` 与块级/代码块换行格式。
 4. **通道编译实测读数（28/28 门禁通过）**：
-   - `Ch11 suggester`：**`65,998 B / 73,728 B`**（余量 `7,730 B`）；
-   - `Ch23 promptEnhancer`：**`54,273 B / 65,536 B`**（相比重构前大幅瘦身逾 `11 KB`，余量 `11,263 B`）；
+   - `Ch11 suggester`：**`66,096 B / 73,728 B`**（余量 `7,632 B`）；
+   - `Ch23 promptEnhancer`：**`59,649 B / 65,536 B`**（余量 `5,887 B`）；
    - 默认关闭态（`off`）维持 `0 B` 编译 / `0` 注入三零契约。
 
 ---
@@ -44,7 +46,7 @@
 
 所有增强提示词策略仍完全解耦于数据驱动模块：
 - **唯一策略文件**：[`vendor/prompt-enhancer/enhancer-presets.mjs`](../vendor/prompt-enhancer/enhancer-presets.mjs)
-- **当前落地基线**：4 枚研发高频预设 `concise`（默认，`temp=0.20`）、`architecture`（`temp=0.35`）、`debug`（`temp=0.20`）、`elaborate`（`temp=0.40`），内置 Scoping + Constraint Box + Verification Loop 与动态反膨胀倍率守卫。
+- **当前落地基线**：4 枚研发高频预设 `concise`（默认，`temp=0.20`）、`architecture`（`temp=0.30`）、`debug`（`temp=0.20`）、`elaborate`（`temp=0.35`），内置 Scoping + Anti-Boilerplate（简明直白或结合上下文已清晰时自然顺滑补全，不强塞八股模板）+ Context-First Disambiguation（优先用 `<recent_context>` 消歧「这个 / 刚才那个报错 / above component」为精确路径与符号，同时隔离无关历史任务）+ 严格占位符克制（仅当决定性前提在草稿与上下文中均缺失且阻塞执行时才标注 `[待补充: ...]` / `[TBD: ...]`）。
 - **未来迭代方式**：只需调整 `PROMPT_ENHANCER_PRESETS` 或 `buildEnhancementSystemPrompt()` 即可实时生效，无需改动流式传输（`enhancer-stream.mjs`）、RPC（`prompt-enhancer-rpc.mjs`）或前端折耳 UI。
 
 ---

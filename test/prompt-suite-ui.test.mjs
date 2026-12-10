@@ -482,13 +482,21 @@ test('5. Mini preset menu: contextmenu toggle on single ear, localStorage preset
   eq(dom.win.localStorage.getItem(PRESET_KEY), 'architecture');
   eq(act(sr, 'preset', 'architecture').getAttribute('data-on'), '1');
 
-  // Reopen via contextmenu -> toggle recent 3 turns context
+  // Reopen via contextmenu -> toggle recent 3 turns context (starts true -> false -> true)
   earBtn.dispatchEvent({ type: 'contextmenu' }); eq(menu.hidden, false);
   const ctxBtn = tid(sr, 'ctx');
+  eq(dbg(rt).includeRecentContext, true);
+  eq(ctxBtn.getAttribute('aria-checked'), 'true');
+  eq(ctxBtn.getAttribute('data-on'), '1');
+  ctxBtn.click(); await tick();
   eq(ctxBtn.getAttribute('aria-checked'), 'false');
+  eq(ctxBtn.getAttribute('data-on'), '0');
+  let saveCfg = reqLast(calls, 'save-config');
+  eq(saveCfg.payload.includeRecentContext, false); eq(saveCfg.payload.recentContextCount, 3);
   ctxBtn.click(); await tick();
   eq(ctxBtn.getAttribute('aria-checked'), 'true');
-  const saveCfg = reqLast(calls, 'save-config');
+  eq(ctxBtn.getAttribute('data-on'), '1');
+  saveCfg = reqLast(calls, 'save-config');
   eq(saveCfg.payload.includeRecentContext, true); eq(saveCfg.payload.recentContextCount, 3);
 
   // Esc closes menu keeping focus on editor
@@ -868,3 +876,86 @@ test('9. Sidebar split-wall anti-clipping: safeRight/safeLeft across split ances
   eq(ROList[0].disconnected, true);
   eq(dom.win.listenerBalance, 0);
 });
+
+test('10. Default 3-turn context, empty fallback, and Ch11-aligned clean subtree extraction', async () => {
+  // 1) Empty conversation sends includeRecentContext: true, recentContextCount: 3, recentContext: [] gracefully
+  const emptyDom = createSuiteDom({ initialText: 'fix this', shadow: true });
+  const { rt: rtEmpty, calls: emptyCalls } = createRuntime(emptyDom);
+  const emptyEar = tid(hostOf(emptyDom).shadowRoot, 'btn');
+  eq(dbg(rtEmpty).includeRecentContext, true);
+  emptyEar.click(); await tick();
+  const emptyEnh = reqLast(emptyCalls, 'enhance');
+  eq(emptyEnh.payload.includeRecentContext, true);
+  eq(emptyEnh.payload.recentContextCount, 3);
+  deq(emptyEnh.payload.recentContext, []);
+  replyLast(emptyDom, emptyCalls, 'enhance', { ok: true, enhanced: 'Fix the target bug.' });
+  await tick();
+  eq(emptyDom.editor.value, 'Fix the target bug.');
+  rtEmpty.destroy();
+
+  // 2) Clean subtree extraction: deduplicates nested user-message-bubble/content, skips noisy subtrees, preserves newlines
+  const dom = createSuiteDom({ initialText: 'fix that error', shadow: true });
+  const uBubble = dom.makeEl('div'); uBubble.setAttribute('data-testid', 'user-message-bubble');
+  const uContent = dom.makeEl('div'); uContent.setAttribute('data-testid', 'user-message-content');
+  const uP1 = dom.makeEl('p'); uP1.appendChild(dom.doc.createTextNode('Inspect auth.mjs'));
+  const uP2 = dom.makeEl('p');
+  uP2.appendChild(dom.doc.createTextNode('first line'));
+  uP2.appendChild(dom.makeEl('br'));
+  uP2.appendChild(dom.doc.createTextNode('second line'));
+  uContent.appendChild(uP1); uContent.appendChild(uP2);
+  const uActs = dom.makeEl('div'); uActs.setAttribute('data-testid', 'user-message-actions');
+  const uBtn = dom.makeEl('button'); uBtn.textContent = 'Copy';
+  uActs.appendChild(uBtn);
+  uBubble.appendChild(uContent); uBubble.appendChild(uActs);
+  dom.conv.insertBefore(uBubble, dom.rootBox);
+
+  const aMsg = dom.makeEl('div'); aMsg.setAttribute('data-testid', 'planner-response-text');
+  for (const [tag, attrKey, attrVal, cls, txt] of [
+    ['div', 'data-testid', 'worked-for-collapsible', '', 'Worked for 5s'],
+    ['div', 'data-testid', 'tool-group-collapsible', '', 'Running read_file'],
+    ['div', 'data-testid', 'changed-files-card', '', 'auth.mjs +1 -1'],
+    ['div', 'data-testid', 'step-plan', '', 'Step 1 plan'],
+    ['div', '', '', 'ag-prism-thought-overlay', 'Thought translation'],
+    ['div', '', '', 'ag-prism-thought-raw-toggle', 'Raw thought'],
+    ['button', '', '', '', 'Diff'],
+  ]) {
+    const n = dom.makeEl(tag);
+    if (attrKey) n.setAttribute(attrKey, attrVal);
+    if (cls) n.className = cls;
+    n.textContent = txt;
+    aMsg.appendChild(n);
+  }
+  const aPara = docTextBlock(dom, 'p', 'Found TypeError in verifyToken.');
+  const aPre = docTextBlock(dom, 'pre', 'if (!sig) {\n  throw new Error("bad sig");\n}');
+  aMsg.appendChild(aPara); aMsg.appendChild(aPre);
+  dom.conv.insertBefore(aMsg, dom.rootBox);
+
+  const sgWrap = dom.makeEl('div'); sgWrap.setAttribute('data-testid', 'prism-followup-cards');
+  sgWrap.setAttribute('data-ag-prism-suggester-owned', '1');
+  const sgInner = dom.makeEl('div'); sgInner.setAttribute('data-testid', 'agent-response');
+  sgInner.textContent = 'Follow-up card text';
+  sgWrap.appendChild(sgInner);
+  dom.conv.insertBefore(sgWrap, dom.rootBox);
+
+  const { rt, calls } = createRuntime(dom);
+  tid(hostOf(dom).shadowRoot, 'btn').click(); await tick();
+  const enh = reqLast(calls, 'enhance');
+  eq(enh.payload.includeRecentContext, true);
+  eq(enh.payload.recentContextCount, 3);
+  eq(enh.payload.recentContext.length, 2);
+  eq(enh.payload.recentContext[0].role, 'user');
+  eq(enh.payload.recentContext[0].text, 'Inspect auth.mjs\nfirst line\nsecond line');
+  eq(enh.payload.recentContext[1].role, 'assistant');
+  eq(enh.payload.recentContext[1].text, 'Found TypeError in verifyToken.\nif (!sig) {\n  throw new Error("bad sig");\n}');
+  for (const noise of ['Copy', 'Worked for 5s', 'Running read_file', 'auth.mjs +1 -1', 'Step 1 plan', 'Thought translation', 'Raw thought', 'Diff', 'Follow-up card text']) {
+    eq(enh.payload.recentContext.some((t) => t.text.includes(noise)), false, `Noise leaked: ${noise}`);
+  }
+  rt.destroy();
+  eq(dom.win.listenerBalance, 0);
+});
+
+function docTextBlock(dom, tag, txt) {
+  const el = dom.makeEl(tag);
+  el.textContent = txt;
+  return el;
+}

@@ -23,9 +23,11 @@ import {
   streamEnhancementRequest,
 } from '../vendor/prompt-enhancer/enhancer-stream.mjs';
 import {
+  DEFAULT_PROMPT_ENHANCER_CONFIG,
   buildChatReq,
   adaptBody,
   buildNoThinkingParams,
+  sanitizePromptEnhancerConfig,
 } from '../vendor/prompt-enhancer/enhancer-helpers.mjs';
 import { PromptEnhancerService } from '../vendor/prompt-enhancer/enhancer-service.mjs';
 import { handlePromptEnhancerBinding } from '../src/daemon/prompt-enhancer-rpc.mjs';
@@ -103,6 +105,10 @@ test('enhancer-presets: ordered frozen presets, temperatures, fallback normaliza
   assert.match(shortPrompt, /Verification Loop:/);
   assert.match(shortPrompt, /1\.5x-2\.5x/);
   assert.match(shortPrompt, /<recent_context>/);
+  assert.match(shortPrompt, /Anti-Boilerplate/i);
+  assert.match(shortPrompt, /Context-First Disambiguation/i);
+  assert.match(shortPrompt, /without forcing rigid boilerplate templates/i);
+  assert.match(shortPrompt, /never insert placeholders for info already present in context/i);
   assert.match(shortPrompt, /first-person/i);
   assert.match(shortPrompt, /user/i);
   assert.ok(shortPrompt.includes('[TBD:'));
@@ -124,6 +130,79 @@ test('enhancer-presets: ordered frozen presets, temperatures, fallback normaliza
   const longPrompt = buildEnhancementSystemPrompt({ presetId: 'elaborate', draftLength: 200 });
   assert.match(longPrompt, /<= 2\.5x/);
   assert.match(longPrompt, /0\.8x-1\.3x/);
+});
+
+test('enhancer defaults: includeRecentContext=true & recentContextCount=3 with explicit false override and 6-turn fallback', async (t) => {
+  assert.deepEqual(DEFAULT_PROMPT_ENHANCER_CONFIG, {
+    version: 1,
+    profileId: '',
+    model: '',
+    includeRecentContext: true,
+    recentContextCount: 3,
+  });
+  assert.deepEqual(sanitizePromptEnhancerConfig({}), {
+    version: 1,
+    profileId: '',
+    model: '',
+    includeRecentContext: true,
+    recentContextCount: 3,
+  });
+  assert.deepEqual(sanitizePromptEnhancerConfig({ includeRecentContext: false }), {
+    version: 1,
+    profileId: '',
+    model: '',
+    includeRecentContext: false,
+    recentContextCount: 3,
+  });
+
+  const capturedUserMsgs = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      capturedUserMsgs.push(String(body?.messages?.find((m) => m.role === 'user')?.content || ''));
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: 'Inspect auth middleware and verify error code.' } }] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-pe-def-ctx-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const llm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir });
+  llm.saveProfile({
+    id: 'p-def', name: 'Default Ctx', protocol: 'openai-compat',
+    baseUrl: `http://127.0.0.1:${server.address().port}/v1`, apiKey: 'sk-def-ctx-1234',
+    defaultModel: 'gpt-4o-mini', useProxy: false, enabled: true,
+  });
+  llm.saveBindings({ promptEnhancer: { enabled: true, profileId: 'p-def', modelOverride: '' } });
+
+  const pe = new PromptEnhancerService({ configDir: dir, llmProfilesService: llm });
+  t.after(() => pe.dispose());
+  assert.deepEqual(pe.loadConfig(), DEFAULT_PROMPT_ENHANCER_CONFIG);
+
+  const turns4Rounds = [
+    { role: 'user', text: 'Round 1 user' },
+    { role: 'assistant', text: 'Round 1 assistant' },
+    { role: 'user', text: 'Round 2 user' },
+    { role: 'assistant', text: 'Round 2 assistant' },
+    { role: 'user', text: 'Round 3 user' },
+    { role: 'assistant', text: 'Round 3 assistant' },
+    { role: 'user', text: 'Round 4 user' },
+    { role: 'assistant', text: 'Round 4 assistant' },
+  ];
+  const rWithTurns = await pe.enhance({ prompt: 'fix that bug', turns: turns4Rounds });
+  assert.equal(rWithTurns.ok, true);
+  assert.equal(capturedUserMsgs[0].includes('Round 1 user'), false, 'Default 3 rounds (6 turns) drops Round 1');
+  for (const expected of ['Round 2 user', 'Round 2 assistant', 'Round 3 user', 'Round 3 assistant', 'Round 4 user', 'Round 4 assistant']) {
+    assert.ok(capturedUserMsgs[0].includes(expected), `Default 3 rounds must keep ${expected}`);
+  }
+
+  const rEmptyTurns = await pe.enhance({ prompt: 'fix auth middleware', recentContext: [] });
+  assert.equal(rEmptyTurns.ok, true);
+  assert.equal(capturedUserMsgs[1].includes('<recent_context>'), false, 'Empty recentContext must omit <recent_context> cleanly');
 });
 
 test('enhancer-stream: 3-protocol SSE parsing, UTF-8 split chunks, truncation, abort & secret redaction', async () => {

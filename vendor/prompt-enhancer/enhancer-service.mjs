@@ -411,8 +411,8 @@ export class PromptEnhancerService {
     if (!r.ready) return { ok: false, errorCode: 'no_profile', code: r.code, reason: r.reason, error: r.error };
 
     const incCtx = typeof payload?.includeRecentContext === 'boolean' ? payload.includeRecentContext : Boolean(r.cfg.includeRecentContext);
-    const rawCtxCnt = payload?.recentContextCount !== undefined ? Number(payload.recentContextCount) : Number(r.cfg.recentContextCount);
-    const ctxCnt = Number.isFinite(rawCtxCnt) ? Math.max(1, Math.min(5, Math.round(rawCtxCnt))) : 1;
+    const rawCtxCnt = payload?.recentContextCount !== undefined && payload?.recentContextCount !== null && payload?.recentContextCount !== '' ? Number(payload.recentContextCount) : Number(r.cfg.recentContextCount);
+    const ctxCnt = Number.isFinite(rawCtxCnt) ? Math.max(1, Math.min(5, Math.round(rawCtxCnt))) : 3;
     const rawTurns = payload?.turns ?? payload?.recentContext ?? payload?.contextTurns;
     const turns = incCtx && Array.isArray(rawTurns) && rawTurns.length ? sanitizeEnhancerTurns(rawTurns, { secretKeys: r.secrets, maxTurns: ctxCnt * 2 }) : [];
     const preset = normalizePresetId(payload?.preset);

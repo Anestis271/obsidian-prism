@@ -274,22 +274,39 @@ test('Ch23 P1-1 hot reload / undo hydration & P1-2 zero leaked listeners', async
     }, 5);
   };
 
-  // First-boot default MUST keep includeRecentContext=false so chat history never leaks automatically
+  // First-boot default enables includeRecentContext=true (3 turns) with graceful empty fallback
+  doc.querySelector('[data-testid="user-message-bubble"]')?.remove();
   let lastReqPayload = null;
   const rt = peClient.createRuntime({ win, doc, config: { enabled: true, lang: 'en' } });
   const prevCall = win.__agPrismPromptEnhancerCall;
   win.__agPrismPromptEnhancerCall = (jsonStr) => { lastReqPayload = JSON.parse(jsonStr).payload; prevCall(jsonStr); };
   const st1 = rt.getDebugState();
   assert.equal(st1.active, true);
+  assert.equal(st1.includeRecentContext, true);
   assert.ok(st1.activeListeners > 0);
   assert.equal(win.domBusCount, 1);
 
   const enhanceOut = await rt.triggerEnhancement({ preview: false });
   assert.equal(enhanceOut.ok, true);
-  assert.equal(lastReqPayload.includeRecentContext, false);
+  assert.equal(lastReqPayload.includeRecentContext, true);
+  assert.equal(lastReqPayload.recentContextCount, 3);
   assert.deepEqual(lastReqPayload.recentContext, []);
   assert.equal(calls, 1);
   assert.equal(editor.value, 'Structured goal:\n- Build retry queue cleanly.');
+
+  // Explicit includeRecentContext: false disables context extraction even when conversation has messages
+  const convView = doc.querySelector('[data-testid="conversation-view"]');
+  const sampleMsg = doc.createElement('div');
+  sampleMsg.setAttribute('data-testid', 'user-message-bubble');
+  sampleMsg.textContent = 'Should not be sent when disabled';
+  convView.appendChild(sampleMsg);
+  rt.applyConfig({ enabled: true, lang: 'en', includeRecentContext: false });
+  editor.value = 'draft with ctx disabled';
+  const enhanceDisabledOut = await rt.triggerEnhancement({ preview: false });
+  assert.equal(enhanceDisabledOut.ok, true);
+  assert.equal(lastReqPayload.includeRecentContext, false);
+  assert.deepEqual(lastReqPayload.recentContext, []);
+  sampleMsg.remove();
 
   // Disable via hot-reload applyConfig (P1-2: zero leaked listeners)
   rt.applyConfig({ enabled: false });
@@ -1134,4 +1151,87 @@ test('Ch23 client guards: missing-tokens / language-mismatch open preview instea
   assert.match(doc.querySelector('[data-testid="prism-prompt-enhancer-notice"]').textContent, /Output language differs/i);
 
   rt.destroy();
+});
+
+test('Ch23 extractContext deduplicates nested user-message-bubble/content, skips Ch11 noise subtrees, and preserves BR/block newlines', () => {
+  const { doc, rootBox } = createMockDom({ initialText: '', language: 'en' });
+  const convView = doc.querySelector('[data-testid="conversation-view"]');
+  convView.querySelector('[data-testid="user-message-bubble"]')?.remove();
+
+  // Nested user-message-bubble + user-message-content + user-message-actions + button
+  const uBubble = doc.createElement('div');
+  uBubble.setAttribute('data-testid', 'user-message-bubble');
+  const uLabel = doc.createElement('div');
+  uLabel.textContent = 'You said';
+  const uContent = doc.createElement('div');
+  uContent.setAttribute('data-testid', 'user-message-content');
+  const uP1 = doc.createElement('p');
+  uP1.textContent = 'Check auth.ts';
+  const uP2 = doc.createElement('p');
+  const uT1 = { nodeType: 3, nodeValue: 'line A' };
+  const uBr = doc.createElement('br');
+  const uT2 = { nodeType: 3, nodeValue: 'line B' };
+  uP2.appendChild(uT1);
+  uP2.appendChild(uBr);
+  uP2.appendChild(uT2);
+  uContent.appendChild(uP1);
+  uContent.appendChild(uP2);
+  const uActs = doc.createElement('div');
+  uActs.setAttribute('data-testid', 'user-message-actions');
+  const copyBtn = doc.createElement('button');
+  copyBtn.textContent = 'Copy message';
+  uActs.appendChild(copyBtn);
+  uBubble.appendChild(uLabel);
+  uBubble.appendChild(uContent);
+  uBubble.appendChild(uActs);
+  convView.appendChild(uBubble);
+
+  // Assistant planner-response-text with noisy subtrees + block pre/p newlines
+  const aResp = doc.createElement('div');
+  aResp.setAttribute('data-testid', 'planner-response-text');
+  const worked = doc.createElement('div');
+  worked.setAttribute('data-testid', 'worked-for-collapsible');
+  worked.textContent = 'Worked for 8s';
+  const toolGrp = doc.createElement('div');
+  toolGrp.setAttribute('data-testid', 'tool-group-collapsible');
+  toolGrp.textContent = 'Ran grep tool';
+  const changed = doc.createElement('div');
+  changed.setAttribute('data-testid', 'changed-files-card');
+  changed.textContent = 'auth.ts +2 -1';
+  const stepPlan = doc.createElement('div');
+  stepPlan.setAttribute('data-testid', 'step-plan');
+  stepPlan.textContent = 'Internal step plan';
+  const thoughtOv = doc.createElement('div');
+  thoughtOv.className = 'ag-prism-thought-overlay';
+  thoughtOv.textContent = 'Translated thought';
+  const thoughtToggle = doc.createElement('div');
+  thoughtToggle.className = 'ag-prism-thought-raw-toggle';
+  thoughtToggle.textContent = 'Show raw thought';
+  const inlineBtn = doc.createElement('button');
+  inlineBtn.textContent = 'Apply patch';
+  const pFix = doc.createElement('p');
+  pFix.textContent = 'Updated token check.';
+  const pre = doc.createElement('pre');
+  pre.textContent = 'if (!ok) {\n  return false;\n}';
+  for (const ch of [worked, toolGrp, changed, stepPlan, thoughtOv, thoughtToggle, inlineBtn, pFix, pre]) aResp.appendChild(ch);
+  convView.appendChild(aResp);
+
+  // Ch11 follow-up cards inside view must be skipped
+  const followCards = doc.createElement('div');
+  followCards.setAttribute('data-testid', 'prism-followup-cards');
+  const followCardInner = doc.createElement('div');
+  followCardInner.setAttribute('data-testid', 'agent-response');
+  followCardInner.textContent = 'Suggested follow-up noise';
+  followCards.appendChild(followCardInner);
+  convView.appendChild(followCards);
+
+  const turns = pePanel.extractContext(doc, rootBox, 3);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[0].role, 'user');
+  assert.equal(turns[0].text, 'Check auth.ts\nline A\nline B');
+  assert.equal(turns[1].role, 'assistant');
+  assert.equal(turns[1].text, 'Updated token check.\nif (!ok) {\n  return false;\n}');
+  for (const noise of ['You said', 'Copy message', 'Worked for', 'Ran grep tool', 'auth.ts +2', 'Internal step plan', 'Translated thought', 'Show raw thought', 'Apply patch', 'Suggested follow-up noise']) {
+    assert.equal(turns.some((t) => t.text.includes(noise)), false, `Must skip noise "${noise}"`);
+  }
 });

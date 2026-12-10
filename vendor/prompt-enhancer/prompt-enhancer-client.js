@@ -15,6 +15,73 @@
  const allowFocusReturn = (doc, win, ed) => T(() => (win?.__agPrismStrictInputFocus || G.__agPrismStrictInputFocus)?.allowReturnFocus?.(doc, ed, 250));
  const armTimer = (fn, ms) => { const t = setTimeout(fn, ms); t?.unref?.(); return t; };
  const fail = (reason, extra) => (extra ? { ok: false, reason, ...extra } : { ok: false, reason });
+ const VIEW_SEL = '[data-testid="conversation-view"],[data-cascade-id],.agy-conversation,[data-testid="chat-panel"]';
+ const TURN_SEL = '[data-testid="user-message-content"],[data-testid="user-message-bubble"],[data-testid="planner-response-text"],[data-testid="agent-response"]';
+ const CTX_SKIP_SEL = '[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"],[data-testid="changed-files-card"],[data-testid="user-message-actions"],[data-testid="step-plan"],.ag-prism-thought-overlay,.ag-prism-thought-raw-toggle,[data-testid="prism-followup-cards"],button,script,style,svg,[aria-hidden="true"],[data-message-type="reasoning"],[data-testid*="reasoning"],[data-testid*="tool"],[hidden],[inert],[data-testid="prism-prompt-enhancer-panel"],[data-testid="prism-prompt-enhancer-suite"],[data-ag-prism-pe-owned="1"],[data-ag-prism-suggester-owned="1"],[data-side-panel-focus-scope="true"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"]';
+ const CTX_STREAM_SEL = '[aria-busy="true"],[data-is-streaming="true"],[data-streaming="true"],[data-message-status="in_progress"],[data-status="streaming"]';
+ const BLOCK_TAG_RE = /^(?:P|DIV|LI|PRE|H[1-6]|BLOCKQUOTE|SECTION|ARTICLE)$/;
+ const attrOf = (el, k) => String(el?.getAttribute?.(k) || '');
+ const isCtxSkip = (n) => {
+  if (!n || n.nodeType !== 1) return false;
+  if (n.hidden === true) return true;
+  if (isFn(n.matches) && T(() => n.matches(CTX_SKIP_SEL))) return true;
+  const tid = attrOf(n, 'data-testid');
+  return Boolean(tid && (tid.includes('reasoning') || tid.includes('tool')));
+ };
+ const hasCtxSkipAncestor = (n) => {
+  for (let cur = n; cur && cur.nodeType === 1; cur = cur.parentElement || cur.parentNode) if (isCtxSkip(cur)) return true;
+  return false;
+ };
+ const compactCtx = (s, max = 1200) => (s.length <= max ? s : `${s.slice(0, 480).trimEnd()}\n...\n${s.slice(-(max - 485)).trimStart()}`);
+ function extractCleanNodeText(node) {
+  if (!node) return '';
+  const walk = (n) => {
+   if (!n) return '';
+   if (n.nodeType === 3) return String(n.nodeValue ?? n.textContent ?? '');
+   if (n.nodeType !== 1 || isCtxSkip(n)) return '';
+   const tag = String(n.tagName || '').toUpperCase();
+   if (tag === 'BR') return '\n';
+   const kids = n.childNodes && typeof n.childNodes.length === 'number' ? n.childNodes : n.children;
+   let acc = '';
+   if (kids && kids.length > 0) for (let i = 0; i < kids.length; i++) acc += walk(kids[i]);
+   else acc = String(n.textContent || '');
+   return BLOCK_TAG_RE.test(tag) ? `${acc}\n` : acc;
+  };
+  return walk(node)
+   .replace(/^(?:Agent said|You said)\s*\n+/i, '')
+   .replace(/^Worked for [^\n]+\n+/i, '')
+   .replace(/^(?:Agent working|Running[^\n]*)\s*\n*/gim, '')
+   .replace(/[ \t]+\n/g, '\n')
+   .replace(/\n{3,}/g, '\n\n')
+   .trim();
+ }
+ function extractCleanContext(doc, rootEl, limit) {
+  if (!doc || !limit || limit <= 0) return [];
+  const up = (el, sel) => el?.closest?.(sel) || null;
+  const qAll = (el, sel) => (isFn(el?.querySelectorAll) ? [...el.querySelectorAll(sel)] : []);
+  let view = rootEl ? up(rootEl, VIEW_SEL) : null;
+  if (view && hasCtxSkipAncestor(view)) view = null;
+  if (!view) view = qAll(doc, VIEW_SEL).find((v) => !hasCtxSkipAncestor(v)) || doc.querySelector?.(VIEW_SEL) || null;
+  if (!isFn(view?.querySelectorAll)) return [];
+  const rawNodes = qAll(view, TURN_SEL).filter((n) => !hasCtxSkipAncestor(n) && !up(n, CTX_STREAM_SEL) && !n.querySelector?.(CTX_STREAM_SEL));
+  if (!rawNodes.length) return [];
+  const rawSet = new Set(rawNodes), items = [];
+  const deduped = rawNodes.filter((el) => {
+   for (let cur = el.parentElement || el.parentNode; cur && cur !== view; cur = cur.parentElement || cur.parentNode) if (rawSet.has(cur)) return false;
+   return true;
+  });
+  for (const el of deduped.slice(-Math.max(24, limit * 4))) {
+   const txt = extractCleanNodeText(el);
+   if (!txt) continue;
+   const isUser = attrOf(el, 'data-testid').startsWith('user-') || Boolean(up(el, '[data-testid="user-message"],[data-message-role="user"],[data-role="user"]'));
+   items.push({ role: isUser ? 'user' : 'assistant', text: compactCtx(txt, 1200) });
+  }
+  const rounds = []; let uBuf = [], aLast = '';
+  const flush = () => { if (uBuf.length && aLast) rounds.push({ u: uBuf.join('\n'), a: aLast }); uBuf = []; aLast = ''; };
+  for (const it of items) { if (it.role === 'user') { if (aLast) flush(); uBuf.push(it.text); } else if (uBuf.length) aLast = it.text; }
+  flush();
+  return rounds.length ? rounds.slice(-limit).flatMap((r) => [{ role: 'user', text: compactCtx(r.u, 1200) }, { role: 'assistant', text: compactCtx(r.a, 1200) }]) : items.slice(-limit);
+ }
  function createBridge(win) {
   let seq = 0, disposed = false;
   const pending = new Map();
@@ -71,6 +138,8 @@
  function createRuntime(env = {}) {
   const win = env.window || env.win || G, doc = env.document || env.doc || win?.document || null, panel = panelApi();
   if (!doc || !isFn(panel.mkEl)) return null;
+  T(() => panel.setContextExtractor?.(extractCleanContext));
+  T(() => win?.__agPrismPromptEnhancerPanelFactory?.setContextExtractor?.(extractCleanContext));
   const globalOf = (k) => win?.[k] || G[k];
   const readEditor = (ed) => panel.readEditor(ed);
   const hasDraft = (e) => Boolean(e?.editor && readEditor(e.editor).trim().length > 0);
@@ -90,15 +159,17 @@
   let destroyed = false, active = false, initialized = false, reqSeq = 0;
   let activeReq = null, domBusUnsub = null, activeListeners = 0, frostTimer = 0;
   let uiPreset = readPreset(), initialRefreshDone = false, resizeObs = null;
-  let cfgEnabled = false, cfgLang = 'auto', cfgUseCtx = false, cfgCtxCount = 3, cfgProfile = '', cfgModel = '';
+  let cfgEnabled = false, cfgLang = 'auto', cfgUseCtx = true, cfgCtxCount = 3, cfgProfile = '', cfgModel = '';
   const applyNormalizedCfg = (next) => {
    if (!next || typeof next !== 'object') return;
    if (typeof next.enabled === 'boolean') cfgEnabled = next.enabled;
    else if (next.promptEnhancer !== undefined) cfgEnabled = next.promptEnhancer === 'on' || next.promptEnhancer === true;
    if (isStr(next.lang)) cfgLang = next.lang; else if (isStr(next.language)) cfgLang = next.language;
    if (typeof next.includeRecentContext === 'boolean') cfgUseCtx = next.includeRecentContext;
-   const cnt = Number(next.recentContextCount);
-   if (Number.isFinite(cnt)) cfgCtxCount = Math.max(0, Math.min(12, Math.round(cnt)));
+   if (next.recentContextCount !== undefined && next.recentContextCount !== null && next.recentContextCount !== '') {
+    const cnt = Number(next.recentContextCount);
+    if (Number.isFinite(cnt)) cfgCtxCount = Math.max(0, Math.min(12, Math.round(cnt)));
+   }
    if (isStr(next.profileId)) cfgProfile = next.profileId;
    if (isStr(next.model)) cfgModel = next.model; else if (isStr(next.modelOverride)) cfgModel = next.modelOverride;
   };
@@ -414,7 +485,7 @@
    const reqState = { id: reqId, root: e.root, cascadeId, streamText: '' };
    activeReq = reqState; e.menuOpen = false; e.card = null; e.pendingReview = null; e.toast = '';
    renderEntry(e);
-   const recentContext = cfgUseCtx && cfgCtxCount > 0 ? panel.extractContext(doc, e.root, cfgCtxCount) : [];
+   const recentContext = cfgUseCtx && cfgCtxCount > 0 ? extractCleanContext(doc, e.root, cfgCtxCount) : [];
    const res = await callBridge('enhance', {
     requestId: reqId, cascadeId, prompt: rawText, lang: cfgLang, profileId: cfgProfile,
     model: cfgModel, includeRecentContext: cfgUseCtx, recentContextCount: cfgCtxCount, recentContext,
@@ -516,7 +587,10 @@
   if (cfgEnabled) { initialized = true; activate(); }
   return { applyConfig, sync, refresh, triggerEnhancement, restoreDraft, getDebugState, destroy, onChunk };
  }
+ createRuntime.extractCleanNodeText = extractCleanNodeText;
+ createRuntime.extractCleanContext = extractCleanContext;
+ T(() => panelApi().setContextExtractor?.(extractCleanContext));
  G.__agPrismPromptEnhancerFactory = createRuntime;
  if (typeof window !== 'undefined' && window && window !== G) window.__agPrismPromptEnhancerFactory = createRuntime;
- if (typeof module === 'object' && module.exports) module.exports = { createRuntime, sanitizeEnhancedText, MAX_REQUEST_CHARS };
+ if (typeof module === 'object' && module.exports) module.exports = { createRuntime, sanitizeEnhancedText, extractCleanNodeText, extractCleanContext, MAX_REQUEST_CHARS };
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

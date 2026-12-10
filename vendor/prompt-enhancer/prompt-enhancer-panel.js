@@ -182,11 +182,7 @@
  // @host-compat composerEditor / composerFooter / conversationView (src/compat/host-selectors.cjs)
  const ROOT_SEL = '.surface-composer,[data-testid="agent-input-box"],[data-testid="composer-editor"]';
  const ED_SEL = '[data-lexical-editor="true"],[contenteditable="true"],textarea,div[role="textbox"][contenteditable="true"]';
- const VIEW_SEL = '[data-testid="conversation-view"],[data-cascade-id],.agy-conversation,[data-testid="chat-panel"]';
- const TURN_SEL = '[data-testid="user-message-content"],[data-testid="user-message-bubble"],[data-testid="planner-response-text"],[data-testid="agent-response"]';
  const EXCL_SEL = `[data-testid="${TID}panel"],[data-testid="${TID}suite"],[data-ag-prism-pe-owned="1"],[data-side-panel-focus-scope="true"],[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"]`;
- const CTX_EXCL_SEL = '[data-message-type="reasoning"],[data-testid*="reasoning"],[data-testid*="tool"],[hidden],[inert]';
- const CTX_STREAM_SEL = '[aria-busy="true"],[data-is-streaming="true"],[data-streaming="true"],[data-message-status="in_progress"],[data-status="streaming"]';
  const isOwnNode = (n) => Boolean(n && n.nodeType === 1 && (n.id === STYLE_ID || getA(n, 'data-ag-prism-pe-owned') || getA(n, TID_ATTR).startsWith(TID) || up(n, '[data-ag-prism-pe-owned="1"]')));
  const isExcluded = (el) => Boolean(up(el, EXCL_SEL));
  // 零回流读取：__lexicalTextContent 与自有数据属性优先，绝不触发原型或探针 getter
@@ -201,23 +197,11 @@
   const near = (el) => (el ? getA(el, 'data-cascade-id').trim() || getA(up(el, '[data-cascade-id]'), 'data-cascade-id').trim() : '');
   return near(edEl) || near(rootEl) || getA(qOne(doc, '[data-cascade-id]'), 'data-cascade-id').trim() || 'default-main';
  }
- const compactCtx = (s, max = 1200) => (s.length <= max ? s : `${s.slice(0, 480).trimEnd()}\n...\n${s.slice(-(max - 485)).trimStart()}`);
+ let contextExtractor = null;
+ function setContextExtractor(fn) { if (isFn(fn)) contextExtractor = fn; }
  function extractContext(doc, rootEl, limit) {
-  if (!doc || !limit || limit <= 0) return [];
-  const view = up(rootEl, VIEW_SEL) || qOne(doc, VIEW_SEL);
-  if (!isFn(view?.querySelectorAll)) return [];
-  const items = [];
-  for (const el of [...qAll(view, TURN_SEL)].filter((n) => !isExcluded(n) && !up(n, CTX_EXCL_SEL) && !n.matches?.(CTX_STREAM_SEL) && !qOne(n, CTX_STREAM_SEL)).slice(-24)) {
-   const txt = String(el.textContent || '').replace(/\s+/g, ' ').trim();
-   if (!txt) continue;
-   const isUser = getA(el, 'data-testid').startsWith('user-') || Boolean(up(el, '[data-testid="user-message"],[data-message-role="user"],[data-role="user"]'));
-   items.push({ role: isUser ? 'user' : 'assistant', text: compactCtx(txt) });
-  }
-  const rounds = []; let uBuf = [], aLast = '';
-  const flush = () => { if (uBuf.length && aLast) rounds.push({ u: uBuf.join('\n'), a: aLast }); uBuf = []; aLast = ''; };
-  for (const it of items) { if (it.role === 'user') { if (aLast) flush(); uBuf.push(it.text); } else if (uBuf.length) aLast = it.text; }
-  flush();
-  return rounds.length ? rounds.slice(-limit).flatMap((r) => [{ role: 'user', text: compactCtx(r.u) }, { role: 'assistant', text: compactCtx(r.a) }]) : items.slice(-limit);
+  const fn = contextExtractor || doc?.defaultView?.__agPrismPromptEnhancerFactory?.extractCleanContext || (typeof window !== 'undefined' ? window.__agPrismPromptEnhancerFactory?.extractCleanContext : null) || G.__agPrismPromptEnhancerFactory?.extractCleanContext;
+  return isFn(fn) ? fn(doc, rootEl, limit) : [];
  }
  const isValidTarget = (el, win) => Boolean(el && !isExcluded(el) && !isOwnNode(el) && isVisibleNode(el, win, false));
  function findEditorForRoot(r, win) {
@@ -393,7 +377,7 @@
  }
  const api = Object.freeze({
   EAR_CSS, createSuite, buildErrorBlock, sanitizeEnhancedText, setHidden, markOwned, mkEl, createSvgIcon,
-  ICONS, PRESETS, isOwnNode, isForeignChildList, readEditor, resolveCascadeId, extractContext, discoverPairs, findFrostBtn, findClipAncestors,
+  ICONS, PRESETS, isOwnNode, isForeignChildList, readEditor, resolveCascadeId, setContextExtractor, extractContext, discoverPairs, findFrostBtn, findClipAncestors,
  });
  G.__agPrismPromptEnhancerPanelFactory = api;
  if (typeof window !== 'undefined' && window && window !== G) window.__agPrismPromptEnhancerPanelFactory = api;
