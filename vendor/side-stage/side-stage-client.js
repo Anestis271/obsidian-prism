@@ -123,7 +123,15 @@
       if (hasBrowserHole()) return true;
       const body = doc?.querySelector?.('[data-side-panel-body]');
       if (!body) return false;
-      if (body.querySelector?.(VISUAL_SEL)) return true;
+      const hits = body.querySelectorAll?.(VISUAL_SEL) || [];
+      for (let i = 0; i < hits.length; i++) {
+        const n = hits[i];
+        if (!n) continue;
+        if (n.classList?.contains?.('ag-cs-prism-rim-cv')) continue;
+        if (n.getAttribute?.('data-ag-owned') === '1' || n.getAttribute?.('data-ag-artifact-owned') === '1') continue;
+        if (n.closest?.('[data-ag-owned="1"], [data-ag-artifact-owned="1"]')) continue;
+        return true;
+      }
       const artView = body.querySelector?.('[data-testid="artifact-view"]');
       if (artView) return false;
       return Boolean(body.querySelector?.('img'));

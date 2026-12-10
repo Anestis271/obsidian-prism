@@ -207,6 +207,10 @@ test('2. M2 Side Stage Round 2: A1 retired pod/pills, A2 media routing (hidden o
     mdRoot.setAttribute('data-markdown-root', '1');
     const p = mk('p'); p.textContent = 'Plain markdown body';
     mdRoot.appendChild(p);
+    // Live regression: Prism Rim mounts <canvas class="ag-cs-prism-rim-cv"> inside TOC/flyout; MUST NOT trigger visual surface!
+    const rimCv = mk('canvas');
+    rimCv.className = 'ag-cs-prism-rim-cv';
+    artView.appendChild(rimCv);
     artView.appendChild(mdRoot);
     panelBody.appendChild(artView);
 

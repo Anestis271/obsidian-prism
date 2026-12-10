@@ -6,6 +6,7 @@
   if (!G) return;
 
   const VERSION = 1;
+  const REV = 2;
   const STYLE_ID = 'ag-prism-annotation-basket-css';
   const PORTAL_ID = 'ag-prism-overlay-portal';
   const EVENT_NAME = 'ag-prism:annotations-change';
@@ -275,7 +276,11 @@
     function ensureStyle() {
       if (!doc || !isFn(doc.createElement)) return null;
       const existing = isFn(doc.getElementById) ? doc.getElementById(STYLE_ID) : null;
-      if (existing) { styleEl = existing; return existing; }
+      if (existing) {
+        if (existing.textContent !== ANNOTATION_BASKET_CSS) existing.textContent = ANNOTATION_BASKET_CSS;
+        styleEl = existing;
+        return existing;
+      }
       const target = doc.head || doc.documentElement || doc.body;
       if (!target || !isFn(target.appendChild)) return null;
       const st = markOwned(doc.createElement('style'));
@@ -659,6 +664,7 @@
 
     const api = {
       version: VERSION,
+      __rev: REV,
       EVENT_NAME,
       acquire(ownerId) {
         const id = String(ownerId || '').trim() || 'anon';
@@ -696,10 +702,19 @@
   }
 
   const W = typeof window !== 'undefined' ? window : G;
-  if (W && !W.__agPrismAnnotationBasket) {
-    W.__agPrismAnnotationBasket = createAnnotationBasket({ win: W, doc: W.document || null });
+  const prev = W?.__agPrismAnnotationBasket;
+  if (W && (!prev || prev.__rev !== REV)) {
+    const prevOwners = isFn(prev?.getOwners) ? prev.getOwners() : [];
+    const prevScope = isFn(prev?.resolveScopeKey) ? prev.resolveScopeKey() : undefined;
+    const prevItems = isFn(prev?.list) ? prev.list(prevScope) : [];
+    for (const ownerId of prevOwners) { try { prev.release?.(ownerId); } catch {} }
+    try { W.document?.querySelectorAll?.('.ag-ab-dock').forEach((n) => n.remove?.()); } catch {}
+    const next = createAnnotationBasket({ win: W, doc: W.document || null });
+    for (const ownerId of prevOwners) next.acquire(ownerId);
+    for (const it of prevItems) next.add(it);
+    W.__agPrismAnnotationBasket = next;
   }
-  if (G && G !== W && !G.__agPrismAnnotationBasket) {
+  if (G && G !== W && (!G.__agPrismAnnotationBasket || G.__agPrismAnnotationBasket.__rev !== REV)) {
     G.__agPrismAnnotationBasket = W?.__agPrismAnnotationBasket || createAnnotationBasket({ win: G, doc: G.document || null });
   }
   if (G) G.__agPrismAnnotationBasketFactory = createAnnotationBasket;

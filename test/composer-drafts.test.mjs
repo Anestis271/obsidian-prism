@@ -2356,8 +2356,32 @@ test('34. Round 2: isVisible rect guard, findActiveComposerEditor (floating expa
   assert.equal(hiddenHit?.target, 'main-hidden');
   assert.equal(hiddenHit?.editor, zeroEd);
 
-  // 4) Annotation basket stylesheet z-index 9998 + toast on main-hidden
+  // 4) Annotation basket stylesheet z-index 9998 + toast on main-hidden + hot-reload upgrade
   const abSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'), 'utf8');
   assert.ok(abSrc.includes('z-index:9998'), 'annotation-basket dock must use z-index:9998');
   assert.ok(abSrc.includes('writtenMainHidden'), 'annotation-basket must guard main-hidden dispatch with toast');
+  const staleStyle = mkEl('style', { id: 'ag-prism-annotation-basket-css' });
+  staleStyle.textContent = '.ag-ab-dock{z-index:9991}';
+  doc.head = doc;
+  doc.appendChild(staleStyle);
+  const oldInst = {
+    getOwners: () => ['side-stage'],
+    resolveScopeKey: () => 'global',
+    list: () => [{ id: 'a1', kind: 'visual-box', scopeKey: 'global', sourceLabel: 'Area', note: 'Fix gap' }],
+    release: () => 0,
+  };
+  const sb = {
+    document: doc,
+    window: null,
+    globalThis: null,
+    setTimeout,
+    clearTimeout,
+    __agPrismAnnotationBasket: oldInst,
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(abSrc, sb);
+  assert.equal(sb.__agPrismAnnotationBasket.__rev, 2, 'hot-reload must replace stale singleton with __rev=2');
+  assert.equal(sb.__agPrismAnnotationBasket.list('global').length, 1, 'hot-reload must preserve basket items');
+  assert.ok(staleStyle.textContent.includes('z-index:9998'), 'hot-reload ensureStyle must overwrite stale CSS');
 });
