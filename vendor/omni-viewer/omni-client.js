@@ -909,7 +909,7 @@
     }
 
     function openContextMenuAt(clientX, clientY, headerLabel, entries) {
-      if (!D) return;
+      if (!D || W?.__agPrismContextMenu?.isActive?.()) return;
       closeContextMenu();
 
       const menu = markNoTranslate(D.createElement('div'));

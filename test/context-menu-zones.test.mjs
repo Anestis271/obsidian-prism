@@ -1,0 +1,430 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import vm from 'node:vm';
+
+const ROOT = path.resolve(import.meta.dirname, '..');
+const I18N_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-i18n.js');
+const SHARE_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-share-card.js');
+const ZONES_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-zones.js');
+
+function makeNode(tag, attrs = {}, text = '') {
+  const children = [];
+  const el = {
+    tagName: String(tag || 'DIV').toUpperCase(),
+    attrs: { ...attrs },
+    children,
+    parentNode: null,
+    textContent: text,
+    ...(String(tag || '').toUpperCase() === 'TEXTAREA' || String(tag || '').toUpperCase() === 'INPUT' ? { value: attrs.value ?? '' } : {}),
+    ownerDocument: null,
+    get className() { return String(this.attrs.class || ''); },
+    setAttribute(k, v) { this.attrs[k] = String(v); },
+    getAttribute(k) { return k in this.attrs ? this.attrs[k] : null; },
+    hasAttribute(k) { return k in this.attrs; },
+    appendChild(ch) { ch.parentNode = this; if (!ch.ownerDocument) ch.ownerDocument = this.ownerDocument; children.push(ch); return ch; },
+    matches(sel) { return matchAny(this, sel); },
+    closest(sel) {
+      for (let cur = this; cur; cur = cur.parentNode) {
+        if (matchAny(cur, sel)) return cur;
+      }
+      return null;
+    },
+    querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+    querySelectorAll(sel) {
+      const out = [];
+      const walk = (n) => {
+        for (const c of n.children) {
+          if (matchAny(c, sel)) out.push(c);
+          walk(c);
+        }
+      };
+      walk(this);
+      return out;
+    },
+    click() { this.clicked = (this.clicked || 0) + 1; },
+  };
+  return el;
+}
+
+function splitTopLevelCommas(sel) {
+  return String(sel || '').split(',').map((s) => s.trim()).filter(Boolean);
+}
+
+function matchSimple(el, part) {
+  if (!el || !part) return false;
+  let rest = part.trim();
+  if (rest.startsWith('pre code')) return el.tagName === 'CODE' && el.parentNode?.tagName === 'PRE';
+  const tagM = rest.match(/^([a-z0-9]+)/i);
+  if (tagM) {
+    if (el.tagName !== tagM[1].toUpperCase()) return false;
+    rest = rest.slice(tagM[1].length);
+  }
+  while (rest.length > 0) {
+    if (rest.startsWith('#')) {
+      const m = rest.match(/^#((?:\\.|[a-zA-Z0-9_-])+)/);
+      if (!m) return false;
+      const id = m[1].replace(/\\(.)/g, '$1');
+      if (el.getAttribute('id') !== id) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith('.')) {
+      const m = rest.match(/^\.([a-zA-Z0-9_-]+)/);
+      if (!m) return false;
+      const cls = el.className.split(/\s+/);
+      if (!cls.includes(m[1])) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith(':not(')) {
+      const end = rest.indexOf(')');
+      if (end < 0) return false;
+      const inner = rest.slice(5, end);
+      if (matchSimple(el, inner)) return false;
+      rest = rest.slice(end + 1);
+    } else if (rest.startsWith('[')) {
+      const end = rest.indexOf(']');
+      if (end < 0) return false;
+      const expr = rest.slice(1, end);
+      const eq = expr.indexOf('=');
+      const startsEq = expr.indexOf('^=');
+      if (startsEq >= 0) {
+        const k = expr.slice(0, startsEq);
+        const v = expr.slice(startsEq + 2).replace(/^["']|["']$/g, '');
+        const av = el.getAttribute(k);
+        if (!av || !av.startsWith(v)) return false;
+      } else if (eq >= 0) {
+        const k = expr.slice(0, eq);
+        const v = expr.slice(eq + 1).replace(/^["']|["']$/g, '');
+        if (el.getAttribute(k) !== v) return false;
+      } else {
+        if (!el.hasAttribute(expr)) return false;
+      }
+      rest = rest.slice(end + 1);
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+function matchAny(el, sel) {
+  for (const branch of splitTopLevelCommas(sel)) {
+    const tokens = branch.split(/\s+/).filter(Boolean);
+    if (tokens.length === 1 && matchSimple(el, tokens[0])) return true;
+    if (tokens.length === 2 && matchSimple(el, tokens[1])) {
+      for (let p = el.parentNode; p; p = p.parentNode) {
+        if (matchSimple(p, tokens[0])) return true;
+      }
+    }
+  }
+  return false;
+}
+
+function makeDoc() {
+  const body = makeNode('body', {});
+  const root = makeNode('div', { id: 'root' });
+  const doc = {
+    body,
+    documentElement: { lang: 'zh-CN', getAttribute: () => 'zh-CN' },
+    querySelector: (sel) => body.querySelector(sel),
+    querySelectorAll: (sel) => body.querySelectorAll(sel),
+    getElementById: (id) => (id === 'root' ? root : body.querySelector('#' + id)),
+    getSelection: () => ({ toString: () => '' }),
+  };
+  body.ownerDocument = doc;
+  root.ownerDocument = doc;
+  body.appendChild(root);
+  return { doc, body, root };
+}
+
+function loadZones(extra = {}) {
+  const sandbox = { console, setTimeout, clearTimeout, ...extra };
+  sandbox.globalThis = sandbox;
+  sandbox.window = sandbox;
+  vm.runInNewContext(fs.readFileSync(I18N_PATH, 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(SHARE_PATH, 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(ZONES_PATH, 'utf8'), sandbox);
+  return sandbox.__agPrismContextMenuZones;
+}
+
+test('1. Zones & i18n hygiene + line cap (<=650 lines, 0 innerHTML/DOMParser, 0 CRLF/BOM)', () => {
+  const src = fs.readFileSync(ZONES_PATH, 'utf8');
+  assert.equal(src.charCodeAt(0) === 0xFEFF, false);
+  assert.equal(src.includes('\r\n'), false);
+  assert.ok(src.split('\n').length - 1 <= 650, `lines=${src.split('\n').length - 1}`);
+  assert.equal(/\b(?:innerHTML|outerHTML|insertAdjacentHTML|DOMParser)\b/.test(src), false);
+  assert.equal(/\bspeechSynthesis\b|\bspeakText\b/.test(src), false);
+});
+
+test('2. Zone 1 deep-first priority (diff-chip > file-chip > image > code-block > message-bubble)', () => {
+  const zones = loadZones();
+  const { doc, root } = makeDoc();
+  const conv = makeNode('div', { 'data-testid': 'conversation-view', 'data-cascade-id': 'cid-123' });
+  const msg = makeNode('div', { 'data-testid': 'assistant-message', 'data-step-index': '4' });
+  const code = makeNode('pre', {});
+  const codeInner = makeNode('code', { class: 'language-ts' }, 'const x = 1;');
+  const img = makeNode('img', { src: 'file:///tmp/shot.png', alt: 'shot' });
+  const fileChip = makeNode('span', { 'data-testid': 'entity-pill', 'data-uri': 'file:///repo/a.js' }, 'a.js');
+  const diffChip = makeNode('div', { 'data-ag-diff-chip': '1', 'data-ag-diff-uri': 'file:///repo/a.js' });
+  const diffInner = makeNode('span', {}, '+3 -1');
+
+  diffChip.appendChild(diffInner);
+  code.appendChild(codeInner);
+  msg.appendChild(diffChip);
+  msg.appendChild(fileChip);
+  msg.appendChild(img);
+  msg.appendChild(code);
+  conv.appendChild(msg);
+  root.appendChild(conv);
+
+  // diff-chip inside message-bubble beats message-bubble & file-chip
+  fileChip.appendChild(diffChip);
+  const cDiff = zones.detectContextZone(diffInner, '', { doc });
+  assert.equal(cDiff.zone, 'conversation');
+  assert.equal(cDiff.kind, 'diff-chip');
+  assert.equal(cDiff.uri, 'file:///repo/a.js');
+
+  const cFile = zones.detectContextZone(fileChip, '', { doc });
+  assert.equal(cFile.kind, 'file-chip');
+
+  const cImg = zones.detectContextZone(img, '', { doc });
+  assert.equal(cImg.kind, 'image');
+  assert.equal(cImg.src, 'file:///tmp/shot.png');
+
+  const cCode = zones.detectContextZone(codeInner, '', { doc });
+  assert.equal(cCode.kind, 'code-block');
+  assert.equal(cCode.codeLang, 'ts');
+
+  const cMsg = zones.detectContextZone(msg, 'selected phrase', { doc });
+  assert.equal(cMsg.kind, 'message-bubble');
+  assert.equal(cMsg.selectedText, 'selected phrase');
+  assert.equal(cMsg.cascadeId, 'cid-123');
+  assert.equal(cMsg.stepIndex, 4);
+});
+
+test('3. Zone 2 (sidebar), Zone 3 (composer) & Zone 4 (aux) detection + browser-hole/iframe bypass', () => {
+  const zones = loadZones();
+  const { doc, body, root } = makeDoc();
+
+  const sb = makeNode('div', { 'data-testid': 'conversation-list-sidebar' });
+  const row = makeNode('div', { 'data-testid': 'conversation-row-sidebar', 'data-cascade-id': 'c-sb', 'data-pinned': 'true' }, 'Session A');
+  const part = makeNode('div', { class: 'ag-prism-part-section', 'data-ag-partition-id': 'p-1' }, 'Work');
+  const proj = makeNode('div', { 'data-sidebar-section-drop-id': 'proj-1', 'data-path': 'C:/repo' }, 'Repo');
+  sb.appendChild(row);
+  sb.appendChild(part);
+  sb.appendChild(proj);
+
+  const compBox = makeNode('div', { 'data-testid': 'agent-input-box' });
+  const compEd = makeNode('div', { contenteditable: 'true' }, 'hello draft');
+  compBox.appendChild(compEd);
+
+  const auxStrip = makeNode('div', { 'data-side-panel-strip': '1' });
+  const auxTab = makeNode('button', { role: 'tab', 'data-tab-id': 'tab-1', title: 'Preview.md' }, 'Preview.md');
+  auxStrip.appendChild(auxTab);
+  const auxBody = makeNode('div', { 'data-side-panel-body': '1' }, 'Markdown preview body');
+  const holeEl = makeNode('div', { 'data-browser-hole': 'true' });
+  const iframeEl = makeNode('iframe', { src: 'plugin://ext/view' });
+
+  root.appendChild(sb);
+  root.appendChild(compBox);
+  root.appendChild(auxStrip);
+  root.appendChild(auxBody);
+  auxBody.appendChild(holeEl);
+  root.appendChild(iframeEl);
+
+  assert.equal(zones.detectContextZone(row, '', { doc }).kind, 'session-item');
+  assert.equal(zones.detectContextZone(part, '', { doc }).kind, 'partition-group');
+  assert.equal(zones.detectContextZone(proj, '', { doc }).kind, 'project-row');
+
+  const cComp = zones.detectContextZone(compEd, 'hello', { doc });
+  assert.equal(cComp.zone, 'composer');
+  assert.equal(cComp.isLexical, true);
+  assert.equal(cComp.hasText, true);
+
+  const cTab = zones.detectContextZone(auxTab, '', { doc });
+  assert.equal(cTab.zone, 'aux');
+  assert.equal(cTab.kind, 'aux-tab');
+
+  const cPreview = zones.detectContextZone(auxBody, '', { doc });
+  assert.equal(cPreview.zone, 'aux');
+  assert.equal(cPreview.kind, 'aux-preview');
+
+  // Native browser-hole / iframe pass-through -> null
+  assert.equal(zones.detectContextZone(holeEl, '', { doc }), null);
+  assert.equal(zones.detectContextZone(iframeEl, '', { doc }), null);
+
+  body.setAttribute('data-has-browser-hole', 'true');
+  assert.equal(zones.detectContextZone(auxBody, '', { doc }), null);
+  // Aux tabs stay interactive even when body has browser hole
+  assert.equal(zones.detectContextZone(auxTab, '', { doc }).kind, 'aux-tab');
+});
+
+test('4. buildMenuSpec enforces <=4 quickActions, <=5 items, <=7 totalRows, 0 Shift footer across all zones', () => {
+  const zones = loadZones();
+  const { doc } = makeDoc();
+  const sampleCtxs = [
+    { zone: 'conversation', kind: 'diff-chip', uri: 'file:///a.js', cascadeId: 'c1', stepIndex: 2, target: doc.body },
+    { zone: 'conversation', kind: 'file-chip', uri: 'file:///b.js', cascadeId: 'c1', target: doc.body },
+    { zone: 'conversation', kind: 'image', src: 'file:///img.png', target: doc.body },
+    { zone: 'conversation', kind: 'code-block', codeText: 'x=1', codeLang: 'py', target: doc.body },
+    { zone: 'conversation', kind: 'message-bubble', messageText: 'hi', turns: [{ role: 'user', text: 'hi' }], cascadeId: 'c1', stepIndex: 1, target: doc.body },
+    { zone: 'sidebar', kind: 'session-item', cascadeId: 'c1', title: 'S1', target: doc.body },
+    { zone: 'sidebar', kind: 'project-row', filePath: 'C:/repo', target: doc.body },
+    { zone: 'composer', kind: 'composer', editor: makeNode('textarea', { value: 'abc' }), hasSelection: true, hasText: true, target: doc.body },
+    { zone: 'aux', kind: 'aux-tab', tabId: 't1', tabTitle: 'Doc', target: doc.body },
+    { zone: 'aux', kind: 'aux-preview', previewText: 'body', target: doc.body },
+  ];
+  for (const ctx of sampleCtxs) {
+    const spec = zones.buildMenuSpec(ctx, { doc });
+    assert.ok(spec.quickActions.length <= 4, `${ctx.zone}/${ctx.kind} quickActions=${spec.quickActions.length}`);
+    assert.ok(spec.items.length <= 5, `${ctx.zone}/${ctx.kind} items=${spec.items.length}`);
+    assert.ok(spec.totalRows <= 7, `${ctx.zone}/${ctx.kind} totalRows=${spec.totalRows}`);
+    assert.equal(spec.hasShiftFooter, false);
+  }
+});
+
+test('5. forkConversation payload assembly, graceful toast fallback, turnDiff & composer safe paste', async () => {
+  const calls = [];
+  const toasts = [];
+  const bridge = {
+    async callLs(method, payload) {
+      calls.push({ method, payload });
+      if (method === 'forkConversation' && payload.targetForkWorkspace === 'fail') return null;
+      return { ok: true };
+    },
+    readCascadeId: () => 'cid-fallback',
+  };
+  const zones = loadZones();
+  const { doc } = makeDoc();
+
+  const resWt = await zones.executeFork(
+    { cascadeId: 'cid-99', stepIndex: 7, target: doc.body },
+    'worktree',
+    { doc, bridge, onToast: (m, lvl) => toasts.push({ m, lvl }) }
+  );
+  assert.equal(resWt.ok, true);
+  assert.equal(calls[0].method, 'forkConversation');
+  assert.deepEqual({ ...calls[0].payload }, {
+    sourceCascadeId: 'cid-99',
+    forkAtStepIndex: 7,
+    targetForkWorkspace: 'worktree',
+  });
+
+  const resNew = await zones.executeFork(
+    { cascadeId: 'cid-99', stepIndex: undefined, target: doc.body },
+    'new-workspace',
+    { doc, bridge }
+  );
+  assert.equal(resNew.payload.targetForkWorkspace, 'new-workspace');
+
+  // Unavailable LS -> graceful warn toast
+  const resFail = await zones.executeFork(
+    { cascadeId: 'cid-99', target: doc.body },
+    'here',
+    { doc, bridge: { async callLs() { return null; } }, onToast: (m, lvl) => toasts.push({ m, lvl }) }
+  );
+  assert.equal(resFail.ok, false);
+  assert.equal(toasts.length, 1);
+  assert.equal(toasts[0].lvl, 'warn');
+
+  // openTurnAllDiffs clicks unopened chips and calls getTurnDiff
+  const chip1 = makeNode('div', { 'data-ag-diff-chip': '1' });
+  const chip2 = makeNode('div', { 'data-ag-diff-chip': '1', 'data-ag-inline-diff-open': '1' });
+  const turn = makeNode('div', { 'data-turn-index': '1' });
+  turn.appendChild(chip1);
+  turn.appendChild(chip2);
+  const diffRes = await zones.openTurnAllDiffs(
+    { turnEl: turn, cascadeId: 'cid-99', stepIndex: 7, target: chip1 },
+    { doc, bridge }
+  );
+  assert.equal(diffRes.ok, true);
+  assert.equal(diffRes.opened, 1);
+  assert.equal(chip1.clicked, 1);
+  assert.equal(chip2.clicked, undefined);
+  assert.equal(calls[calls.length - 1].method, 'getTurnDiff');
+
+  // Safe paste delegates to strictFocus + composerDraftsDom with (win, doc, ed, text) arg order
+  const pasteTrace = [];
+  const fakeWin = { name: 'fakeWin' };
+  const ed = makeNode('div', { contenteditable: 'true' }, 'base ');
+  const okPaste = zones.pastePlainIntoComposer(ed, '/compact ', {
+    doc,
+    win: fakeWin,
+    strictFocus: { allowReturnFocus: (_d, _e, ms) => pasteTrace.push(['focus', ms]) },
+    draftDom: {
+      readEditorPlainText: (e) => e.textContent,
+      writeEditorPlainText: (w, d, e, v) => {
+        assert.equal(w, fakeWin);
+        assert.equal(d, doc);
+        assert.equal(e, ed);
+        pasteTrace.push(['write', v]);
+        return true;
+      },
+    },
+  });
+  assert.equal(okPaste, true);
+  assert.deepEqual(pasteTrace, [['focus', 280], ['write', 'base /compact ']]);
+});
+
+test('6. P1 regressions: clearComposer (win, doc, ed, ""), diffWithClipboard reads clipText, and M1 .ag-cf-thumb hits image zone', async () => {
+  const zones = loadZones();
+  const { doc, root } = makeDoc();
+  const fakeWin = {
+    navigator: {
+      clipboard: {
+        async readText() { return 'const x = 2;\n'; },
+      },
+    },
+  };
+
+  // 1) clearComposer passes (win, doc, ed, '') to writeEditorPlainText
+  const ed = makeNode('div', { contenteditable: 'true' }, 'hello');
+  let clearArgs = null;
+  const compSpec = zones.buildMenuSpec(
+    { zone: 'composer', kind: 'composer', editor: ed, hasSelection: false, hasText: true, target: ed },
+    {
+      doc,
+      win: fakeWin,
+      draftDom: {
+        writeEditorPlainText: (w, d, e, v) => { clearArgs = [w, d, e, v]; return true; },
+      },
+    }
+  );
+  const clearItem = compSpec.items.find((it) => it.id === 'clearComposer');
+  assert.equal(clearItem.run(), true);
+  assert.equal(clearArgs[0], fakeWin);
+  assert.equal(clearArgs[1], doc);
+  assert.equal(clearArgs[2], ed);
+  assert.equal(clearArgs[3], '');
+
+  // 2) code-block diffWithClipboard reads clipboard text and passes clipText to openClipboardDiffModal
+  let modalOpts = null;
+  const codeSpec = zones.buildMenuSpec(
+    { zone: 'conversation', kind: 'code-block', codeText: 'const x = 1;\n', codeLang: 'js', target: doc.body },
+    {
+      doc,
+      win: fakeWin,
+      share: {
+        openClipboardDiffModal: (o) => { modalOpts = o; return { close() {} }; },
+      },
+    }
+  );
+  await codeSpec.items.find((it) => it.id === 'diffWithClipboard').run();
+  assert.ok(modalOpts);
+  assert.equal(modalOpts.codeText, 'const x = 1;\n');
+  assert.equal(modalOpts.clipText, 'const x = 2;\n');
+
+  // 3) M1 .ag-cf-thumb wrapper (img pointer-events:none) resolves to image zone & triggers lightbox on thumb button
+  const thumbBtn = makeNode('button', { class: 'ag-cf-thumb', 'data-ag-cf-media-id': 'm-1', 'aria-label': 'chart.png' });
+  const thumbImg = makeNode('img', { src: 'http://127.0.0.1:9999/media/m-1', alt: 'chart.png' });
+  thumbBtn.appendChild(thumbImg);
+  root.appendChild(thumbBtn);
+
+  const imgCtx = zones.detectContextZone(thumbBtn, '', { doc, win: fakeWin });
+  assert.equal(imgCtx.zone, 'conversation');
+  assert.equal(imgCtx.kind, 'image');
+  assert.equal(imgCtx.src, 'http://127.0.0.1:9999/media/m-1');
+  assert.equal(imgCtx.mediaId, 'm-1');
+  const imgSpec = zones.buildMenuSpec(imgCtx, { doc, win: fakeWin });
+  imgSpec.items.find((it) => it.id === 'openImageLightbox').run();
+  assert.equal(thumbBtn.clicked, 1);
+});

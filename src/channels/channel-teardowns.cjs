@@ -611,9 +611,18 @@ const WORKBENCH_ENHANCER_REMOVE_EXPRESSION = `(() => {
 
 const CONTEXT_MENU_REMOVE_EXPRESSION = `(() => {
   try { (window.__agPrismContextMenu || globalThis.__agPrismContextMenu)?.destroy?.(); } catch {}
-  try { document.querySelectorAll?.('.ag-cs-ctx-menu,.ag-cs-ctx-toast')?.forEach?.((n) => n.remove()); } catch {}
-  try { delete window.__agPrismContextMenu; } catch {}
-  try { delete globalThis.__agPrismContextMenu; } catch {}
+  try { (window.__agPrismContextMenuTurnBar || globalThis.__agPrismContextMenuTurnBar)?.destroy?.(); } catch {}
+  try { document.getElementById?.('ag-prism-ctx-menu-css')?.remove?.(); } catch {}
+  try { document.getElementById?.('ag-prism-share-card-css')?.remove?.(); } catch {}
+  try { document.querySelectorAll?.('.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-prism-share-backdrop,[data-ag-prism-ctx-menu="1"],[data-ag-prism-turn-btn],[data-ag-prism-turn-bar="1"],.ag-prism-turn-bar-menu')?.forEach?.((n) => n.remove()); } catch {}
+  try {
+    const portal = document.getElementById?.('ag-prism-overlay-portal');
+    if (portal && (typeof portal.childElementCount === 'number' ? portal.childElementCount === 0 : Array.isArray(portal.children) && portal.children.length === 0)) portal.remove();
+  } catch {}
+  for (const k of ['__agPrismContextMenu', '__agPrismContextMenuTurnBar', '__agPrismContextMenuZones', '__agPrismContextMenuShareCard', '__agPrismContextMenuShare', '__agPrismContextMenuStyles', '__agPrismContextMenuCss', '__agPrismContextMenuI18n']) {
+    try { delete window[k]; } catch {}
+    try { delete globalThis[k]; } catch {}
+  }
   return { ok: true, status: 'off' };
 })()`;
 

@@ -425,41 +425,19 @@ test('Redteam P0-1 & P1-1 & P1-4: zombie singleton prevention, no-RPC native fal
   assert.equal(client.toggleInlineDiffPreview(badge), false, 'Without RPC and local lines, must yield false to native click');
   assert.equal(col.querySelector('.ag-cs-inline-diff-box'), null, 'Must never mount empty error card when yielding to native click');
 
-  // 2) Dual right-click menu mutex: ag-prism:ctx-open closes diffCtxMenu when source !== 'inline-diff'
-  // First open an inline diff box using local JSON payload, then right-click badge to open diff menu
+  // 2) M3 unified context-menu architecture: Ch6 no longer spawns .ag-cs-diff-ctx-menu (Ch16 context-menu-btw owns contextmenu)
   badge.setAttribute('data-ag-diff-json', JSON.stringify({ file: 'a.js', additions: 1, deletions: 0, oldText: 'a', newText: 'a\nb' }));
   assert.equal(client.toggleInlineDiffPreview(badge), true);
   assert.ok(col.querySelector('.ag-cs-inline-diff-box'));
 
   let prevented = false;
   win.dispatchEvent({ type: 'contextmenu', target: badge, clientX: 50, clientY: 50, shiftKey: false, preventDefault() { prevented = true; }, stopPropagation() {} });
-  assert.equal(prevented, true);
-  assert.ok(body.querySelector('.ag-cs-diff-ctx-menu'), 'Diff context menu must open');
+  assert.equal(prevented, false, 'M3 Ch6 yields contextmenu cleanly to Ch16');
+  assert.equal(body.querySelector('.ag-cs-diff-ctx-menu'), null, 'M3 Ch6 never spawns legacy .ag-cs-diff-ctx-menu');
 
-  // Shift+Right-click must close diff menu and pass through without preventing default
-  let shiftPrevented = false;
-  win.dispatchEvent({ type: 'contextmenu', target: badge, clientX: 50, clientY: 50, shiftKey: true, preventDefault() { shiftPrevented = true; }, stopPropagation() {} });
-  assert.equal(shiftPrevented, false);
-  assert.equal(body.querySelector('.ag-cs-diff-ctx-menu'), null);
-
-  // Re-open diff menu, then dispatch /btw ctx-open bus event -> diff menu must auto-close
-  win.dispatchEvent({ type: 'contextmenu', target: badge, clientX: 50, clientY: 50, shiftKey: false, preventDefault() {}, stopPropagation() {} });
-  assert.ok(body.querySelector('.ag-cs-diff-ctx-menu'));
-  win.dispatchEvent({ type: 'ag-prism:ctx-open', detail: { source: 'btw' } });
-  assert.equal(body.querySelector('.ag-cs-diff-ctx-menu'), null, 'Opening /btw menu must close diff context menu');
-
-  // Text selection inside .ag-cs-inline-diff-box must pass through to /btw menu
-  const box = col.querySelector('.ag-cs-inline-diff-box');
-  const codeSpan = box.querySelector('.ag-cs-inline-diff-code') || box;
-  selectionText = 'selected code';
-  let selPrevented = false;
-  win.dispatchEvent({ type: 'contextmenu', target: codeSpan, clientX: 60, clientY: 60, shiftKey: false, preventDefault() { selPrevented = true; }, stopPropagation() {} });
-  assert.equal(selPrevented, false, 'Selection inside inline diff box must pass through to /btw menu');
-
-  // Verify context-menu-btw.js includes .ag-cs-diff-ctx-menu in EXCL and closes diff menu
   const btwSrc = fs.readFileSync(path.join(ROOT, 'context-menu-btw.js'), 'utf8');
-  assert.ok(btwSrc.includes('.ag-cs-diff-ctx-menu'));
-  assert.ok(btwSrc.includes('closeMenuIfOpen'));
+  assert.ok(btwSrc.includes('__agPrismContextMenu'));
+  assert.ok(btwSrc.includes('ag-prism:ctx-open'));
   assert.ok(ctxMenuMod);
 
   // 3) Zombie singleton prevention: Channel 6 destroy sets destroyed=true and mountOrReuse replaces it cleanly

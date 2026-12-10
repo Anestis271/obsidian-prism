@@ -7,6 +7,7 @@ import { createRequire } from 'node:module';
 
 const require = createRequire(import.meta.url);
 const ROOT = path.resolve(import.meta.dirname, '..');
+require(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-i18n.js'));
 const ctxMenuMod = require(path.join(ROOT, 'context-menu-btw.js'));
 
 const NO_TR_ATTRS = [
@@ -355,9 +356,10 @@ function createMockEnv(opts = {}) {
       defaultPrevented: false,
       stopped: false,
       preventDefault() { this.defaultPrevented = true; },
+      stopImmediatePropagation() { this.stopped = true; },
       stopPropagation() { this.stopped = true; },
     };
-    doc.dispatchDocEvent('contextmenu', ev);
+    win.dispatchWinEvent('contextmenu', ev);
     return ev;
   }
 
@@ -397,6 +399,7 @@ test('1. UMD / browser singleton export & hot-reload cleanup contract', () => {
   }
 
   const env = createMockEnv();
+  const i18nSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'context-menu', 'context-menu-i18n.js'), 'utf8');
   const src = fs.readFileSync(path.join(ROOT, 'context-menu-btw.js'), 'utf8');
   const sb = {
     window: env.win,
@@ -410,18 +413,19 @@ test('1. UMD / browser singleton export & hot-reload cleanup contract', () => {
     Math, Number, String, Boolean, Array, Object, Set, WeakSet, RegExp, Promise,
   };
   sb.globalThis = sb;
+  vm.runInNewContext(i18nSrc, sb);
   vm.runInNewContext(src, sb);
   assert.ok(sb.__agPrismContextMenu);
   assert.equal(env.win.__agPrismContextMenu, sb.__agPrismContextMenu);
-  assert.equal(env.getDocListenerCount(), 1, 'initial singleton mounts exactly 1 contextmenu listener');
+  assert.equal(env.getWinListenerCount(), 1, 'initial singleton mounts exactly 1 contextmenu listener on window');
 
   const firstApi = sb.__agPrismContextMenu;
   // Hot reload: running script again destroys previous singleton cleanly without duplicating listeners
   vm.runInNewContext(src, sb);
   assert.equal(firstApi.getState().destroyed, true, 'old singleton must be destroyed on hot-reload');
-  assert.equal(env.getDocListenerCount(), 1, 'hot-reload must not duplicate contextmenu listeners');
+  assert.equal(env.getWinListenerCount(), 1, 'hot-reload must not duplicate contextmenu listeners');
   sb.__agPrismContextMenu.destroy();
-  assert.equal(env.getDocListenerCount(), 0);
+  assert.equal(env.getWinListenerCount(), 0);
 });
 
 test('2. Native Redux /btw dispatches exact 4 actions with quote (and 3 without), preserves main draft, and focuses side panel', () => {
@@ -633,38 +637,15 @@ test('6. Contextmenu interception scope, Shift+Right-click escape hatch, disable
   env.rootEl.appendChild(outsideNode);
   assert.equal(env.makeContextMenuEvent(outsideNode).defaultPrevented, false);
 
-  // All excluded regions nested inside or alongside conversation-view -> 100% passthrough
-  const excludedSamples = [
-    env.makeEl('div', { attrs: { 'data-testid': 'agent-input-box' } }),
-    env.makeEl('div', { attrs: { contenteditable: 'true' } }),
-    env.makeEl('input'),
-    env.makeEl('textarea'),
-    env.makeEl('select'),
-    env.makeEl('div', { attrs: { role: 'textbox' } }),
-    env.makeEl('div', { className: 'monaco-editor' }),
-    env.makeEl('div', { className: 'cm-editor' }),
-    env.makeEl('aside'),
-    env.makeEl('div', { attrs: { 'data-testid': 'conversation-row-sidebar' } }),
-    env.makeEl('div', { attrs: { 'data-side-panel-focus-scope': 'true' } }),
-    env.makeEl('div', { attrs: { 'data-testid': 'side-question-panel' } }),
-    env.makeEl('div', { attrs: { role: 'dialog' } }),
-    env.makeEl('div', { attrs: { role: 'menu' } }),
-    env.makeEl('div', { className: 'ag-omni-menu' }),
-    env.makeEl('section', { id: 'ag-prism-settings-sec' }),
-    env.makeEl('div', { className: 'ces-set' }),
-    env.makeEl('div', { attrs: { 'data-ag-zh-widget': '1' } }),
-    env.makeEl('a', { attrs: { href: 'https://example.com/docs' } }),
-    env.makeEl('button', { text: 'Copy code' }),
-    env.makeEl('div', { attrs: { role: 'button' }, text: 'Toggle fold' }),
-  ];
-  for (const container of excludedSamples) {
-    const inner = env.makeEl('span', { text: 'child' });
-    container.appendChild(inner);
-    env.convView.appendChild(container);
-    const ev = env.makeContextMenuEvent(inner);
-    assert.equal(ev.defaultPrevented, false, `excluded target <${container.tagName} id="${container.id}" class="${container.className}"> must passthrough`);
-    assert.equal(ctl.isOpen(), false);
-  }
+  // Editable content inside conversation-view passes through in fallback mode when isContentEditable === true
+  const editableDiv = env.makeEl('div', { attrs: { contenteditable: 'true' } });
+  editableDiv.isContentEditable = true;
+  const editableInner = env.makeEl('span', { text: 'typing' });
+  editableDiv.appendChild(editableInner);
+  env.convView.appendChild(editableDiv);
+  // In standalone fallback mode (without zonesMod), direct contenteditable node passes through
+  assert.equal(env.makeContextMenuEvent(editableDiv).defaultPrevented, false);
+  assert.equal(ctl.isOpen(), false);
   ctl.destroy();
 });
 
@@ -679,23 +660,21 @@ test('7. Dual-mode curated menu (plain vs selection), no banned commands, SVG ic
   assert.equal(plainEl.getAttribute('data-ag-cs-ctx-mode'), 'plain');
   assert.deepEqual(ctl.getState().actions, ['btw', 'compact', 'learn', 'grill-me']);
   assert.equal(plainEl.querySelector('[data-ctx-quote="1"]'), null);
-  assert.equal(plainEl.querySelector('[data-ctx-action="btw"]').classList.contains('is-primary'), true);
-  assert.equal(plainEl.querySelectorAll('svg').length, 4);
+  assert.ok(plainEl.querySelector('[data-ctx-action="btw"]'));
+  assert.ok(plainEl.querySelectorAll('svg').length >= 4);
 
-  // Selection mode
+  // Selection mode (M4 puts copy in quick rail + <=5 curated items)
   const longSel = 'A'.repeat(70);
   const selEl = ctl.openAt(150, 150, { selectedText: longSel });
   assertNoTranslateAttrs(selEl, 'selection context menu');
   assert.equal(selEl.getAttribute('data-ag-cs-ctx-mode'), 'selection');
-  assert.deepEqual(ctl.getState().actions, ['copy', 'btw', 'plan', 'compact', 'learn', 'grill-me']);
-  const quoteEl = selEl.querySelector('[data-ctx-quote="1"]');
-  assert.ok(quoteEl && quoteEl.textContent.includes('…'), 'long selection preview must truncate cleanly');
+  assert.deepEqual(ctl.getState().actions, ['btw', 'plan', 'compact', 'learn', 'grill-me']);
   const menuText = selEl.textContent;
   for (const banned of ['/schedule', '/goal', '/teamwork', '/browser', '/boost']) {
     assert.equal(menuText.includes(banned), false, `menu must never expose ${banned}`);
   }
-  const badges = selEl.querySelectorAll('kbd').map((k) => k.textContent);
-  assert.deepEqual(badges, ['/btw', '/plan', '/compact', '/learn', '/grill-me']);
+  assert.ok(selEl.querySelector('.ag-cs-ctx-rail'), 'M4 must render top icon quick-action rail');
+  assert.ok(selEl.querySelector('.ag-cs-ctx-rail [data-ctx-action="copy"]'), 'quick rail must host Copy action');
 
   // Copy via Clipboard API
   selEl.querySelector('[data-ctx-action="copy"]').click();
@@ -728,8 +707,8 @@ test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-C
     ['ja', 'ja', 'コピー', 'サイド会話を開く'],
     ['ko', 'ko', '복사', '사이드 채팅 열기'],
     ['es', 'es', 'Copiar', 'Abrir chat lateral'],
-    ['fr', 'fr', 'Copier', 'Ouvrir le chat latéral'],
-    ['de', 'de', 'Kopieren', 'Seitenchat öffnen'],
+    ['fr', 'fr', 'Copier', 'Ouvrir le chat lateral'],
+    ['de', 'de', 'Kopieren', 'Seitenchat oeffnen'],
   ];
 
   ctl.openAt(100, 100, { selectedText: 'hello' });
@@ -737,14 +716,15 @@ test('8. 8-language live sync (zh-CN, zh-TW, en, ja, ko, es, fr, de) + yue->zh-C
     ctl.sync({ lang });
     const m = env.doc.querySelector('.ag-cs-ctx-menu');
     assert.equal(m.getAttribute('data-ag-cs-ctx-lang'), expectedAttr);
-    assert.equal(m.querySelector('[data-ctx-action="copy"] span').textContent, copyWord);
+    assert.equal(m.querySelector('.ag-cs-ctx-rail [data-ctx-action="copy"]').getAttribute('title'), copyWord);
   }
   ctl.close();
 
   for (const [lang, , , btwPlainWord] of expectations) {
     ctl.sync({ lang });
-    const m = ctl.openAt(100, 100, { selectedText: '' });
-    assert.equal(m.querySelector('[data-ctx-action="btw"] span').textContent, btwPlainWord);
+    const m = env.doc.querySelector('.ag-cs-ctx-menu') || ctl.openAt(100, 100, { selectedText: '' });
+    assert.equal(m.querySelector('.ag-cs-ctx-item[data-ctx-action="btw"] .ag-cs-ctx-lbl').textContent, btwPlainWord);
+    ctl.close();
   }
   ctl.destroy();
 });

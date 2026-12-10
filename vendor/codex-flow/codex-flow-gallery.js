@@ -530,7 +530,7 @@
         const turnEl = turns[i], fromEnd = turns.length - 1 - i;
         const collected = collectTurnImages(turnEl), prev = turnState.get(turnEl);
         if (!collected.length) { if (prev?.rootEl) { try { prev.rootEl.remove(); } catch {} prev.rootEl = null; prev.items = []; prev.sig = ''; } continue; }
-        const sig = collected.map((c) => c.path || c.directUrl || (c.data ? c.data.slice(0, 24) : '')).join('|');
+        const sig = String(getLang() || 'en') + '::' + collected.map((c) => c.path || c.directUrl || (c.data ? c.data.slice(0, 24) : '')).join('|');
         const defExp = fromEnd < AUTO_EXPAND_RECENT_TURNS;
         if (prev && prev.sig === sig && prev.rootEl?.isConnected !== false) {
           if (!prev.userTouched && prev.expanded !== defExp) { prev.expanded = defExp; renderTurnGallery(turnEl, prev, cid); }

@@ -521,6 +521,7 @@
         if (isFn(hooks.runGuardedMut)) hookMut = hooks.runGuardedMut; if (isFn(hooks.setAttrIfChanged)) hookSetA = hooks.setAttrIfChanged;
       }
       ensureStyle(); syncChips(hooks?.scope || hooks?.scopes || null);
+      try { getBasket()?.refreshUI?.({ lang: hookGetLang() }); } catch {}
     }
 
     function destroy() {

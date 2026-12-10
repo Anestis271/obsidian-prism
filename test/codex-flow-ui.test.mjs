@@ -387,3 +387,36 @@ test('M2/M3 Shared Annotation Basket: ref-counted lifecycle, mixed kinds, scope 
   assert.equal(basket.release('side-stage'), 0);
   assert.equal(doc.getElementById(basketMod.STYLE_ID), null, 'style removed cleanly once ref-count reaches 0');
 });
+
+test('P2-4: codex-flow-gallery re-renders localized header/more copy immediately on live lang switch', () => {
+  const { doc, win, makeEl } = createTestEnv();
+  let curLang = 'zh-CN';
+  const turn = makeEl('div');
+  turn.setAttribute('data-testid', 'conversation-turn');
+  for (let i = 0; i < 7; i++) {
+    const step = makeEl('div');
+    step.setAttribute('data-testid', 'view-file-step');
+    step.setAttribute('data-uri', `file:///C:/proj/p${i}.png`);
+    turn.appendChild(step);
+  }
+  doc.body.appendChild(turn);
+
+  const gal = galleryMod.createCodexFlowGallery({ win, doc, getLang: () => curLang });
+  try {
+    gal.syncTurns([turn]);
+    const headZh = turn.querySelector('.ag-cf-gal-toggle')?.textContent || '';
+    const moreZh = turn.querySelector('[data-ag-cf-gal-more="1"]')?.getAttribute('title') || '';
+    assert.ok(headZh.includes('7') && /图片/.test(headZh), `Expected zh-CN gallery label, got: ${headZh}`);
+    assert.ok(/剩余/.test(moreZh), `Expected zh-CN more tooltip, got: ${moreZh}`);
+
+    curLang = 'en';
+    gal.syncTurns([turn]);
+    const headEn = turn.querySelector('.ag-cf-gal-toggle')?.textContent || '';
+    const moreEn = turn.querySelector('[data-ag-cf-gal-more="1"]')?.getAttribute('title') || '';
+    assert.ok(/image/i.test(headEn), `Expected en gallery label after lang switch, got: ${headEn}`);
+    assert.equal(/图片/.test(headEn), false);
+    assert.ok(/more/i.test(moreEn), `Expected en more tooltip after lang switch, got: ${moreEn}`);
+  } finally {
+    gal.destroy();
+  }
+});

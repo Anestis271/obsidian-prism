@@ -166,6 +166,7 @@ test('M3 Privacy hard-gate: sensitive path (client fast-screen & Daemon checkPat
 
   win.__agPrismHostLsBridge = {
     getLs: () => ({ getCodeActionDiff() {} }),
+    readCascadeId: () => 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
     readStepMeta: (el) => ({
       uri: el.getAttribute('data-ag-diff-uri'),
       cascadeId: '11111111-2222-3333-4444-555555555555',
@@ -218,6 +219,7 @@ test('M3 Non-Git ls.getCodeActionDiff + 32px topbar + 0 jagged dashes + PR "+" a
   const lsArgs = [];
   win.__agPrismHostLsBridge = {
     getLs: () => ({ getCodeActionDiff() {} }),
+    readCascadeId: () => 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
     readStepMeta: (el) => ({
       uri: el.getAttribute('data-ag-diff-uri') || el.parentElement?.getAttribute('data-ag-diff-uri'),
       cascadeId: 'aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee',
@@ -292,6 +294,16 @@ test('M3 Non-Git ls.getCodeActionDiff + 32px topbar + 0 jagged dashes + PR "+" a
     assert.equal(items[0].sourceLabel, 'hello.js:2');
     assert.equal(items[0].note, '改成返回 hello');
     assert.ok(lines[1].querySelector('.ag-cs-inline-diff-ann-badge')?.textContent === '①');
+
+    // P2-4: live language sync refreshes dock labels & switching to a 0-annotation session hides .ag-ab-dock
+    const dock = doc.querySelector('.ag-ab-dock');
+    assert.ok(dock && dock.hidden === false, 'dock must be visible on annotated session');
+    client.sync({ language: 'en' }, { getLang: () => 'en' });
+    assert.equal(dock.querySelector('[data-ag-ab-act="fill"]')?.textContent, 'Fill composer', 'sync(lang) must refresh basket dock copy');
+
+    win.__agPrismHostLsBridge.readCascadeId = () => 'bbbbbbbb-cccc-dddd-eeee-ffffffffffff';
+    win.dispatchEvent(new win.Event('popstate'));
+    assert.equal(dock.hidden, true, 'Switching to 0-annotation conversation must immediately hide .ag-ab-dock');
   } finally {
     client.destroy();
   }

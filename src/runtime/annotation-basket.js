@@ -188,8 +188,13 @@
     let collapsed = false;
     let styleEl = null;
     let dockEl = null;
+    let langOverride = '';
+    let lastScopeKey = '';
+    let lastRenderLang = '';
+    let scopeWatchUnsubs = [];
 
     const getLang = () => {
+      if (langOverride) return langOverride;
       const attr = String(doc?.documentElement?.getAttribute?.('data-ag-cs-lang') || '').trim();
       return normLang((attr && attr !== 'auto' ? attr : '') || doc?.documentElement?.lang || '', win);
     };
@@ -301,6 +306,8 @@
     function renderDock(scopeHint) {
       if (!doc || !owners.size || !isFn(doc.createElement)) return;
       const scopeKey = resolveScopeKey(scopeHint);
+      lastScopeKey = scopeKey;
+      lastRenderLang = getLang();
       const items = getScopeList(scopeKey, false);
       if (!items.length) {
         if (dockEl) {
@@ -549,7 +556,31 @@
       return () => { listeners.delete(fn); };
     }
 
+    function bindScopeWatch() {
+      if (scopeWatchUnsubs.length || !isFn(win?.addEventListener)) return;
+      const onSwitch = () => {
+        if (!owners.size) return;
+        const curScope = resolveScopeKey();
+        const curLang = getLang();
+        if (curScope !== lastScopeKey || curLang !== lastRenderLang) renderDock(curScope);
+      };
+      for (const ev of ['popstate', 'hashchange', 'ag-prism:scope-change']) {
+        try {
+          win.addEventListener(ev, onSwitch);
+          scopeWatchUnsubs.push(() => { try { win.removeEventListener?.(ev, onSwitch); } catch {} });
+        } catch {}
+      }
+    }
+
+    function unbindScopeWatch() {
+      while (scopeWatchUnsubs.length) try { scopeWatchUnsubs.pop()(); } catch {}
+    }
+
     function cleanupDom() {
+      unbindScopeWatch();
+      lastScopeKey = '';
+      lastRenderLang = '';
+      langOverride = '';
       try { dockEl?.remove?.(); } catch {}
       dockEl = null;
       try { (isFn(doc?.getElementById) ? doc.getElementById(STYLE_ID) : styleEl)?.remove?.(); } catch {}
@@ -560,6 +591,20 @@
       } catch {}
     }
 
+    function refreshUI(scopeOrOpts) {
+      let scopeHint;
+      if (isObj(scopeOrOpts)) {
+        if (typeof scopeOrOpts.lang === 'string') {
+          const raw = scopeOrOpts.lang.trim();
+          langOverride = raw && raw !== 'auto' ? normLang(raw, win) : '';
+        }
+        scopeHint = scopeOrOpts.scopeKey;
+      } else {
+        scopeHint = scopeOrOpts;
+      }
+      renderDock(scopeHint);
+    }
+
     const api = {
       version: VERSION,
       EVENT_NAME,
@@ -567,6 +612,7 @@
         const id = String(ownerId || '').trim() || 'anon';
         owners.add(id);
         ensureStyle();
+        bindScopeWatch();
         renderDock();
         return api;
       },
@@ -590,7 +636,7 @@
       formatPrompt,
       dispatchToComposer,
       subscribe,
-      refreshUI: (scopeHint) => renderDock(scopeHint),
+      refreshUI,
       resolveScopeKey,
     };
 
