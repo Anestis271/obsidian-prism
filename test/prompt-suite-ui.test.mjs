@@ -131,6 +131,7 @@ function createSuiteDom({ initialText = '', language = 'en', shadow = false, cas
   html.appendChild(head); html.appendChild(body);
   const conv = makeEl('div');
   conv.setAttribute('data-testid', 'conversation-view'); conv.setAttribute('data-cascade-id', cascadeId);
+  conv._rect = { width: innerWidth, height: innerHeight, top: 0, left: 0, right: innerWidth };
   const rootBox = makeEl('div');
   rootBox.className = 'surface-composer';
   rootBox.setAttribute('data-testid', 'agent-input-box');
@@ -155,7 +156,7 @@ function createSuiteDom({ initialText = '', language = 'en', shadow = false, cas
   const win = {
     document: doc, innerWidth, innerHeight, Date, Map, Set, Array, Object, Math, Number, String, Boolean, Promise, RegExp, JSON, Error,
     setTimeout, clearTimeout,
-    getComputedStyle: (el) => ({ position: el?.style?.position || 'static', display: el?.style?.display || '', visibility: el?.style?.visibility || '', opacity: el?.style?.opacity || '' }),
+    getComputedStyle: (el) => ({ position: el?.style?.position || 'static', display: el?.style?.display || '', visibility: el?.style?.visibility || '', opacity: el?.style?.opacity || '', overflowX: el?.style?.overflowX || '', overflow: el?.style?.overflow || '', contain: el?.style?.contain || '' }),
     navigator: { language, clipboard: { writeText: async () => {} } },
     sessionStorage: mkStorage(store), localStorage: mkStorage(lsStore),
     Event: class { constructor(type, init = {}) { this.type = type; Object.assign(this, init); } },
@@ -699,4 +700,123 @@ test('8. E2E Ch11 Gemini Web follow-up cards + Ch23 one-click enhance & undo loo
   eq(sgRt.getDebugState().observerActive, false);
   eq(dbg(peRt).activeListeners, 0);
   eq(dom.win.domBusCount, 0);
+});
+
+test('9. Sidebar split-wall anti-clipping: safeRight/safeLeft across split ancestors, undo placement & live menu clamp', async () => {
+  eq(pePanel.EAR_CSS.includes('[data-pe-dock="right"][data-pe-undo-pos="above"]'), true);
+  eq(pePanel.EAR_CSS.includes('bottom:calc(100% + 6px)'), true);
+  eq(pePanel.EAR_CSS.includes('[data-pe-dock="top"] .ag-pe-ear-wrap'), true);
+
+  const ROList = [];
+  const dom = createSuiteDom({ initialText: 'split pane prompt', shadow: true, innerWidth: 1920, innerHeight: 1080 });
+  dom.win.ResizeObserver = class {
+    constructor(cb) { this.cb = cb; this.els = new Set(); ROList.push(this); }
+    observe(el) { this.els.add(el); } unobserve(el) { this.els.delete(el); } disconnect() { this.els.clear(); this.disconnected = true; }
+  };
+
+  // Wrap conv inside a clipping split-view-view sidebar pane (16px clearance on right while innerWidth=1920)
+  const splitPane = dom.makeEl('div');
+  splitPane.className = 'split-view-view';
+  splitPane.style.overflowX = 'hidden';
+  splitPane._rect = { left: 0, right: 404, width: 404, height: 900, top: 0 };
+  dom.conv.remove();
+  splitPane.appendChild(dom.conv);
+  dom.body.appendChild(splitPane);
+  dom.conv._rect = { left: 0, right: 404, width: 404, height: 900, top: 0 };
+  dom.rootBox._rect = { left: 20, right: 388, width: 368, height: 80, top: 700 };
+
+  const dismissBtn = dom.makeEl('button');
+  dismissBtn.setAttribute('data-testid', 'holiday-frost-dismiss-button');
+  dismissBtn._rect = { left: 28, right: 120, width: 92, height: 24, top: 668 };
+  dom.rootBox.appendChild(dismissBtn);
+
+  const { rt, calls } = createRuntime(dom);
+  const host = hostOf(dom), sr = host.shadowRoot;
+  const earBtn = tid(sr, 'btn'), moreBtn = tid(sr, 'more'), earWrap = tid(sr, 'ear'), menu = tid(sr, 'menu'), undoBtn = tid(sr, 'restore');
+
+  // ResizeObserver must track split-pane and conversation-view ancestors
+  eq(ROList[0].els.has(splitPane), true);
+  eq(ROList[0].els.has(dom.conv), true);
+
+  // Scenario A (rightGap = 16 < 44): top dock aligned with frost dismiss button, inline undo, menu clamped to [safeLeft+8, safeRight-8]
+  eq(host.getAttribute('data-pe-dock'), 'top');
+  eq(dbg(rt).peDock, 'top');
+  eq(host.getAttribute('data-pe-undo-pos'), 'inline');
+  eq(earWrap.style.top, '-32px');
+  eq(earWrap.style.left, '108px');
+
+  // Enhance to surface undo pill in inline top dock
+  earBtn.click(); await tick();
+  replyLast(dom, calls, 'enhance', { ok: true, enhanced: 'Enhanced in sidebar split' });
+  await tick();
+  eq(undoBtn.hidden, false);
+  eq(host.getAttribute('data-pe-undo-pos'), 'inline');
+
+  // Open menu via chevron (toggleMenu triggers live positionTo clamping)
+  moreBtn.click();
+  eq(menu.hidden, false);
+  eq(menu.style.bottom, 'calc(100% + 16px)');
+  eq(menu.style.right, 'auto');
+  eq(menu.style.top, 'auto');
+  const menuLeftA = Number.parseInt(menu.style.left, 10);
+  ok(menuLeftA >= -12, `menuLeftA ${menuLeftA} >= -12`);
+  ok(menuLeftA + 168 <= 376, `menuLeftA ${menuLeftA} + 168 <= 376`);
+
+  // Edge check in Scenario A: frost dismiss button far right still clamps tabLeft & menu inside [safeLeft+8, safeRight-8]
+  dismissBtn._rect = { left: 260, right: 340, width: 80, height: 24, top: 668 };
+  ROList[0].cb(); await tick();
+  const clampedTabLeft = Number.parseInt(earWrap.style.left, 10);
+  ok(20 + clampedTabLeft + 64 <= 404 - 8, `tabLeft ${clampedTabLeft} must fit inside safeRight - 8`);
+  const clampedMenuLeftA = Number.parseInt(menu.style.left, 10);
+  ok(clampedMenuLeftA >= -12 && clampedMenuLeftA + 168 <= 376, `clamped menuLeftA ${clampedMenuLeftA} stays inside safe bounds`);
+
+  // Scenario B (rightGap = 60, i.e. 44 <= 60 < 118): right dock, undo above ear, menu flips left-upward above composer
+  splitPane._rect = { left: 0, right: 448, width: 448, height: 900, top: 0 };
+  dom.conv._rect = { left: 0, right: 448, width: 448, height: 900, top: 0 };
+  ROList[0].cb(); await tick();
+  eq(host.getAttribute('data-pe-dock'), 'right');
+  eq(host.getAttribute('data-pe-undo-pos'), 'above');
+  eq(earWrap.style.left, '');
+  eq(earWrap.style.top, '');
+  eq(menu.style.bottom, 'calc(100% + 8px)');
+  eq(menu.style.right, 'auto');
+  eq(menu.style.top, 'auto');
+  const maxMenuLeftB = 448 - 8 - 20 - 168;
+  const menuLeftB = Number.parseInt(menu.style.left, 10);
+  ok(menuLeftB >= -12 && menuLeftB <= maxMenuLeftB, `menuLeftB ${menuLeftB} <= ${maxMenuLeftB}`);
+  eq(menu.style.left, '200px');
+
+  // Closing & reopening via contextmenu (openMenu) in Scenario B immediately applies left-upward flip
+  dom.doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
+  eq(menu.hidden, true);
+  earBtn.dispatchEvent({ type: 'contextmenu' });
+  eq(menu.hidden, false);
+  eq(menu.style.bottom, 'calc(100% + 8px)');
+  eq(menu.style.left, '200px');
+
+  // Scenario C (rightGap = 240 >= 118, right + 6 + 168 <= safeRight - 8): right dock, undo on side, menu expands right
+  splitPane._rect = { left: 0, right: 628, width: 628, height: 900, top: 0 };
+  dom.conv._rect = { left: 0, right: 628, width: 628, height: 900, top: 0 };
+  ROList[0].cb(); await tick();
+  eq(host.getAttribute('data-pe-dock'), 'right');
+  eq(host.getAttribute('data-pe-undo-pos'), 'side');
+  eq(menu.style.left, '');
+  eq(menu.style.right, '');
+  eq(menu.style.bottom, '');
+  eq(menu.style.top, '');
+
+  // Right-hand split pane bounds safeLeft > 0: clamp menu strictly inside [safeLeft+8, safeRight-8]
+  splitPane._rect = { left: 1000, right: 1404, width: 404, height: 900, top: 0 };
+  dom.conv._rect = { left: 1000, right: 1404, width: 404, height: 900, top: 0 };
+  dom.rootBox._rect = { left: 1020, right: 1388, width: 368, height: 80, top: 700 };
+  dismissBtn._rect = { left: 1004, right: 1008, width: 4, height: 24, top: 668 };
+  ROList[0].cb(); await tick();
+  eq(host.getAttribute('data-pe-dock'), 'top');
+  const menuLeftRightPane = Number.parseInt(menu.style.left, 10);
+  ok(menuLeftRightPane >= -12, `right-pane menuLeft ${menuLeftRightPane} >= -12 (safeLeft=1000)`);
+  ok(menuLeftRightPane + 168 <= 376, `right-pane menuLeft ${menuLeftRightPane} + 168 <= 376`);
+
+  rt.destroy();
+  eq(ROList[0].disconnected, true);
+  eq(dom.win.listenerBalance, 0);
 });

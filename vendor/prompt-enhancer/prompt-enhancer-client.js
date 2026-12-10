@@ -205,6 +205,7 @@
     if (e.editor && e.editor !== e.root) next.add(e.editor);
     const fb = panel.findFrostBtn?.(e.root);
     if (fb) next.add(fb);
+    for (const ca of panel.findClipAncestors?.(e.root, win) || []) next.add(ca);
    }
    const ov = doc.querySelector?.('.overview-panel-host-sibling,[data-testid="overview-panel-host-sibling"]');
    if (ov) next.add(ov);
@@ -254,8 +255,8 @@
   const handleAction = (e, act, arg) => {
    if (destroyed || !e) return;
    if (act === 'enhance') { if (activeReq?.root === e.root) cancelActiveRequest('user-cancel'); else void triggerEnhancement({ entry: e, preview: false }); }
-   else if (act === 'toggleMenu') { e.menuOpen = !e.menuOpen; renderEntry(e); }
-   else if (act === 'openMenu') { e.menuOpen = true; renderEntry(e); }
+   else if (act === 'toggleMenu') { e.menuOpen = !e.menuOpen; renderEntry(e); if (e.menuOpen) e.suite?.positionTo?.(e.root); }
+   else if (act === 'openMenu') { e.menuOpen = true; renderEntry(e); e.suite?.positionTo?.(e.root); }
    else if (act === 'preset') { savePreset(arg); e.menuOpen = false; renderAll(); }
    else if (act === 'toggleCtx') { cfgUseCtx = !cfgUseCtx; cfgCtxCount = 3; renderAll(); void callBridge('save-config', { includeRecentContext: cfgUseCtx, recentContextCount: 3 }, 6000).catch(() => {}); }
    else if (act === 'checkAi') { e.menuOpen = false; renderEntry(e); openDockAiTab('ai-profiles-section'); }
