@@ -213,14 +213,43 @@ test('1. Zero panel on mount, Shadow :host z:1 < snow z:2, dual-mode right vs to
   eq(/:host,\.ag-pe-root\{[^}]*z-index:1\b/.test(pePanel.EAR_CSS), true);
   eq(pePanel.EAR_CSS.includes('left:100%'), true);
   eq(pePanel.EAR_CSS.includes('bottom:16px'), true);
+  eq(pePanel.EAR_CSS.includes('.ag-pe-more'), false);
+  eq(pePanel.EAR_CSS.includes('[data-pe-has-draft="0"]'), true);
 
   const { rt } = createRuntime(dom);
-  const host = hostOf(dom), sr = host.shadowRoot;
+  const host = hostOf(dom), sr = host.shadowRoot, earBtn = tid(sr, 'btn');
   eq(host.parentNode, dom.rootBox); eq(dom.rootBox.firstChild, host);
   eq(dom.rootBox.style.position, 'relative');
   eq(tid(sr, 'panel'), null); eq(tid(dom.doc, 'panel'), null);
+  eq(tid(sr, 'more'), null);
   eq(host.getAttribute('data-pe-dock'), 'right');
+  eq(host.getAttribute('data-pe-has-draft'), '0');
+  eq(earBtn.getAttribute('data-pe-has-draft'), '0');
+  eq(dbg(rt).hasDraft, false);
   eq(dbg(rt).peDock, 'right'); eq(dbg(rt).peTheme, 'dark');
+
+  // Typing draft flips data-pe-has-draft to 1 on both host & earBtn, steady-state typing skips redundant renders, clearing flips back to 0
+  setDraft(dom.editor, 'hello');
+  eq(host.getAttribute('data-pe-has-draft'), '1');
+  eq(earBtn.getAttribute('data-pe-has-draft'), '1');
+  eq(dbg(rt).hasDraft, true);
+  let attrWrites = 0;
+  const origSetAttr = host.setAttribute.bind(host);
+  host.setAttribute = (k, v) => { attrWrites += 1; return origSetAttr(k, v); };
+  setDraft(dom.editor, 'hello world');
+  dom.editor.value = 'hello world!';
+  dom.editor.dispatchEvent({ type: 'keyup' });
+  eq(attrWrites, 0);
+  host.setAttribute = origSetAttr;
+  setDraft(dom.editor, '');
+  eq(host.getAttribute('data-pe-has-draft'), '0');
+  eq(earBtn.getAttribute('data-pe-has-draft'), '0');
+  eq(dbg(rt).hasDraft, false);
+  dom.editor.value = 'via keyup';
+  dom.editor.dispatchEvent({ type: 'keyup' });
+  eq(host.getAttribute('data-pe-has-draft'), '1');
+  eq(earBtn.getAttribute('data-pe-has-draft'), '1');
+  setDraft(dom.editor, '');
 
   // Theme switches automatically from dark to light
   dom.html.setAttribute('data-ag-cs-theme', 'light');
@@ -418,7 +447,7 @@ test('4. Conflict / missing-tokens / language-mismatch preserve draft and open c
   rt.destroy();
 });
 
-test('5. Mini preset menu: contextmenu / more trigger, localStorage preset, 3-turn context toggle, Dock AI jump & Esc/outside guard', async () => {
+test('5. Mini preset menu: contextmenu toggle on single ear, localStorage preset, 3-turn context toggle, Dock AI jump & Esc/outside guard', async () => {
   const shuttleCalls = [], dockCalls = [];
   const dom = createSuiteDom({ initialText: 'optimize query', shadow: true });
   dom.win.__agPrismDockShuttle = { open: (opts) => { shuttleCalls.push(opts); return true; } };
@@ -433,14 +462,19 @@ test('5. Mini preset menu: contextmenu / more trigger, localStorage preset, 3-tu
   rWrap.appendChild(rInner); dom.conv.insertBefore(rWrap, dom.rootBox);
 
   const { rt, calls } = createRuntime(dom);
-  const sr = hostOf(dom).shadowRoot, earBtn = tid(sr, 'btn'), moreBtn = tid(sr, 'more'), menu = tid(sr, 'menu');
+  const sr = hostOf(dom).shadowRoot, earBtn = tid(sr, 'btn'), menu = tid(sr, 'menu');
+  eq(tid(sr, 'more'), null);
   eq(menu.hidden, true);
   eq(act(sr, 'preset', 'concise').getAttribute('data-on'), '1');
 
-  // Right-click ear opens menu without stealing editor focus
+  // Right-click ear opens menu without stealing editor focus, and right-clicking again toggles it closed
   dom.editor.focus();
   earBtn.dispatchEvent({ type: 'contextmenu' });
   eq(menu.hidden, false); eq(dom.doc.activeElement, dom.editor);
+  earBtn.dispatchEvent({ type: 'contextmenu' });
+  eq(menu.hidden, true);
+  earBtn.dispatchEvent({ type: 'contextmenu' });
+  eq(menu.hidden, false);
 
   // Select architecture preset -> closes menu & persists to localStorage
   act(sr, 'preset', 'architecture').click();
@@ -448,8 +482,8 @@ test('5. Mini preset menu: contextmenu / more trigger, localStorage preset, 3-tu
   eq(dom.win.localStorage.getItem(PRESET_KEY), 'architecture');
   eq(act(sr, 'preset', 'architecture').getAttribute('data-on'), '1');
 
-  // Open via chevron moreBtn -> toggle recent 3 turns context
-  moreBtn.click(); eq(menu.hidden, false);
+  // Reopen via contextmenu -> toggle recent 3 turns context
+  earBtn.dispatchEvent({ type: 'contextmenu' }); eq(menu.hidden, false);
   const ctxBtn = tid(sr, 'ctx');
   eq(ctxBtn.getAttribute('aria-checked'), 'false');
   ctxBtn.click(); await tick();
@@ -462,7 +496,7 @@ test('5. Mini preset menu: contextmenu / more trigger, localStorage preset, 3-tu
   eq(menu.hidden, true); eq(dom.doc.activeElement, dom.editor);
 
   // Outside click closes menu WITHOUT stealing focus away from outside element
-  moreBtn.click(); eq(menu.hidden, false);
+  earBtn.dispatchEvent({ type: 'contextmenu' }); eq(menu.hidden, false);
   const outside = dom.makeEl('button'); dom.body.appendChild(outside); outside.focus();
   outside.dispatchEvent({ type: 'pointerdown' });
   eq(menu.hidden, true); eq(dom.doc.activeElement, outside);
@@ -480,12 +514,12 @@ test('5. Mini preset menu: contextmenu / more trigger, localStorage preset, 3-tu
   replyLast(dom, calls, 'enhance', { ok: true, enhanced: 'arch output' }); await tick();
 
   // AI Settings menu item triggers Prism Dock AI jump (shuttle & fallback)
-  moreBtn.click();
+  earBtn.dispatchEvent({ type: 'contextmenu' });
   tid(sr, 'ai').click();
   deq(shuttleCalls.at(-1), { tab: 'ai', fieldId: 'ai-profiles-section' });
   delete dom.win.__agPrismDockShuttle;
   dom.win.__agPrismDock = { open: (opts) => { dockCalls.push(opts); return true; } };
-  moreBtn.click(); tid(sr, 'ai').click();
+  earBtn.dispatchEvent({ type: 'contextmenu' }); tid(sr, 'ai').click();
   deq(dockCalls.at(-1), { tab: 'ai' });
 
   // New runtime hydrates persisted preset 'architecture' from localStorage
@@ -516,6 +550,17 @@ test('6. 9 locales (0 Han in non-CJK) + all 10 error codes (incl. insecure_http_
   }
   eq(peI18n.errorText('zh-CN', 'insecure_http_blocked'), '远端 HTTP 被拦截。|改用 HTTPS 或开启允许 HTTP。');
   eq(peI18n.errorText('zh-CN', 'truncated'), '输出被截断。|请缩短草稿或换模型。');
+  eq(peI18n.CLIENT_TEXT.en.moreOptions, undefined);
+  eq(peI18n.CLIENT_TEXT['zh-CN'].pConcise, '基础润色');
+  eq(peI18n.CLIENT_TEXT['zh-CN'].pArchitecture, '规划拆解');
+  eq(peI18n.CLIENT_TEXT['zh-CN'].pElaborate, '专业严谨');
+  eq(peI18n.CLIENT_TEXT['zh-CN'].pDebug, '精准排障');
+  eq(peI18n.CLIENT_TEXT['zh-CN'].buttonTitle, '优化提示词（右键选风格 · Alt+Shift+E）');
+  eq(peI18n.CLIENT_TEXT.en.pConcise, 'Basic Polish');
+  eq(peI18n.CLIENT_TEXT.en.pArchitecture, 'Planning & Split');
+  eq(peI18n.CLIENT_TEXT.en.pElaborate, 'Pro & Rigorous');
+  eq(peI18n.CLIENT_TEXT.en.pDebug, 'Precise Debug');
+  eq(peI18n.CLIENT_TEXT.en.buttonTitle, 'Optimize prompt (Right-click for presets · Alt+Shift+E)');
 
   const shuttleCalls = [];
   const dom = createSuiteDom({ initialText: 'error probe draft', shadow: true });
@@ -610,9 +655,11 @@ test('7. Ch11 + Ch23 zero-leak invariants: 0 :has(, 0 innerHTML, 0 alert/confirm
   let braceDepth = 0;
   for (const ch of css) { if (ch === '{') braceDepth++; else if (ch === '}') braceDepth--; ok(braceDepth >= 0); }
   eq(braceDepth, 0);
-  const vars = [...new Set(css.match(/--[a-z0-9-]+/g) || [])];
-  ok(vars.length >= 15);
-  for (const v of vars) ok(v.startsWith('--ag-prism-pe-'), `var ${v}`);
+  const declaredVars = [...new Set(css.match(/--[a-z0-9-]+(?=\s*:)/g) || [])];
+  ok(declaredVars.length >= 15);
+  for (const v of declaredVars) ok(v.startsWith('--ag-prism-pe-'), `declared var ${v}`);
+  const allVars = [...new Set(css.match(/--[a-z0-9-]+/g) || [])];
+  for (const v of allVars) ok(v.startsWith('--ag-prism-') || v === '--ag-cs-accent', `var ${v}`);
 
   const ch23 = builders.buildPromptEnhancerChannel({ promptEnhancer: 'on', language: 'en' }, { noCache: true });
   ok(Buffer.byteLength(ch23, 'utf8') < 65536, `Ch23 bytes ${Buffer.byteLength(ch23, 'utf8')}`);
@@ -732,7 +779,8 @@ test('9. Sidebar split-wall anti-clipping: safeRight/safeLeft across split ances
 
   const { rt, calls } = createRuntime(dom);
   const host = hostOf(dom), sr = host.shadowRoot;
-  const earBtn = tid(sr, 'btn'), moreBtn = tid(sr, 'more'), earWrap = tid(sr, 'ear'), menu = tid(sr, 'menu'), undoBtn = tid(sr, 'restore');
+  const earBtn = tid(sr, 'btn'), earWrap = tid(sr, 'ear'), menu = tid(sr, 'menu'), undoBtn = tid(sr, 'restore');
+  eq(tid(sr, 'more'), null);
 
   // ResizeObserver must track split-pane and conversation-view ancestors
   eq(ROList[0].els.has(splitPane), true);
@@ -752,8 +800,8 @@ test('9. Sidebar split-wall anti-clipping: safeRight/safeLeft across split ances
   eq(undoBtn.hidden, false);
   eq(host.getAttribute('data-pe-undo-pos'), 'inline');
 
-  // Open menu via chevron (toggleMenu triggers live positionTo clamping)
-  moreBtn.click();
+  // Open menu via right-click contextmenu (toggleMenu triggers live positionTo clamping)
+  earBtn.dispatchEvent({ type: 'contextmenu' });
   eq(menu.hidden, false);
   eq(menu.style.bottom, 'calc(100% + 16px)');
   eq(menu.style.right, 'auto');

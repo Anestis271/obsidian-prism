@@ -302,7 +302,7 @@ test('Ch23 P1-1 hot reload / undo hydration & P1-2 zero leaked listeners', async
   // Re-enable via hot-reload applyConfig (P1-1: remounts cleanly with localized labels)
   rt.applyConfig({ enabled: true, lang: 'zh-CN' });
   assert.equal(rt.getDebugState().active, true);
-  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化当前提示词');
+  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化提示词（右键选风格 · Alt+Shift+E）');
 
   // Enhance again from a clean draft, then simulate real browser reload preserving sessionStorage undo
   editor.value = 'draft before reload';
@@ -582,7 +582,7 @@ test('Ch23 regression: 3-arg domBus onDomMutations mounts late editors, refresh(
   assert.equal(rt.getDebugState().active, true);
   assert.equal(rt.getDebugState().enabled, true);
   assert.equal(win.domBusCount, 1);
-  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化当前提示词');
+  assert.equal(doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]').getAttribute('aria-label'), '优化提示词（右键选风格 · Alt+Shift+E）');
 
   // 2) Real 3-arg domBus.subscribe invokes onDomMutations when a second composer box appears (ignores own-node mutations)
   const ownBtn = doc.querySelector('[data-testid="prism-prompt-enhancer-btn"]');

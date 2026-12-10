@@ -75,13 +75,19 @@ test('enhancer-presets: ordered frozen presets, temperatures, fallback normaliza
   for (const p of PROMPT_ENHANCER_PRESETS) {
     assert.equal(Object.isFrozen(p), true);
   }
-  assert.equal(getPresetSpec('architecture').temperature, 0.35);
+  assert.equal(getPresetSpec('architecture').temperature, 0.3);
+  assert.equal(getPresetSpec('architecture').maxExpansionRatio, 2.5);
   assert.equal(getPresetSpec('debug').temperature, 0.2);
+  assert.equal(getPresetSpec('debug').maxExpansionRatio, 2.5);
   assert.equal(getPresetSpec('concise').temperature, 0.2);
-  assert.equal(getPresetSpec('elaborate').temperature, 0.4);
-  assert.equal(getPresetSpec('concise').maxExpansionRatio, 0.8);
+  assert.equal(getPresetSpec('concise').maxExpansionRatio, 1.3);
+  assert.equal(getPresetSpec('elaborate').temperature, 0.35);
+  assert.equal(getPresetSpec('elaborate').maxExpansionRatio, 2.5);
 
   assert.equal(normalizePresetId('  DEBUG '), 'debug');
+  assert.equal(normalizePresetId('basic'), 'concise');
+  assert.equal(normalizePresetId('planning'), 'architecture');
+  assert.equal(normalizePresetId('professional'), 'elaborate');
   assert.equal(normalizePresetId('unknown-preset'), 'concise');
   assert.equal(normalizePresetId(''), 'concise');
   assert.equal(normalizePresetId(null), 'concise');
@@ -95,8 +101,12 @@ test('enhancer-presets: ordered frozen presets, temperatures, fallback normaliza
   assert.match(shortPrompt, /Scoping:/);
   assert.match(shortPrompt, /Constraint Box:/);
   assert.match(shortPrompt, /Verification Loop:/);
-  assert.match(shortPrompt, /1\.5x-3\.0x/);
+  assert.match(shortPrompt, /1\.5x-2\.5x/);
   assert.match(shortPrompt, /<recent_context>/);
+  assert.match(shortPrompt, /first-person/i);
+  assert.match(shortPrompt, /user/i);
+  assert.ok(shortPrompt.includes('[TBD:'));
+  assert.ok(shortPrompt.includes('[待补充:'));
   assert.equal(/Lang:/i.test(shortPrompt), false);
 
   for (const banned of [
@@ -110,8 +120,9 @@ test('enhancer-presets: ordered frozen presets, temperatures, fallback normaliza
   }
 
   const concisePrompt = buildEnhancementSystemPrompt({ presetId: 'concise', draftLength: 200 });
-  assert.match(concisePrompt, /0\.4x-0\.8x/);
+  assert.match(concisePrompt, /0\.6x-1\.3x/);
   const longPrompt = buildEnhancementSystemPrompt({ presetId: 'elaborate', draftLength: 200 });
+  assert.match(longPrompt, /<= 2\.5x/);
   assert.match(longPrompt, /0\.8x-1\.3x/);
 });
 
@@ -385,7 +396,7 @@ test('enhancer-service & prompt-enhancer-rpc: 56ms streaming & cancel by request
   assert.equal(rpcRes.streamed, true);
   assert.equal(rpcRes.preset, 'elaborate');
   assert.equal(rpcRes.enhanced, 'Step 1: Inspect auth module.');
-  assert.equal(capturedReqs[0].temperature, 0.4);
+  assert.equal(capturedReqs[0].temperature, 0.35);
   assert.match(capturedReqs[0].messages[1].content, /Working on auth/);
 
   const chunkCalls = win1Evals.filter((e) => e.includes('__agPrismPromptEnhancerChunk'));

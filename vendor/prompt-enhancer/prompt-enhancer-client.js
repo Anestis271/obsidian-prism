@@ -73,6 +73,7 @@
   if (!doc || !isFn(panel.mkEl)) return null;
   const globalOf = (k) => win?.[k] || G[k];
   const readEditor = (ed) => panel.readEditor(ed);
+  const hasDraft = (e) => Boolean(e?.editor && readEditor(e.editor).trim().length > 0);
   const allowFocus = (ed) => allowFocusReturn(doc, win, ed);
   const defer = (fn) => { const q = globalOf('queueMicrotask'); if (isFn(q)) q(fn); else Promise.resolve().then(fn); };
   const nowMs = isFn(env.now) ? env.now : () => (isFn(win?.Date?.now) ? win.Date.now() : Date.now());
@@ -174,6 +175,7 @@
   };
   const renderEntry = (e) => {
    if (destroyed || !e?.suite) return;
+   e.hasDraft = hasDraft(e);
    const canRest = hydrateUndo(e);
    e.suite.render({
     labels: getLabels(),
@@ -181,6 +183,7 @@
     preset: uiPreset,
     ctxOn: cfgUseCtx,
     canRest,
+    hasDraft: e.hasDraft,
     menuOpen: Boolean(e.menuOpen),
     toast: e.toast || '',
     card: e.card || null,
@@ -291,17 +294,21 @@
     }
     removeMountedEntry(rootEl);
    }
-   const e = { root: rootEl, editor: edEl, cascadeId: '', cleanups: [], suite: null, menuOpen: false, card: null, pendingReview: null, toast: '', toastTimer: 0, copied: false, copyTimer: 0 };
+   const e = { root: rootEl, editor: edEl, cascadeId: '', hasDraft: false, cleanups: [], suite: null, menuOpen: false, card: null, pendingReview: null, toast: '', toastTimer: 0, copied: false, copyTimer: 0 };
    cidOf(e);
    const trackEntry = (t, ev, fn, opts) => trackListener(t, ev, fn, opts, e.cleanups);
    e.suite = panel.createSuite({ doc, win, trackListener: trackEntry, onAction: (act, arg) => handleAction(e, act, arg) });
    if (!e.suite) return null;
-   trackEntry(edEl, 'input', () => {
+   const syncDraftChange = (reposition) => {
     if (destroyed) return;
-    e.suite?.schedulePosition(e.root);
-    const cid = cidOf(e), rec = getUndo(cid);
-    if (rec && !sameEditorText(readEditor(edEl), rec.enhanced)) { writeUndo(cid, null, null); renderEntry(e); }
-   });
+    if (reposition) e.suite?.schedulePosition(e.root);
+    const cid = cidOf(e), rec = getUndo(cid), nextHasDraft = hasDraft(e);
+    let dirty = nextHasDraft !== e.hasDraft;
+    if (rec && !sameEditorText(readEditor(edEl), rec.enhanced)) { writeUndo(cid, null, null); dirty = true; }
+    if (dirty) renderEntry(e);
+   };
+   trackEntry(edEl, 'input', () => syncDraftChange(true));
+   trackEntry(edEl, 'keyup', () => syncDraftChange(false));
    entries.set(rootEl, e);
    e.suite.mount(rootEl);
    renderEntry(e);
@@ -500,7 +507,7 @@
     destroyed, active, loading: Boolean(activeReq), enabled: Boolean(cfgEnabled),
     initialized, domBusSubscribed: Boolean(domBusUnsub), entryCount: entries.size, activeListeners,
     peState: activeReq ? 'running' : 'idle', pePreset: uiPreset, peDock: ae?.suite?.dockMode || 'right',
-    peTheme: ae?.suite?.theme || 'dark', menuOpen: Boolean(ae?.menuOpen), cardOpen: Boolean(ae?.card),
+    peTheme: ae?.suite?.theme || 'dark', hasDraft: Boolean(ae?.hasDraft), menuOpen: Boolean(ae?.menuOpen), cardOpen: Boolean(ae?.card),
     includeRecentContext: Boolean(cfgUseCtx),
    };
   };
