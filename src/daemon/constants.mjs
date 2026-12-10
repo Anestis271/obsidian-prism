@@ -35,6 +35,9 @@ export const PARTITIONS_BINDING = '__agPrismPartitionsCall';
 export const PARTITIONS_MAX_PAYLOAD_BYTES = 65536;
 export const PRISM_DOCK_BINDING = '__agPrismDockCall';
 export const PRISM_DOCK_MAX_PAYLOAD_BYTES = 128 * 1024;
+export const CODEX_MEDIA_BINDING = '__agPrismCodexMediaRpc';
+export const CODEX_MEDIA_MAX_PAYLOAD_BYTES = 65536;
+export const CODEX_MEDIA_ALLOWED_ACTIONS = new Set(['register', 'revoke']);
 
 export const WALLPAPER_MAX_PAYLOAD_BYTES = 131072;
 export const WALLPAPER_ALLOWED_ACTIONS = new Set([

@@ -15,6 +15,7 @@ const PARTITIONS_BINDING = '__agPrismPartitionsCall';
 const PRISM_DOCK_BINDING = '__agPrismDockCall';
 const PROMPT_ENHANCER_BINDING = '__agPrismPromptEnhancerCall';
 const COMPOSER_DRAFTS_BINDING = '__agPrismComposerDraftsRpc';
+const CODEX_MEDIA_BINDING = '__agPrismCodexMediaRpc';
 
 const CANONICAL_LANG_VALUES = Object.freeze(['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
 const ON_OFF_VALUES = Object.freeze(['on', 'off']);
@@ -199,6 +200,7 @@ const CONFIG_SCHEMA = {
   inlineDiff: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', coerceBoolToOnOff: true, dockOnly: true }),
   strictInputFocus: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', coerceBoolToOnOff: true, dockOnly: true }),
   batterySaver: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'off', coerceBoolToOnOff: true, dockOnly: true }),
+  codexFlow: Object.freeze({ type: 'enum', values: ON_OFF_VALUES, default: 'on', coerceBoolToOnOff: true, dockOnly: true }),
 };
 Object.defineProperty(CONFIG_SCHEMA, 'features', {
   value: Object.freeze({ type: 'object', optional: true, inValidators: false, customValidate: validateFeaturesConfig }),
@@ -509,6 +511,7 @@ module.exports = {
   PRISM_DOCK_BINDING,
   PROMPT_ENHANCER_BINDING,
   COMPOSER_DRAFTS_BINDING,
+  CODEX_MEDIA_BINDING,
   CONFIG_SCHEMA,
   DEFAULT_CONFIG,
   DEFAULT_FEATURES,

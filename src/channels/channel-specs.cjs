@@ -532,6 +532,29 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
     defaultShouldEnable: (cfg) => cfg?.hostPerf !== 'off' && cfg?.hostPerf !== false,
     cfgSig: (cfg) => (cfg?.hostPerf === 'off' || cfg?.hostPerf === false ? 'off' : `on:${String(cfg?.motionLevel || 'ultra')}:${String(cfg?.performanceMode || 'balanced')}`),
   }),
+  defineSpec({
+    id: 'codexFlow', channelNumber: 27, order: 270, tier: 'runtime', topLevelPack: true,
+    label: 'Codex Flow Aggregation & Inline Gallery', configKeys: ['codexFlow', 'language', 'motionLevel', 'performanceMode'],
+    files: [
+      'src/runtime/host-ls-bridge.js',
+      'vendor/codex-flow/codex-flow-i18n.js',
+      'vendor/codex-flow/codex-flow-styles.js',
+      'vendor/codex-flow/codex-flow-gallery.js',
+      'vendor/codex-flow/codex-flow-client.js',
+    ],
+    mountGlobal: '__agPrismCodexFlow', bindingConst: 'CODEX_MEDIA_BINDING',
+    respectSkippedByLiveCfg: true, tracksSkippedNonHost: true, budgetBytes: 80 * 1024,
+    probeLines: stdProbe('hasCodexFlow', 'codexFlowCodeHash', '__agPrismCodexFlow', "!$g.getDebugState?.()?.destroyed && $g.getStatus?.()?.status !== 'destroyed'"),
+    fieldOverrides: {
+      skippedField: 'codexFlowSkipped',
+      bindingAddedField: 'codexFlowBindingAdded',
+      cdpShouldFn: 'shouldEnableCodexFlow',
+      cdpBuildFn: 'buildCodexFlowChannel',
+      cdpRemoveConst: 'CODEX_FLOW_REMOVE_EXPRESSION',
+    },
+    defaultShouldEnable: (cfg) => cfg?.codexFlow !== 'off' && cfg?.codexFlow !== false,
+    cfgSig: (cfg) => (cfg?.codexFlow === 'off' || cfg?.codexFlow === false ? 'off' : `on:${resolveChannelLocaleSig(cfg)}:${String(cfg?.motionLevel || 'ultra')}:${String(cfg?.performanceMode || 'balanced')}`),
+  }),
 ]);
 
 // 从唯一真相源自动派生：磁盘缓存键清单、缓存格式映射、Runtime 下沉通道 ID 清单

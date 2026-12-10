@@ -706,6 +706,7 @@ const CHANNEL_TEARDOWN_MAP = Object.freeze({
   contextGuard: CONTEXT_GUARD_REMOVE_EXPRESSION,
   composerDrafts: COMPOSER_DRAFTS_REMOVE_EXPRESSION,
   hostPerf: require('./builders-ch26.cjs').HOST_PERF_REMOVE_EXPRESSION,
+  codexFlow: require('./builders-ch27.cjs').CODEX_FLOW_REMOVE_EXPRESSION,
 });
 
 module.exports = {
@@ -737,5 +738,6 @@ module.exports = {
   CONTEXT_GUARD_REMOVE_EXPRESSION,
   COMPOSER_DRAFTS_REMOVE_EXPRESSION,
   HOST_PERF_REMOVE_EXPRESSION: require('./builders-ch26.cjs').HOST_PERF_REMOVE_EXPRESSION,
+  CODEX_FLOW_REMOVE_EXPRESSION: require('./builders-ch27.cjs').CODEX_FLOW_REMOVE_EXPRESSION,
   CHANNEL_TEARDOWN_MAP,
 };

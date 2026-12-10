@@ -4,7 +4,7 @@ import { OMNI_BINDING } from '../../vendor/omni-viewer/omni-server.mjs';
 import { sanitizeSecretText } from '../../sidecars/daemon/redact.mjs';
 import {
   METRICS_BINDING, REPO_BINDING, THOUGHT_BINDING, USAGE_BINDING, INLINE_DIFF_BINDING,
-  SIDEBAR_BINDING, WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING,
+  SIDEBAR_BINDING, WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING, CODEX_MEDIA_BINDING,
   WALLPAPER_MAX_PAYLOAD_BYTES, WALLPAPER_ALLOWED_ACTIONS, SUGGESTER_MAX_PAYLOAD_BYTES, SUGGESTER_ALLOWED_ACTIONS,
 } from './constants.mjs';
 import { serializeJsonForEval, formatJsonArgForEval } from './fs-atomic.mjs';
@@ -16,6 +16,7 @@ import { buildMetricsBindingReply } from './metrics-delta.mjs';
 import { handleProjectPartitionsBinding } from './project-partitions-rpc.mjs';
 import { handlePromptEnhancerBinding } from './prompt-enhancer-rpc.mjs';
 import { handleComposerDraftsBinding } from './composer-drafts-rpc.mjs';
+import { handleCodexMediaBinding } from './codex-media-rpc.mjs';
 import { createPrismDockDispatcher } from './rpc-dock-dispatch.mjs';
 import { handlePrismDockBinding, REFRESH_DOCK_AI, refreshLlmCacheFromLegacy } from './prism-dock-rpc.mjs';
 
@@ -573,6 +574,7 @@ const PARTITIONS_RPC_HELPERS = Object.freeze({ isTrustedHostContext, resolveTrus
 const dispatchProjectPartitionsBinding = (rpc, entry, payload, ctxId) => handleProjectPartitionsBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchPromptEnhancerBinding = (rpc, entry, payload, ctxId) => handlePromptEnhancerBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchComposerDraftsBinding = (rpc, entry, payload, ctxId) => handleComposerDraftsBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
+const dispatchCodexMediaBinding = (rpc, entry, payload, ctxId) => handleCodexMediaBinding(rpc, entry, payload, ctxId, PARTITIONS_RPC_HELPERS);
 const dispatchPrismDockBinding = createPrismDockDispatcher(handlePrismDockBinding, PARTITIONS_RPC_HELPERS);
 
 const STATIC_BINDING_TABLE = Object.freeze({
@@ -581,6 +583,7 @@ const STATIC_BINDING_TABLE = Object.freeze({
   [SIDEBAR_BINDING]: handleSidebarBinding, [WALLPAPER_BINDING]: handleWallpaperBinding, [SUGGESTER_BINDING]: handleSuggesterBinding,
   [PROMPT_ENHANCER_BINDING]: dispatchPromptEnhancerBinding, [PARTITIONS_BINDING]: dispatchProjectPartitionsBinding,
   [COMPOSER_DRAFTS_BINDING]: dispatchComposerDraftsBinding,
+  [CODEX_MEDIA_BINDING]: dispatchCodexMediaBinding,
   [PRISM_DOCK_BINDING]: dispatchPrismDockBinding,
 });
 
@@ -626,6 +629,7 @@ export class RpcDispatcher {
     if (name === (cdp?.SUGGESTER_BINDING || SUGGESTER_BINDING)) return handleSuggesterBinding(this, entry, payload, executionContextId);
     if (name === (cdp?.PROMPT_ENHANCER_BINDING || PROMPT_ENHANCER_BINDING)) return dispatchPromptEnhancerBinding(this, entry, payload, executionContextId);
     if (name === (cdp?.COMPOSER_DRAFTS_BINDING || COMPOSER_DRAFTS_BINDING)) return dispatchComposerDraftsBinding(this, entry, payload, executionContextId);
+    if (name === (cdp?.CODEX_MEDIA_BINDING || CODEX_MEDIA_BINDING)) return dispatchCodexMediaBinding(this, entry, payload, executionContextId);
     if (name === (cdp?.PARTITIONS_BINDING || PARTITIONS_BINDING)) return dispatchProjectPartitionsBinding(this, entry, payload, executionContextId);
     const handler = STATIC_BINDING_TABLE[name];
     if (typeof handler === 'function') return handler(this, entry, payload, executionContextId);

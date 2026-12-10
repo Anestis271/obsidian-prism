@@ -2,7 +2,7 @@
 import { OMNI_BINDING } from '../../vendor/omni-viewer/omni-server.mjs';
 import {
   THOUGHT_BINDING, SIDEBAR_BINDING, INLINE_DIFF_BINDING,
-  WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING,
+  WALLPAPER_BINDING, SUGGESTER_BINDING, PROMPT_ENHANCER_BINDING, COMPOSER_DRAFTS_BINDING, PARTITIONS_BINDING, PRISM_DOCK_BINDING, CODEX_MEDIA_BINDING,
 } from './constants.mjs';
 import {
   recordChannelSuccess, recordChannelSkipped, recordChannelOff,
@@ -21,10 +21,11 @@ export const BINDING_BY_CHANNEL = Object.freeze({
   composerDrafts: { name: (cdp) => cdp?.COMPOSER_DRAFTS_BINDING || COMPOSER_DRAFTS_BINDING, addedField: 'composerDraftsBindingAdded' },
   projectPartitions: { name: (cdp) => cdp?.PARTITIONS_BINDING || PARTITIONS_BINDING, addedField: 'projectPartitionsBindingAdded' },
   prismDock: { name: (cdp) => cdp?.PRISM_DOCK_BINDING || PRISM_DOCK_BINDING, addedField: 'prismDockBindingAdded' },
+  codexFlow: { name: (cdp) => cdp?.CODEX_MEDIA_BINDING || CODEX_MEDIA_BINDING, addedField: 'codexFlowBindingAdded' },
 });
 
 export const BINDING_MANAGED_CHANNELS = Object.freeze([
-  'thought', 'inlineDiff', 'wallpaper', 'suggester', 'promptEnhancer', 'composerDrafts', 'projectPartitions', 'prismDock',
+  'thought', 'inlineDiff', 'wallpaper', 'suggester', 'promptEnhancer', 'composerDrafts', 'projectPartitions', 'prismDock', 'codexFlow',
 ]);
 export const BINDING_MANAGED_SET = new Set(BINDING_MANAGED_CHANNELS);
 export const TEARDOWN_BINDING_CHANNELS = Object.freeze(['sidebar', ...BINDING_MANAGED_CHANNELS]);
@@ -97,6 +98,7 @@ export async function removeChannelBinding(orch, entry, channelId, timeoutMs = 2
   if (channelId === 'sidebar' && !entry.sidebarBindingAdded) return;
   if (channelId === 'projectPartitions' && !entry.projectPartitionsBindingAdded) return;
   if (channelId === 'inlineDiff' && !entry.inlineDiffBindingAdded) return;
+  if (channelId === 'codexFlow' && !entry.codexFlowBindingAdded) return;
   const bindingName = meta.name(orch.getCdp());
   if (bindingName) {
     await entry.session.send('Runtime.removeBinding', { name: bindingName }, timeoutMs).catch(() => {});

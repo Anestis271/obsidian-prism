@@ -1,0 +1,622 @@
+// Obsidian Prism -- Shared M2/M3 Annotation Basket Protocol & Floating Dock (src/runtime/annotation-basket.js)
+// Decoupled v1 global handle + CustomEvent bus (0 circular deps, ref-counted lifecycle, 0 innerHTML).
+(function (root) {
+  'use strict';
+  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
+  if (!G) return;
+
+  const VERSION = 1;
+  const STYLE_ID = 'ag-prism-annotation-basket-css';
+  const PORTAL_ID = 'ag-prism-overlay-portal';
+  const EVENT_NAME = 'ag-prism:annotations-change';
+  const MAX_ITEMS_PER_SCOPE = 64;
+  const MAX_NOTE_CHARS = 4000;
+  const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳';
+  const NO_TR_ATTRS = [
+    ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
+    ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''],
+    ['data-agi18n-ignore', 'true'], ['data-ag-owned', '1'],
+  ];
+
+  const BASKET_LOCALES = Object.freeze([
+    'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR',
+  ]);
+
+  const BASKET_I18N = Object.freeze({
+    'zh-CN': {
+      title: '{n} 条批注', fillBtn: '填入输入框', sendBtn: '立即发送返工', clearAll: '清空全部',
+      remove: '移除', expand: '展开批注篮', collapse: '收起批注篮',
+      promptHeader: '请按以下 {n} 处批注修改：', kindVisual: '画面选区', kindDiff: '代码行',
+    },
+    'zh-TW': {
+      title: '{n} 條批註', fillBtn: '填入輸入框', sendBtn: '立即送出返工', clearAll: '清空全部',
+      remove: '移除', expand: '展開批註籃', collapse: '收合批註籃',
+      promptHeader: '請依以下 {n} 處批註修改：', kindVisual: '畫面選區', kindDiff: '程式碼行',
+    },
+    en: {
+      title: '{n} annotations', fillBtn: 'Fill composer', sendBtn: 'Send rework now', clearAll: 'Clear all',
+      remove: 'Remove', expand: 'Expand basket', collapse: 'Collapse basket',
+      promptHeader: 'Please revise according to these {n} annotations:', kindVisual: 'Visual region', kindDiff: 'Code line',
+    },
+    ja: {
+      title: '注釈 {n} 件', fillBtn: '入力欄に挿入', sendBtn: '今すぐ修正送信', clearAll: 'すべて削除',
+      remove: '削除', expand: '注釈を開く', collapse: '注釈を閉じる',
+      promptHeader: '以下の {n} 件の注釈に従って修正してください:', kindVisual: '画面領域', kindDiff: 'コード行',
+    },
+    ko: {
+      title: '주석 {n}개', fillBtn: '입력창에 채우기', sendBtn: '즉시 수정 전송', clearAll: '모두 지우기',
+      remove: '제거', expand: '주석 펼치기', collapse: '주석 접기',
+      promptHeader: '아래 {n}개 주석에 따라 수정해 주세요:', kindVisual: '화면 영역', kindDiff: '코드 줄',
+    },
+    es: {
+      title: '{n} anotaciones', fillBtn: 'Rellenar editor', sendBtn: 'Enviar correccion', clearAll: 'Limpiar todo',
+      remove: 'Quitar', expand: 'Expandir bandeja', collapse: 'Contraer bandeja',
+      promptHeader: 'Revisa segun estas {n} anotaciones:', kindVisual: 'Region visual', kindDiff: 'Linea de codigo',
+    },
+    fr: {
+      title: '{n} annotations', fillBtn: 'Inserer dans le champ', sendBtn: 'Envoyer maintenant', clearAll: 'Tout effacer',
+      remove: 'Retirer', expand: 'Ouvrir le panier', collapse: 'Replier le panier',
+      promptHeader: 'Veuillez corriger selon ces {n} annotations :', kindVisual: 'Zone visuelle', kindDiff: 'Ligne de code',
+    },
+    de: {
+      title: '{n} Anmerkungen', fillBtn: 'In Eingabe fuellen', sendBtn: 'Sofort senden', clearAll: 'Alle loeschen',
+      remove: 'Entfernen', expand: 'Korb ausklappen', collapse: 'Korb einklappen',
+      promptHeader: 'Bitte gemaess diesen {n} Anmerkungen ueberarbeiten:', kindVisual: 'Bildbereich', kindDiff: 'Codezeile',
+    },
+    tr: {
+      title: '{n} not', fillBtn: 'Giris kutusuna yaz', sendBtn: 'Hemen gonder', clearAll: 'Tumunu temizle',
+      remove: 'Kaldir', expand: 'Sepeti genislet', collapse: 'Sepeti daralt',
+      promptHeader: 'Lutfen asagidaki {n} nota gore duzenleyin:', kindVisual: 'Gorsel alan', kindDiff: 'Kod satiri',
+    },
+    vi: {
+      title: '{n} ghi chu', fillBtn: 'Dien vao o nhap', sendBtn: 'Gui sua ngay', clearAll: 'Xoa tat ca',
+      remove: 'Xoa', expand: 'Mo rong gio', collapse: 'Thu gon gio',
+      promptHeader: 'Vui long sua theo {n} ghi chu sau:', kindVisual: 'Vung hinh anh', kindDiff: 'Dong ma',
+    },
+    'pt-BR': {
+      title: '{n} anotacoes', fillBtn: 'Preencher entrada', sendBtn: 'Enviar ajuste agora', clearAll: 'Limpar tudo',
+      remove: 'Remover', expand: 'Expandir cesta', collapse: 'Recolher cesta',
+      promptHeader: 'Revise conforme estas {n} anotacoes:', kindVisual: 'Regiao visual', kindDiff: 'Linha de codigo',
+    },
+  });
+
+  const ANNOTATION_BASKET_CSS = [
+    '@keyframes ag-ab-in{from{opacity:0;transform:translate3d(0,8px,0) scale(.98);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}',
+    'html[data-ag-cs-style] .ag-ab-dock{',
+    'position:fixed;right:20px;bottom:84px;z-index:9991;width:min(360px,calc(100vw - 32px));box-sizing:border-box;',
+    'border-radius:14px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);',
+    'box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);',
+    'backdrop-filter:blur(var(--ag-prism-glass-blur)) saturate(135%);pointer-events:auto;',
+    'font-family:var(--font-sans,system-ui,sans-serif);color:var(--ag-prism-text-primary);',
+    'display:flex;flex-direction:column;animation:ag-ab-in .16s var(--ag-ease-out,ease-out) both;}',
+    'html[data-ag-cs-style] .ag-ab-dock[hidden]{display:none!important;}',
+    'html[data-ag-cs-style] .ag-ab-head{',
+    'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 8px 12px;',
+    'border-bottom:1px solid var(--ag-prism-border-subtle);}',
+    'html[data-ag-cs-style] .ag-ab-dock[data-collapsed="1"] .ag-ab-head{border-bottom:0;}',
+    'html[data-ag-cs-style] .ag-ab-title-btn{',
+    'appearance:none;display:inline-flex;align-items:center;gap:7px;padding:2px 4px;border:0;border-radius:7px;',
+    'background:transparent;color:var(--ag-prism-text-primary);font:500 12.5px/1.3 inherit;cursor:pointer;}',
+    'html[data-ag-cs-style] .ag-ab-title-btn:hover{background:var(--ag-prism-bg-hover);}',
+    'html[data-ag-cs-style] .ag-ab-count{',
+    'display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;',
+    'border-radius:999px;background:var(--ag-prism-accent-soft);color:var(--ag-prism-accent);',
+    'font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;}',
+    'html[data-ag-cs-style] .ag-ab-icon-btn{',
+    'appearance:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;',
+    'color:var(--ag-prism-text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;',
+    'transition:background-color .12s ease,color .12s ease;}',
+    'html[data-ag-cs-style] .ag-ab-icon-btn:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);}',
+    'html[data-ag-cs-style] .ag-ab-list{',
+    'display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;padding:6px 8px;border:0;background:transparent;}',
+    'html[data-ag-cs-style] .ag-ab-dock[data-collapsed="1"] .ag-ab-list{display:none!important;}',
+    'html[data-ag-cs-style] .ag-ab-row{',
+    'display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:9px;background:var(--ag-prism-bg-pill);}',
+    'html[data-ag-cs-style] .ag-ab-badge{',
+    'flex:none;font-size:12px;line-height:1.3;font-weight:600;color:var(--ag-prism-accent);}',
+    'html[data-ag-cs-style] .ag-ab-row-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}',
+    'html[data-ag-cs-style] .ag-ab-src{',
+    'font-family:var(--ag-cs-mono-stack,ui-monospace,monospace);font-size:11px;line-height:1.3;',
+    'color:var(--ag-prism-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
+    'html[data-ag-cs-style] .ag-ab-note{',
+    'font-size:12px;line-height:1.45;color:var(--ag-prism-text-primary);word-break:break-word;white-space:pre-wrap;}',
+    'html[data-ag-cs-style] .ag-ab-acts{',
+    'display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:7px 10px 8px;',
+    'border-top:1px solid var(--ag-prism-border-subtle);}',
+    'html[data-ag-cs-style] .ag-ab-dock[data-collapsed="1"] .ag-ab-acts{border-top:0;padding-top:0;}',
+    'html[data-ag-cs-style] .ag-ab-btn{',
+    'appearance:none;height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--ag-prism-border-default);',
+    'background:var(--ag-prism-bg-pill);color:var(--ag-prism-text-primary);font:500 12px/1 inherit;cursor:pointer;',
+    'transition:background-color .12s ease,border-color .12s ease;}',
+    'html[data-ag-cs-style] .ag-ab-btn:hover{background:var(--ag-prism-bg-hover);border-color:var(--ag-prism-border-strong);}',
+    'html[data-ag-cs-style] .ag-ab-btn.is-send{',
+    'background:var(--ag-prism-accent-soft);border-color:var(--ag-prism-accent-border);color:var(--ag-prism-accent);}',
+    'html[data-ag-cs-style] .ag-ab-btn.is-send:hover{background:var(--ag-prism-accent);color:#fff;border-color:var(--ag-prism-accent);}',
+    'html[data-ag-cs-style][data-ag-cs-motion="off"] .ag-ab-dock{animation:none!important;}',
+    'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-perf-mode="eco"],[data-ag-cs-motion="off"]) .ag-ab-dock{backdrop-filter:none!important;}',
+    '@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm="1"]) .ag-ab-dock{animation:none!important;}}',
+  ].join('\n');
+
+  const isFn = (v) => typeof v === 'function';
+  const isObj = (v) => Boolean(v && typeof v === 'object');
+
+  function formatCircle(n) {
+    return n >= 1 && n <= CIRCLED.length ? CIRCLED[n - 1] : '(' + n + ')';
+  }
+
+  function normLang(raw, win) {
+    let v = String(raw || '').trim();
+    if (!v || v.toLowerCase() === 'auto') {
+      const nav = (win && 'navigator' in win ? win.navigator : typeof navigator !== 'undefined' ? navigator : null);
+      v = String(nav?.language || '').trim();
+    }
+    const s = v.toLowerCase().replace(/_/g, '-');
+    if (!s || s === 'auto') return 'en';
+    if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
+    if (/^zh-(tw|hant|hk|mo)|^(tw|hant)$/.test(s)) return 'zh-TW';
+    if (/^zh/.test(s)) return 'zh-CN';
+    if (/^(ja|jp)|^japanese$/.test(s)) return 'ja';
+    if (/^(ko|kr)|^korean$/.test(s)) return 'ko';
+    if (/^es|^spanish$/.test(s)) return 'es';
+    if (/^fr|^french$/.test(s)) return 'fr';
+    if (/^de|^german$/.test(s)) return 'de';
+    if (/^tr|^(turkish|türkçe|turkce)$/.test(s)) return 'tr';
+    if (/^vi|^vietnamese$/.test(s)) return 'vi';
+    if (/^pt|^portuguese$/.test(s)) return 'pt-BR';
+    return 'en';
+  }
+
+  function sanitizeNote(raw) {
+    const clean = String(raw == null ? '' : raw).replace(/\r\n?/g, '\n').replace(/\u0000/g, '').trim();
+    return clean.length > MAX_NOTE_CHARS ? clean.slice(0, MAX_NOTE_CHARS) : clean;
+  }
+
+  function markOwned(el) {
+    if (isFn(el?.setAttribute)) {
+      for (let i = 0; i < NO_TR_ATTRS.length; i++) el.setAttribute(NO_TR_ATTRS[i][0], NO_TR_ATTRS[i][1]);
+    }
+    return el;
+  }
+
+  function createAnnotationBasket(opts = {}) {
+    const win = opts.win || opts.window || (typeof window !== 'undefined' ? window : G);
+    const doc = opts.doc || opts.document || win?.document || (typeof document !== 'undefined' ? document : null);
+    const owners = new Set();
+    const listeners = new Set();
+    const scopes = new Map();
+    let idSeq = 1;
+    let collapsed = false;
+    let styleEl = null;
+    let dockEl = null;
+
+    const getLang = () => {
+      const attr = String(doc?.documentElement?.getAttribute?.('data-ag-cs-lang') || '').trim();
+      return normLang((attr && attr !== 'auto' ? attr : '') || doc?.documentElement?.lang || '', win);
+    };
+    const tr = (key, vars) => {
+      const tbl = BASKET_I18N[getLang()] || BASKET_I18N.en;
+      let s = tbl[key] || BASKET_I18N.en[key] || key;
+      if (vars) for (const k of Object.keys(vars)) s = s.split('{' + k + '}').join(String(vars[k]));
+      return s;
+    };
+
+    function resolveScopeKey(explicitScope) {
+      if (typeof explicitScope === 'string' && explicitScope.trim()) return explicitScope.trim();
+      try {
+        const cid = win?.__agPrismHostLsBridge?.readCascadeId?.();
+        if (cid) return 'c:' + String(cid);
+      } catch {}
+      try {
+        const dom = win?.__agPrismComposerDraftsDom;
+        if (dom && doc) {
+          const c = dom.findComposer(doc);
+          const k = dom.resolveDraftScopeKey(doc, win, c?.rootEl || null, c?.editor || null, 1, null, null);
+          if (k) return k;
+        }
+      } catch {}
+      try {
+        const href = String(win?.location?.pathname || '') + String(win?.location?.hash || '');
+        const m = /\/c\/([a-zA-Z0-9_-]+)/.exec(href);
+        if (m && m[1]) return 'c:' + m[1];
+      } catch {}
+      return 'global';
+    }
+
+    function getScopeList(scopeKey, createIfMissing) {
+      let arr = scopes.get(scopeKey);
+      if (!arr && createIfMissing) {
+        arr = [];
+        scopes.set(scopeKey, arr);
+      }
+      return arr || [];
+    }
+
+    function renumber(arr) {
+      for (let i = 0; i < arr.length; i++) arr[i].index = i + 1;
+    }
+
+    function cloneItem(it) {
+      return {
+        id: it.id,
+        index: it.index,
+        badge: formatCircle(it.index),
+        kind: it.kind,
+        scopeKey: it.scopeKey,
+        sourceLabel: it.sourceLabel,
+        note: it.note,
+        meta: isObj(it.meta) ? { ...it.meta } : {},
+        createdAt: it.createdAt,
+      };
+    }
+
+    function ensureStyle() {
+      if (!doc || !isFn(doc.createElement)) return null;
+      const existing = isFn(doc.getElementById) ? doc.getElementById(STYLE_ID) : null;
+      if (existing) { styleEl = existing; return existing; }
+      const target = doc.head || doc.documentElement || doc.body;
+      if (!target || !isFn(target.appendChild)) return null;
+      const st = markOwned(doc.createElement('style'));
+      st.id = STYLE_ID;
+      st.textContent = ANNOTATION_BASKET_CSS;
+      target.appendChild(st);
+      styleEl = st;
+      return st;
+    }
+
+    function ensurePortal() {
+      if (!doc?.body || !isFn(doc.createElement)) return null;
+      let p = (isFn(doc.getElementById) ? doc.getElementById(PORTAL_ID) : null) || doc.body.querySelector?.('#' + PORTAL_ID);
+      if (!p) {
+        p = markOwned(doc.createElement('div'));
+        p.id = PORTAL_ID;
+        p.setAttribute('id', PORTAL_ID);
+        if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style';
+        doc.body.appendChild(p);
+      }
+      return p;
+    }
+
+    function emitChange(scopeKey) {
+      const items = list(scopeKey);
+      const detail = { version: VERSION, scopeKey, count: items.length, items };
+      for (const fn of [...listeners]) {
+        try { fn(detail); } catch {}
+      }
+      try {
+        if (isFn(win?.dispatchEvent)) {
+          const Ctor = win.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null);
+          win.dispatchEvent(Ctor ? new Ctor(EVENT_NAME, { detail }) : { type: EVENT_NAME, detail });
+        }
+      } catch {}
+      renderDock(scopeKey);
+    }
+
+    function mk(tag, cls, txt) {
+      const el = doc.createElement(tag);
+      if (cls) el.className = cls;
+      if (txt != null) el.textContent = String(txt);
+      return el;
+    }
+
+    function renderDock(scopeHint) {
+      if (!doc || !owners.size || !isFn(doc.createElement)) return;
+      const scopeKey = resolveScopeKey(scopeHint);
+      const items = getScopeList(scopeKey, false);
+      if (!items.length) {
+        if (dockEl) {
+          dockEl.hidden = true;
+          dockEl.setAttribute('hidden', '');
+        }
+        return;
+      }
+      ensureStyle();
+      const portal = ensurePortal();
+      if (!portal) return;
+      if (!dockEl || dockEl.isConnected === false) {
+        dockEl = markOwned(mk('section', 'ag-ab-dock'));
+        dockEl.setAttribute('data-ag-cs-prism-box', '1');
+        dockEl.setAttribute('data-ag-cs-prism-reflect', 'bottom');
+        dockEl.setAttribute('role', 'region');
+        portal.appendChild(dockEl);
+        try { win?.__agPrismRim?.mountNewBoxes?.(); } catch {}
+      }
+      dockEl.hidden = false;
+      dockEl.removeAttribute('hidden');
+      dockEl.setAttribute('data-collapsed', collapsed ? '1' : '0');
+      while (dockEl.firstChild) dockEl.removeChild(dockEl.firstChild);
+
+      const head = mk('div', 'ag-ab-head');
+      const titleBtn = mk('button', 'ag-ab-title-btn');
+      titleBtn.type = 'button';
+      titleBtn.setAttribute('aria-label', tr(collapsed ? 'expand' : 'collapse'));
+      titleBtn.appendChild(mk('span', 'ag-ab-count', items.length));
+      titleBtn.appendChild(mk('span', '', tr('title', { n: items.length })));
+      titleBtn.addEventListener('click', (ev) => {
+        ev?.preventDefault?.();
+        collapsed = !collapsed;
+        renderDock(scopeKey);
+      });
+      const clrBtn = mk('button', 'ag-ab-icon-btn', '×');
+      clrBtn.type = 'button';
+      clrBtn.setAttribute('title', tr('clearAll'));
+      clrBtn.setAttribute('aria-label', tr('clearAll'));
+      clrBtn.addEventListener('click', (ev) => {
+        ev?.preventDefault?.();
+        clear(scopeKey);
+      });
+      head.appendChild(titleBtn);
+      head.appendChild(clrBtn);
+      dockEl.appendChild(head);
+
+      const listEl = mk('div', 'ag-ab-list');
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const row = mk('div', 'ag-ab-row');
+        row.setAttribute('data-ag-ab-id', it.id);
+        row.setAttribute('data-ag-ab-kind', it.kind);
+        row.appendChild(mk('span', 'ag-ab-badge', formatCircle(it.index)));
+        const body = mk('div', 'ag-ab-row-body');
+        body.appendChild(mk('div', 'ag-ab-src', it.sourceLabel || tr(it.kind === 'visual-box' ? 'kindVisual' : 'kindDiff')));
+        body.appendChild(mk('div', 'ag-ab-note', it.note));
+        row.appendChild(body);
+        const rm = mk('button', 'ag-ab-icon-btn', '×');
+        rm.type = 'button';
+        rm.setAttribute('title', tr('remove'));
+        rm.setAttribute('aria-label', tr('remove'));
+        rm.addEventListener('click', (ev) => {
+          ev?.preventDefault?.();
+          remove(it.id);
+        });
+        row.appendChild(rm);
+        listEl.appendChild(row);
+      }
+      dockEl.appendChild(listEl);
+
+      const acts = mk('div', 'ag-ab-acts');
+      const fillBtn = mk('button', 'ag-ab-btn', tr('fillBtn'));
+      fillBtn.type = 'button';
+      fillBtn.setAttribute('data-ag-ab-act', 'fill');
+      fillBtn.addEventListener('click', (ev) => {
+        ev?.preventDefault?.();
+        dispatchToComposer({ mode: 'fill', scopeKey });
+      });
+      const sendBtn = mk('button', 'ag-ab-btn is-send', tr('sendBtn'));
+      sendBtn.type = 'button';
+      sendBtn.setAttribute('data-ag-ab-act', 'send');
+      sendBtn.addEventListener('click', (ev) => {
+        ev?.preventDefault?.();
+        dispatchToComposer({ mode: 'send', scopeKey });
+      });
+      acts.appendChild(fillBtn);
+      acts.appendChild(sendBtn);
+      dockEl.appendChild(acts);
+    }
+
+    function add(input) {
+      if (!isObj(input)) return null;
+      const note = sanitizeNote(input.note);
+      if (!note) return null;
+      const scopeKey = resolveScopeKey(input.scopeKey);
+      const arr = getScopeList(scopeKey, true);
+      if (arr.length >= MAX_ITEMS_PER_SCOPE) arr.shift();
+      const kind = input.kind === 'visual-box' ? 'visual-box' : 'diff-line';
+      const item = {
+        id: 'ann-' + (idSeq++),
+        index: arr.length + 1,
+        kind,
+        scopeKey,
+        sourceLabel: String(input.sourceLabel || '').trim().slice(0, 180),
+        note,
+        meta: isObj(input.meta) ? { ...input.meta } : {},
+        createdAt: Date.now(),
+      };
+      arr.push(item);
+      renumber(arr);
+      emitChange(scopeKey);
+      return cloneItem(item);
+    }
+
+    function update(id, patch) {
+      if (!id || !isObj(patch)) return null;
+      for (const [scopeKey, arr] of scopes.entries()) {
+        const hit = arr.find((it) => it.id === id);
+        if (!hit) continue;
+        if (patch.note !== undefined) {
+          const clean = sanitizeNote(patch.note);
+          if (!clean) return null;
+          hit.note = clean;
+        }
+        if (patch.sourceLabel !== undefined) hit.sourceLabel = String(patch.sourceLabel || '').trim().slice(0, 180);
+        if (isObj(patch.meta)) hit.meta = { ...hit.meta, ...patch.meta };
+        emitChange(scopeKey);
+        return cloneItem(hit);
+      }
+      return null;
+    }
+
+    function remove(id) {
+      if (!id) return false;
+      for (const [scopeKey, arr] of scopes.entries()) {
+        const idx = arr.findIndex((it) => it.id === id);
+        if (idx < 0) continue;
+        arr.splice(idx, 1);
+        renumber(arr);
+        if (!arr.length) scopes.delete(scopeKey);
+        emitChange(scopeKey);
+        return true;
+      }
+      return false;
+    }
+
+    function clear(scopeHint) {
+      const scopeKey = resolveScopeKey(scopeHint);
+      if (!scopes.has(scopeKey)) return;
+      scopes.delete(scopeKey);
+      emitChange(scopeKey);
+    }
+
+    function list(scopeHint) {
+      const scopeKey = resolveScopeKey(scopeHint);
+      return getScopeList(scopeKey, false).map(cloneItem);
+    }
+
+    function formatPrompt(scopeHint) {
+      const items = list(scopeHint);
+      if (!items.length) return '';
+      const lines = [tr('promptHeader', { n: items.length })];
+      for (let i = 0; i < items.length; i++) {
+        const it = items[i];
+        const tag = it.sourceLabel || tr(it.kind === 'visual-box' ? 'kindVisual' : 'kindDiff');
+        let line = it.badge + ' [' + tag + '] ' + it.note;
+        if (it.kind === 'diff-line' && it.meta?.snippet) {
+          const snip = String(it.meta.snippet).replace(/\r?\n/g, ' ').trim().slice(0, 140);
+          if (snip) line += ' (`' + snip.replace(/`/g, '\'') + '`)';
+        } else if (it.kind === 'visual-box' && isObj(it.meta?.rect)) {
+          const r = it.meta.rect;
+          line += ' (' + Math.round(Number(r.x) || 0) + ',' + Math.round(Number(r.y) || 0) + ' ' + Math.round(Number(r.w) || 0) + 'x' + Math.round(Number(r.h) || 0) + ')';
+        }
+        lines.push(line);
+      }
+      return lines.join('\n');
+    }
+
+    function findFallbackComposer() {
+      if (!doc || !isFn(doc.querySelector)) return null;
+      const rootEl = doc.querySelector('[data-testid="agent-input-box"],[id="antigravity.agentSidePanelInputBox"]');
+      const editor = rootEl
+        ? rootEl.querySelector?.('[data-lexical-editor="true"],[contenteditable="true"],textarea')
+        : doc.querySelector('[data-lexical-editor="true"],[contenteditable="true"],textarea');
+      return editor ? { rootEl: rootEl || editor.parentElement, editor } : null;
+    }
+
+    function writeComposerSafe(editor, text) {
+      try { win?.__agPrismStrictInputFocus?.allowReturnFocus?.(doc, editor, 320); } catch {}
+      const dom = win?.__agPrismComposerDraftsDom;
+      if (dom && isFn(dom.writeEditorPlainText)) {
+        return Boolean(dom.writeEditorPlainText(win, doc, editor, text));
+      }
+      if (!editor) return false;
+      try {
+        if (typeof editor.value === 'string') {
+          editor.value = text;
+          const Ev = win?.Event || (typeof Event === 'function' ? Event : null);
+          if (Ev && isFn(editor.dispatchEvent)) editor.dispatchEvent(new Ev('input', { bubbles: true }));
+          return true;
+        }
+        editor.textContent = text;
+        const InEv = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
+        if (InEv && isFn(editor.dispatchEvent)) editor.dispatchEvent(new InEv('input', { bubbles: true }));
+        return true;
+      } catch {
+        return false;
+      }
+    }
+
+    async function dispatchToComposer(options = {}) {
+      const mode = options.mode === 'send' ? 'send' : 'fill';
+      const scopeKey = resolveScopeKey(options.scopeKey);
+      const items = list(scopeKey);
+      if (!items.length) return { ok: false, reason: 'empty', mode };
+      const text = formatPrompt(scopeKey);
+      const dom = win?.__agPrismComposerDraftsDom;
+      const found = (dom && isFn(dom.findComposer) ? dom.findComposer(doc) : null) || findFallbackComposer();
+      if (!found?.editor) return { ok: false, reason: 'no_composer', mode, text };
+
+      let finalText = text;
+      if (mode === 'fill') {
+        const cur = (dom && isFn(dom.readEditorPlainText))
+          ? dom.readEditorPlainText(found.editor)
+          : String(typeof found.editor.value === 'string' ? found.editor.value : (found.editor.textContent || ''));
+        if (cur && cur.trim()) finalText = cur.replace(/\s+$/, '') + '\n\n' + text;
+      }
+      const wrote = writeComposerSafe(found.editor, finalText);
+      if (!wrote) return { ok: false, reason: 'write_failed', mode, text: finalText };
+
+      if (mode === 'send') {
+        const sendSel = '[data-testid="input-send-button"],[data-testid="send-button"],[data-testid="agent-input-box"] button[type="submit"]';
+        const sendBtn = (found.rootEl?.querySelector?.(sendSel)) || doc?.querySelector?.(sendSel) || null;
+        if (!sendBtn || sendBtn.disabled) return { ok: false, reason: 'send_unavailable', mode, text: finalText };
+        await new Promise((resolve) => setTimeout(resolve, 20));
+        try { sendBtn.click(); } catch { return { ok: false, reason: 'send_click_failed', mode, text: finalText }; }
+        clear(scopeKey);
+      }
+      return { ok: true, mode, count: items.length, text: finalText };
+    }
+
+    function subscribe(fn) {
+      if (!isFn(fn)) return () => {};
+      listeners.add(fn);
+      return () => { listeners.delete(fn); };
+    }
+
+    function cleanupDom() {
+      try { dockEl?.remove?.(); } catch {}
+      dockEl = null;
+      try { (isFn(doc?.getElementById) ? doc.getElementById(STYLE_ID) : styleEl)?.remove?.(); } catch {}
+      styleEl = null;
+      try {
+        const p = isFn(doc?.getElementById) ? doc.getElementById(PORTAL_ID) : null;
+        if (p && p.getAttribute?.('data-ag-owned') === '1' && !(p.children && p.children.length)) p.remove();
+      } catch {}
+    }
+
+    const api = {
+      version: VERSION,
+      EVENT_NAME,
+      acquire(ownerId) {
+        const id = String(ownerId || '').trim() || 'anon';
+        owners.add(id);
+        ensureStyle();
+        renderDock();
+        return api;
+      },
+      release(ownerId) {
+        const id = String(ownerId || '').trim() || 'anon';
+        owners.delete(id);
+        if (owners.size === 0) {
+          cleanupDom();
+          listeners.clear();
+          scopes.clear();
+        }
+        return owners.size;
+      },
+      getOwnerCount: () => owners.size,
+      getOwners: () => [...owners],
+      add,
+      update,
+      remove,
+      clear,
+      list,
+      formatPrompt,
+      dispatchToComposer,
+      subscribe,
+      refreshUI: (scopeHint) => renderDock(scopeHint),
+      resolveScopeKey,
+    };
+
+    return api;
+  }
+
+  const W = typeof window !== 'undefined' ? window : G;
+  if (W && !W.__agPrismAnnotationBasket) {
+    W.__agPrismAnnotationBasket = createAnnotationBasket({ win: W, doc: W.document || null });
+  }
+  if (G && G !== W && !G.__agPrismAnnotationBasket) {
+    G.__agPrismAnnotationBasket = W?.__agPrismAnnotationBasket || createAnnotationBasket({ win: G, doc: G.document || null });
+  }
+  if (G) G.__agPrismAnnotationBasketFactory = createAnnotationBasket;
+  if (W && W !== G) W.__agPrismAnnotationBasketFactory = createAnnotationBasket;
+
+  if (typeof module === 'object' && module.exports) {
+    module.exports = {
+      VERSION,
+      STYLE_ID,
+      EVENT_NAME,
+      BASKET_LOCALES,
+      BASKET_I18N,
+      ANNOTATION_BASKET_CSS,
+      formatCircle,
+      createAnnotationBasket,
+    };
+  }
+})(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
