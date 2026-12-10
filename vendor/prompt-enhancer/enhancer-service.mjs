@@ -32,10 +32,12 @@ import {
   extractAssistantResult,
   cleanEnhancedOutput,
   restoreMissingUrls,
+  preservesProtectedTokens,
   detectOutputIssue,
   buildModelsReq,
   buildChatReq,
   adaptBody,
+  recordRejectedParams,
   pinnedDirectReq,
   readBoundedText,
 } from './enhancer-helpers.mjs';
@@ -292,8 +294,12 @@ export class PromptEnhancerService {
     const req = buildChatReq(params), extraKeys = params.extraBody && typeof params.extraBody === 'object' ? Object.keys(params.extraBody) : [];
     let res = await this._sendOutbound(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(req.body) }, profile, opts);
     if (!res.ok && (res.status === 400 || res.status === 422)) {
-      const adapted = adaptBody(req.body, req.protocol, res.rawText || res.error, extraKeys);
-      if (adapted) res = await this._sendOutbound(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(adapted) }, profile, opts);
+      const errText = res.rawText || res.error || '';
+      const adapted = adaptBody(req.body, req.protocol, errText, extraKeys);
+      if (adapted) {
+        res = await this._sendOutbound(req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(adapted) }, profile, opts);
+        if (res.ok) recordRejectedParams(params.baseUrl, params.model, req.body, adapted, errText);
+      }
     }
     return { res, protocol: req.protocol };
   }
@@ -360,7 +366,7 @@ export class PromptEnhancerService {
   cancelRequest(id = '') { return this.cancel(id); }
 
   _finalizeEnhancedOutput(rawText, original, r, meta) {
-    const { taskType, preset, reqId, protocol, latencyMs, streamed, finishReason = '', streamTruncated = false } = meta;
+    const { taskType, preset, reqId, protocol, latencyMs, streamed, finishReason = '', streamTruncated = false, hasRecentContext = false, maxExpansionRatio } = meta;
     const fail = (reason, error, ex = {}) => ({ ok: false, errorCode: 'provider_error', reason, error, latencyMs, requestId: reqId, ...ex });
     let enhanced = cleanEnhancedOutput(rawText);
     if (!streamTruncated && enhanced.length > MAX_ENHANCED_CHARS) {
@@ -374,12 +380,16 @@ export class PromptEnhancerService {
       enhanced = enhanced.slice(0, MAX_ENHANCED_CHARS);
     }
     enhanced = redactAll(enhanced, r.secrets, null);
-    const issue = detectOutputIssue(original, enhanced, { truncated: false, blocked: false });
-    if (issue && ISSUE_MAP[issue]) {
-      return fail(ISSUE_MAP[issue][0], ISSUE_MAP[issue][1]);
+    const contentIssue = detectOutputIssue(original, enhanced, { truncated: false, blocked: false, preset, maxExpansionRatio, hasRecentContext: Boolean(hasRecentContext) });
+    if (contentIssue && ISSUE_MAP[contentIssue] && (!streamTruncated || contentIssue !== 'truncated')) {
+      return fail(ISSUE_MAP[contentIssue][0], ISSUE_MAP[contentIssue][1]);
     }
-    const tokensPreserved = issue !== 'missing-tokens';
-    const warning = issue === 'missing-tokens' || issue === 'language-mismatch' ? issue : '';
+    const SOFT_WARNINGS = new Set(['has-placeholder', 'over-expanded', 'missing-tokens', 'language-mismatch']);
+    const warnings = [];
+    if (streamTruncated) warnings.push('truncated');
+    if (SOFT_WARNINGS.has(contentIssue) && !warnings.includes(contentIssue)) warnings.push(contentIssue);
+    const warning = streamTruncated ? 'truncated' : (warnings[0] || '');
+    const tokensPreserved = contentIssue !== 'missing-tokens' && preservesProtectedTokens(original, enhanced);
     return {
       ok: true,
       requestId: reqId,
@@ -396,7 +406,7 @@ export class PromptEnhancerService {
       profileId: r.profileId,
       profileName: r.profileName,
       tokensPreserved,
-      ...(warning && { warning, warnings: [warning] }),
+      ...(warning && { warning, warnings }),
       ...(finishReason && { finishReason }),
     };
   }
@@ -415,6 +425,21 @@ export class PromptEnhancerService {
     const ctxCnt = Number.isFinite(rawCtxCnt) ? Math.max(1, Math.min(5, Math.round(rawCtxCnt))) : 3;
     const rawTurns = payload?.turns ?? payload?.recentContext ?? payload?.contextTurns;
     const turns = incCtx && Array.isArray(rawTurns) && rawTurns.length ? sanitizeEnhancerTurns(rawTurns, { secretKeys: r.secrets, maxTurns: ctxCnt * 2 }) : [];
+    const rawChanged = incCtx
+      ? (Array.isArray(payload?.changedFiles)
+        ? payload.changedFiles.filter((x) => typeof x === 'string').join(', ')
+        : typeof payload?.changedFiles === 'string'
+          ? payload.changedFiles
+          : '')
+      : '';
+    const cleanChangedFiles = incCtx && rawChanged
+      ? redactAll(
+          rawChanged.replace(/\r\n?/g, '\n').replace(/<\/?(?:raw_prompt|recent_context|changed_files|conversation_transcript|workspace_context|current_draft)\b[^>]*>/gi, ''),
+          r.secrets,
+          null
+        ).trim().slice(0, 480)
+      : '';
+    const hasRecentContext = Boolean(turns.length || cleanChangedFiles);
     const preset = normalizePresetId(payload?.preset);
     const presetSpec = getPresetSpec(preset);
     const taskType = classifyEnhancementTask(original);
@@ -422,12 +447,16 @@ export class PromptEnhancerService {
       preset,
       lang: payload?.lang,
       languageHint: payload?.lang,
-      includeRecentContext: turns.length > 0,
-      hasRecentContext: turns.length > 0,
+      includeRecentContext: hasRecentContext,
+      hasRecentContext,
       draftLength: original.length,
     });
     const safeOutboundPrompt = redactAll(original, r.secrets, null);
-    const userMessage = `${turns.length ? `<recent_context>\n${turns.map((t) => `[${t.role}]\n${t.text}`).join('\n\n')}\n</recent_context>\n\n` : ''}<raw_prompt>\n${safeOutboundPrompt}\n</raw_prompt>`;
+    const msgParts = [];
+    if (turns.length) msgParts.push(`<recent_context>\n${turns.map((t) => `[${t.role}]\n${t.text}`).join('\n\n')}\n</recent_context>`);
+    if (cleanChangedFiles) msgParts.push(`<changed_files>\n${cleanChangedFiles}\n</changed_files>`);
+    msgParts.push(`<raw_prompt>\n${safeOutboundPrompt}\n</raw_prompt>`);
+    const userMessage = msgParts.join('\n\n');
 
     const reqId = String(payload?.requestId || `enh_${Date.now()}_${++this._seq}`).trim();
     this._cancelledRequestIds.delete(reqId);
@@ -523,8 +552,12 @@ export class PromptEnhancerService {
         });
         let sRes = await runStream(streamReq.body);
         if (!sRes.ok && !emittedChunks && (sRes.status === 400 || sRes.status === 422)) {
-          const adapted = adaptBody(streamReq.body, streamReq.protocol, sRes.rawText || sRes.error, extraKeys);
-          if (adapted) sRes = await runStream(adapted);
+          const errText = sRes.rawText || sRes.error || '';
+          const adapted = adaptBody(streamReq.body, streamReq.protocol, errText, extraKeys);
+          if (adapted) {
+            sRes = await runStream(adapted);
+            if (sRes.ok) recordRejectedParams(r.profile.baseUrl, r.model, streamReq.body, adapted, errText);
+          }
         }
         if (sRes.aborted || sRes.cancelled || this._cancelledRequestIds.has(reqId)) {
           return { ok: false, cancelled: true, errorCode: 'cancelled', reason: 'cancelled', error: 'cancelled', requestId: reqId };
@@ -553,6 +586,8 @@ export class PromptEnhancerService {
           latencyMs: sRes.latencyMs,
           streamed: true,
           streamTruncated: Boolean(sRes.truncated),
+          hasRecentContext,
+          maxExpansionRatio: presetSpec.maxExpansionRatio,
         });
       }
 
@@ -596,6 +631,8 @@ export class PromptEnhancerService {
         latencyMs: res.latencyMs,
         streamed: false,
         finishReason: ex.finishReason,
+        hasRecentContext,
+        maxExpansionRatio: presetSpec.maxExpansionRatio,
       });
     } finally {
       if (ext) try { ext.removeEventListener('abort', onExt); } catch {}

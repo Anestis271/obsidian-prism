@@ -444,6 +444,102 @@ test('4. Conflict / missing-tokens / language-mismatch preserve draft and open c
   assert.match(tid(sr, 'notice').textContent, /Output language differs/i);
   tid(sr, 'close').click();
 
+  // Case D: stream truncated opens safety preview panel instead of overwriting draft
+  earBtn.click(); await tick();
+  replyLast(dom, calls, 'enhance', {
+    ok: true,
+    enhanced: 'Partial output before cutoff',
+    truncated: true,
+    warning: 'truncated',
+    warnings: ['truncated'],
+  });
+  await tick();
+  eq(dom.editor.value, 'Fix `src/app.js` bug');
+  ok(tid(sr, 'panel'));
+  const truncatedText = peI18n.getClientText('en', dom.doc).truncatedWarning;
+  ok(truncatedText && truncatedText.length > 0);
+  eq(tid(sr, 'notice').textContent, truncatedText);
+  tid(sr, 'close').click();
+
+  // Case E: has-placeholder opens safety preview panel cleanly
+  earBtn.click(); await tick();
+  replyLast(dom, calls, 'enhance', {
+    ok: true,
+    enhanced: 'Fix [待补充: config path] cleanly',
+    warning: 'has-placeholder',
+    warnings: ['has-placeholder'],
+  });
+  await tick();
+  eq(dom.editor.value, 'Fix `src/app.js` bug');
+  const placeholderText = peI18n.getClientText('en', dom.doc).placeholderWarning;
+  ok(placeholderText && placeholderText.length > 0);
+  eq(tid(sr, 'notice').textContent, placeholderText);
+  tid(sr, 'close').click();
+
+  // Case F: over-expanded opens safety preview panel cleanly
+  earBtn.click(); await tick();
+  replyLast(dom, calls, 'enhance', {
+    ok: true,
+    enhanced: 'Very long bloated output '.repeat(4),
+    warning: 'over-expanded',
+    warnings: ['over-expanded'],
+  });
+  await tick();
+  eq(dom.editor.value, 'Fix `src/app.js` bug');
+  const overExpandedText = peI18n.getClientText('en', dom.doc).overExpandedWarning;
+  ok(overExpandedText && overExpandedText.length > 0);
+  eq(tid(sr, 'notice').textContent, overExpandedText);
+  tid(sr, 'close').click();
+
+  // Case G: warnCode gating falls back to warnCode if i18n text is missing, and draftChanged + warnCode merges both notices
+  const origI18n = dom.win.__agPrismPromptEnhancerI18n;
+  dom.win.__agPrismPromptEnhancerI18n = {
+    ...origI18n,
+    getClientText: (loc, d) => ({ ...origI18n.getClientText(loc, d), overExpandedWarning: '', tokenWarning: '' }),
+  };
+  earBtn.click(); await tick();
+  replyLast(dom, calls, 'enhance', {
+    ok: true,
+    enhanced: 'Unsafe expanded text',
+    warning: 'over-expanded',
+    warnings: ['over-expanded'],
+  });
+  await tick();
+  eq(dom.editor.value, 'Fix `src/app.js` bug', 'Missing i18n label must NEVER skip warnCode safety preview');
+  eq(tid(sr, 'notice').textContent, 'over-expanded');
+  tid(sr, 'close').click();
+  dom.win.__agPrismPromptEnhancerI18n = origI18n;
+
+  // Case H: draftChanged AND warnCode merges "${replaceConflict} · ${warnNotice}" and sets both conflict + warning
+  const pBoth = rt.triggerEnhancement({ preview: false });
+  await tick();
+  setDraft(dom.editor, 'Modified by user during request');
+  replyLast(dom, calls, 'enhance', {
+    ok: true,
+    enhanced: 'Partial output',
+    truncated: true,
+    warning: 'truncated',
+  });
+  const bothOut = await pBoth;
+  eq(bothOut.ok, false);
+  eq(bothOut.conflict, true);
+  eq(bothOut.reason, 'draft-conflict');
+  eq(bothOut.warning, 'truncated');
+  eq(
+    tid(sr, 'notice').textContent,
+    `${peI18n.getClientText('en', dom.doc).replaceConflict} · ${peI18n.getClientText('en', dom.doc).truncatedWarning}`
+  );
+  tid(sr, 'close').click();
+
+  // Verify non-CJK locales expose new warnings with 0 Hanzi
+  for (const loc of ['en', 'es', 'fr', 'de', 'tr']) {
+    const txt = peI18n.getClientText(loc, dom.doc);
+    for (const k of ['truncatedWarning', 'placeholderWarning', 'overExpandedWarning']) {
+      ok(txt[k] && txt[k].length > 0, `Missing ${k} for ${loc}`);
+      eq(/[\u4e00-\u9fff]/.test(txt[k]), false, `${loc}.${k} must have 0 Hanzi`);
+    }
+  }
+
   rt.destroy();
 });
 

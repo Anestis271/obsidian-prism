@@ -24,6 +24,8 @@ import {
   restoreMissingUrls,
   detectOutputIssue,
   sanitizeEnhancerTurns,
+  extractProtectedTokens,
+  preservesProtectedTokens,
 } from '../vendor/prompt-enhancer/enhancer-service.mjs';
 import { createLlmProfilesService } from '../src/daemon/llm-profiles-service.mjs';
 import { inferProto } from '../vendor/prompt-enhancer/enhancer-helpers.mjs';
@@ -1234,4 +1236,188 @@ test('Ch23 extractContext deduplicates nested user-message-bubble/content, skips
   for (const noise of ['You said', 'Copy message', 'Worked for', 'Ran grep tool', 'auth.ts +2', 'Internal step plan', 'Translated thought', 'Show raw thought', 'Apply patch', 'Suggested follow-up noise']) {
     assert.equal(turns.some((t) => t.text.includes(noise)), false, `Must skip noise "${noise}"`);
   }
+});
+
+test('Ch23 P0 token protection: bare {{var}}, @file, version literals, and word-boundary app vs application', () => {
+  const tokens = extractProtectedTokens('Inspect {{api_token}} in @src/auth.mjs around v1.2.3 issue #42 for `app`');
+  assert.ok(tokens.includes('{{api_token}}'));
+  assert.ok(tokens.includes('@src/auth.mjs'));
+  assert.ok(tokens.includes('v1.2.3') || tokens.includes('1.2.3'));
+  assert.ok(tokens.includes('#42'));
+  assert.ok(tokens.includes('app'));
+
+  assert.equal(
+    preservesProtectedTokens(
+      'Check {{api_token}} in @src/auth.mjs on v1.2.3 (#42)',
+      'Verify {{api_token}} inside @src/auth.mjs for v1.2.3 (#42).'
+    ),
+    true
+  );
+  assert.equal(
+    preservesProtectedTokens('Fix {{api_token}} in @src/auth.mjs', 'Fix token in auth module'),
+    false
+  );
+  assert.equal(
+    preservesProtectedTokens('Fix `app` crash', 'Fix application crash'),
+    false,
+    'Identifier token "app" must not falsely match inside "application"'
+  );
+  assert.equal(
+    preservesProtectedTokens('Update `src/a/b.js`', 'Update `src\\a\\b.js`'),
+    true,
+    'Path slash/backslash normalization remains supported'
+  );
+  for (const hyph of [
+    'Check vendor/prompt-enhancer/enhancer-service.mjs#L487-L528 and test/prompt-enhancer.test.mjs',
+    'Inspect @src/daemon/prompt-enhancer-rpc.mjs#L112-L148 with --max-old-space-size=4096',
+  ]) {
+    assert.equal(
+      preservesProtectedTokens(hyph, hyph),
+      true,
+      `Self-preservation must succeed for hyphenated filenames: ${hyph}`
+    );
+  }
+  assert.equal(
+    preservesProtectedTokens('Build with --out-dir=dist', 'Build with --out-dir=dist/sub'),
+    false,
+    '--out-dir=dist must not falsely match --out-dir=dist/sub'
+  );
+  assert.equal(
+    preservesProtectedTokens('Inspect @app.mjs#L12', 'Inspect @app.mjs#L123'),
+    false,
+    '@app.mjs#L12 must not falsely match @app.mjs#L123'
+  );
+  assert.equal(
+    preservesProtectedTokens('Inspect @app.mjs#L12', 'Inspect #L123'),
+    false,
+    '@app.mjs#L12 must not falsely match bare #L123'
+  );
+});
+
+test('Ch23 P1 DOM extraction: aBuf merges consecutive assistant bubbles, cross-view isolates unrelated rootEl, and changedFiles summarizes cleanly', async () => {
+  const { win, doc, rootBox } = createMockDom({ initialText: 'Fix this', language: 'en' });
+  const convView = doc.querySelector('[data-testid="conversation-view"]');
+  convView.querySelector('[data-testid="user-message-bubble"]')?.remove();
+
+  // User turn followed by two consecutive assistant response bubbles (must merge with newline, not overwrite)
+  const u1 = doc.createElement('div');
+  u1.setAttribute('data-testid', 'user-message-bubble');
+  u1.textContent = 'Check auth module';
+  convView.appendChild(u1);
+
+  const a1 = doc.createElement('div');
+  a1.setAttribute('data-testid', 'agent-response');
+  a1.textContent = 'First assistant block.';
+  convView.appendChild(a1);
+
+  const a2 = doc.createElement('div');
+  a2.setAttribute('data-testid', 'planner-response-text');
+  const a2p = doc.createElement('p');
+  a2p.textContent = 'Second assistant block.';
+  a2.appendChild(a2p);
+  const changedCard = doc.createElement('div');
+  changedCard.setAttribute('data-testid', 'changed-files-card');
+  const f1 = doc.createElement('span');
+  f1.textContent = 'src/auth/token.mjs +12 -3';
+  const f2 = doc.createElement('span');
+  f2.textContent = 'src/auth/token.mjs +4 -1';
+  const f3 = doc.createElement('span');
+  f3.textContent = 'test/auth.test.mjs +8';
+  changedCard.appendChild(f1);
+  changedCard.appendChild(f2);
+  changedCard.appendChild(f3);
+  a2.appendChild(changedCard);
+  convView.appendChild(a2);
+
+  // 1) Consecutive assistant bubbles merge while changed-files-card stays excluded from turn prose
+  const turns = peClient.extractCleanContext(doc, rootBox, 3);
+  assert.equal(turns.length, 2);
+  assert.equal(turns[1].role, 'assistant');
+  assert.equal(turns[1].text, 'First assistant block.\nSecond assistant block.');
+  assert.equal(turns[1].text.includes('src/auth/token.mjs'), false);
+
+  // 2) changedFiles summary deduplicates relative filenames, strips +N -M counts, and caps at <= 240 chars
+  const summary = peClient.extractChangedFilesSummary(convView, 240);
+  assert.ok(summary.length > 0 && summary.length <= 240);
+  assert.ok(summary.includes('src/auth/token.mjs'));
+  assert.ok(summary.includes('test/auth.test.mjs'));
+  assert.equal(summary.includes('+12'), false);
+  assert.equal(summary.indexOf('src/auth/token.mjs'), summary.lastIndexOf('src/auth/token.mjs'));
+
+  // 3) Cross-pane isolation: rootEl outside any conversation-view must return [] instead of stealing sibling view
+  const orphanPane = doc.createElement('div');
+  const orphanComposer = doc.createElement('textarea');
+  orphanPane.appendChild(orphanComposer);
+  doc.body.appendChild(orphanPane);
+  assert.deepEqual(peClient.extractCleanContext(doc, orphanComposer, 3), []);
+
+  // 4) triggerEnhancement attaches changedFiles in RPC payload
+  let capturedPayload = null;
+  win.__agPrismPromptEnhancerCall = (jsonStr) => {
+    const req = JSON.parse(jsonStr);
+    if (req.action === 'enhance') {
+      capturedPayload = req.payload;
+      queueMicrotask(() => win.__agPrismPromptEnhancerResolve(req.id, { ok: true, enhanced: 'Fix auth token expiry' }));
+    }
+  };
+  const rt = peClient.createRuntime({ win, doc, config: { enabled: true, lang: 'en', includeRecentContext: true } });
+  await rt.triggerEnhancement({ preview: false });
+  assert.ok(capturedPayload);
+  assert.equal(capturedPayload.changedFiles, summary);
+
+  // 5) Reverse-order extractChangedFilesSummary prioritizes newest card under 240B cap & skips button/svg/hidden/noise
+  for (let i = 0; i < 6; i++) {
+    const oldCard = doc.createElement('div');
+    oldCard.setAttribute('data-testid', 'changed-files-card');
+    oldCard.textContent = `packages/historical-long-module-${i}/nested/component-${i}.mjs +10 -2`;
+    convView.appendChild(oldCard);
+  }
+  const newCard = doc.createElement('div');
+  newCard.setAttribute('data-testid', 'changed-files-card');
+  const btnSkip = doc.createElement('button');
+  btnSkip.textContent = 'Review button-ignored.js';
+  const svgSkip = doc.createElement('svg');
+  svgSkip.textContent = 'svg-ignored.svg';
+  const hidSkip = doc.createElement('div');
+  hidSkip.setAttribute('hidden', '');
+  hidSkip.textContent = 'hidden-ignored.ts';
+  const ariaSkip = doc.createElement('span');
+  ariaSkip.setAttribute('aria-hidden', 'true');
+  ariaSkip.textContent = 'aria-ignored.ts';
+  const realSpan = doc.createElement('span');
+  realSpan.textContent = 'node.js v1.0.rc1 42/42 apps/web/newest-change.tsx +5';
+  for (const ch of [btnSkip, svgSkip, hidSkip, ariaSkip, realSpan]) newCard.appendChild(ch);
+  convView.appendChild(newCard);
+
+  const revSum = peClient.extractChangedFilesSummary(convView, 240);
+  assert.ok(revSum.startsWith('apps/web/newest-change.tsx'), `Newest card must win 240B cap, got: ${revSum}`);
+  for (const noise of ['button-ignored.js', 'svg-ignored.svg', 'hidden-ignored.ts', 'aria-ignored.ts', 'node.js', 'v1.0.rc1', '42/42']) {
+    assert.equal(revSum.includes(noise), false, `Must filter noise ${noise}`);
+  }
+
+  // 6) draftChanged && warnCode merges notice (${replaceConflict} · ${warnNotice}) and keeps BOTH conflict + warning
+  const ed = doc.querySelector('textarea');
+  ed.value = 'Fix `src/app.js` bug';
+  win.__agPrismPromptEnhancerCall = (jsonStr) => {
+    const req = JSON.parse(jsonStr);
+    if (req.action === 'enhance') {
+      ed.value = 'User edited draft mid-flight';
+      queueMicrotask(() => win.__agPrismPromptEnhancerResolve(req.id, {
+        ok: true,
+        enhanced: 'Bloated enhanced text',
+        warning: 'over-expanded',
+        warnings: ['over-expanded'],
+      }));
+    }
+  };
+  const bothRes = await rt.triggerEnhancement({ preview: false });
+  assert.equal(bothRes.ok, false);
+  assert.equal(bothRes.preview, true);
+  assert.equal(bothRes.conflict, true);
+  assert.equal(bothRes.reason, 'draft-conflict');
+  assert.equal(bothRes.warning, 'over-expanded');
+  const mergedNotice = doc.querySelector('[data-testid="prism-prompt-enhancer-notice"]').textContent;
+  assert.ok(mergedNotice.includes('Draft changed') && mergedNotice.includes(' · '), `Expected merged conflict + warning notice, got: ${mergedNotice}`);
+
+  rt.destroy();
 });

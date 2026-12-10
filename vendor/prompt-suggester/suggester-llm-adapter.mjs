@@ -8,7 +8,8 @@ import { cleanProfileInput, maskApiKey, requestModelsViaProxy, resolveConfigured
 import { isClashFakeIp, isExplicitLoopbackHost, isPrivateOrReservedIp } from '../../src/security/net-guard.mjs';
 import {
   adaptBody, buildChatReq, buildNoThinkingParams, clampMs, extractAssistantResult, fmtFail, inferProto, isMaskedKey,
-  isReasoningModel, mkErr, normUrl, pinnedDirectReq, readBoundedText, redactAll, sanitizeEnhancerTurns,
+  isReasoningModel, mkErr, normUrl, pinnedDirectReq, readBoundedText, recordRejectedParams, redactAll,
+  sanitizeEnhancerTurns, stripRejectedParams,
 } from '../prompt-enhancer/enhancer-helpers.mjs';
 import { isKeylessAllowedEndpoint } from '../thought-translator/translator-service.mjs';
 
@@ -175,7 +176,14 @@ async function sendSuggesterChat(svc, params, profile, opts = {}) {
   const extraKeys = mergedExtra ? Object.keys(mergedExtra) : [];
   const post = (body) => sendSuggesterOutbound(svc, req.url, { method: 'POST', headers: req.headers, body: JSON.stringify(body) }, profile, opts);
   let res = await post(req.body);
-  if (!res.ok && (res.status === 400 || res.status === 422)) { const adapted = adaptBody(req.body, req.protocol, res.rawText || res.error, extraKeys); if (adapted) res = await post(adapted); }
+  if (!res.ok && (res.status === 400 || res.status === 422)) {
+    const errText = res.rawText || res.error || '';
+    const adapted = adaptBody(req.body, req.protocol, errText, extraKeys);
+    if (adapted) {
+      res = await post(adapted);
+      if (res.ok) recordRejectedParams(baseUrl, params?.model, req.body, adapted, errText);
+    }
+  }
   return { res, protocol: req.protocol };
 }
 
@@ -224,18 +232,20 @@ export async function testSuggesterConnection(svc, payload = {}) {
   } catch { return { ok: false, code: 'invalid_response', ...base, error: 'Invalid JSON response' }; }
 }
 
-export async function requestSuggesterCompletion(svc, ai, { chatMessages, temp, lowEffort, signal, secretKeys }) {
+export async function requestSuggesterCompletion(svc, ai, { systemPrompt = '', chatMessages, temp, lowEffort, signal, secretKeys }) {
   const { baseUrl, apiKey, protocol: proto, model, useProxy, timeoutMs, tr } = ai;
   const insecure = checkRemoteInsecureHttp(baseUrl, apiKey, null, Boolean(ai.allowInsecureHttp));
   if (insecure) return insecure;
   const noThink = buildNoThinkingParams(model, baseUrl);
-  const extraBody = noThink || (lowEffort && typeof lowEffort === 'object' && !Array.isArray(lowEffort))
-    ? { ...(noThink || {}), ...(lowEffort && typeof lowEffort === 'object' && !Array.isArray(lowEffort) ? lowEffort : {}) }
+  const rawExtra = noThink || (lowEffort && typeof lowEffort === 'object' && !Array.isArray(lowEffort))
+    ? stripRejectedParams({ ...(noThink || {}), ...(lowEffort && typeof lowEffort === 'object' && !Array.isArray(lowEffort) ? lowEffort : {}) }, baseUrl, model)
     : null;
-  const reqArgs = { baseUrl, apiKey, protocol: proto, model, messages: chatMessages, temperature: temp, maxTokens: 512, extraBody };
+  const extraBody = rawExtra && Object.keys(rawExtra).length ? rawExtra : null;
+  const reqArgs = { baseUrl, apiKey, protocol: proto, model, systemPrompt, messages: chatMessages, temperature: temp, maxTokens: 512, extraBody };
   const mapFail = (res, fb) => ({ ok: false, cancelled: res.cancelled, ...(res.blocked && { blocked: true, code: res.code }), errorCode: res.errorCode || classifySuggesterError(res), reason: res.reason, error: redactAll(res.error || fb, secretKeys) });
   if (tr?.requestChatCompletion) {
-    const comp = await tr.requestChatCompletion({ ...reqArgs, signal, timeoutMs: 0, maxResponseBytes: MAX_BYTES, proxyOverride: useProxy === false ? { proxyMode: 'direct' } : null, ...(ai.allowInsecureHttp === true && { allowInsecureHttp: true }) });
+    const trMessages = systemPrompt ? [{ role: 'system', content: systemPrompt }, ...(Array.isArray(chatMessages) ? chatMessages : [])] : chatMessages;
+    const comp = await tr.requestChatCompletion({ ...reqArgs, messages: trMessages, signal, timeoutMs: 0, maxResponseBytes: MAX_BYTES, proxyOverride: useProxy === false ? { proxyMode: 'direct' } : null, ...(ai.allowInsecureHttp === true && { allowInsecureHttp: true }) });
     return comp.ok ? { ok: true, text: comp.text || '' } : mapFail(comp, `HTTP ${comp.status || 0}`);
   }
   const hostSvc = tr?._request ? { ...svc, _fetchImpl: tr._request.bind(tr) } : svc;

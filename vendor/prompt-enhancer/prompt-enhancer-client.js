@@ -55,13 +55,51 @@
    .replace(/\n{3,}/g, '\n\n')
    .trim();
  }
+ const CF_SKIP_SEL = 'button,script,style,svg,[hidden],[aria-hidden="true"]';
+ const CF_TOKEN_RE = /(?:[A-Za-z0-9_.-]*[A-Za-z][A-Za-z0-9_.-]*[\\/])+[A-Za-z0-9_.-]*[A-Za-z][A-Za-z0-9_.-]*|\b[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|cjs|tsx?|jsx?|json|md|css|scss|html|py|go|rs|cs|swift|ya?ml|toml|sh|bat|ps1|sql|txt|svg|lock)\b/g;
+ const CF_BRAND_RE = /^(?:node|next|nuxt|vue|react|electron|bun|deno)\.js$/i;
+ const walkCardText = (n) => {
+  if (!n) return '';
+  if (n.nodeType === 3) return String(n.nodeValue ?? n.textContent ?? '');
+  if (n.nodeType !== 1 || n.hidden === true || (isFn(n.matches) && T(() => n.matches(CF_SKIP_SEL)))) return '';
+  const kids = n.childNodes && typeof n.childNodes.length === 'number' ? n.childNodes : n.children;
+  if (!kids || !kids.length) return String(n.textContent || '');
+  let acc = '';
+  for (let i = 0; i < kids.length; i++) { const part = walkCardText(kids[i]); if (part) acc += (acc ? ' ' : '') + part; }
+  return acc;
+ };
+ function extractChangedFilesSummary(view, maxChars = 240) {
+  if (!isFn(view?.querySelectorAll) || maxChars <= 0) return '';
+  const cards = view.querySelectorAll('[data-testid="changed-files-card"]');
+  const seen = new Set();
+  let out = '';
+  for (let i = cards.length - 1; i >= 0; i--) {
+   const card = cards[i];
+   if (hasCtxSkipAncestor(card.parentElement || card.parentNode)) continue;
+   const raw = walkCardText(card);
+   for (const m of raw.matchAll(CF_TOKEN_RE)) {
+    const file = m[0].replace(/\\/g, '/');
+    if (seen.has(file) || CF_BRAND_RE.test(file)) continue;
+    const next = out ? `${out}, ${file}` : file;
+    if (next.length > maxChars) { if (!out) continue; return out; }
+    seen.add(file);
+    out = next;
+   }
+  }
+  return out;
+ }
  function extractCleanContext(doc, rootEl, limit) {
   if (!doc || !limit || limit <= 0) return [];
   const up = (el, sel) => el?.closest?.(sel) || null;
   const qAll = (el, sel) => (isFn(el?.querySelectorAll) ? [...el.querySelectorAll(sel)] : []);
-  let view = rootEl ? up(rootEl, VIEW_SEL) : null;
-  if (view && hasCtxSkipAncestor(view)) view = null;
-  if (!view) view = qAll(doc, VIEW_SEL).find((v) => !hasCtxSkipAncestor(v)) || doc.querySelector?.(VIEW_SEL) || null;
+  let view = null;
+  if (rootEl) {
+   view = up(rootEl, VIEW_SEL);
+   if (view && hasCtxSkipAncestor(view)) view = null;
+   if (!view) return [];
+  } else {
+   view = qAll(doc, VIEW_SEL).find((v) => !hasCtxSkipAncestor(v)) || doc.querySelector?.(VIEW_SEL) || null;
+  }
   if (!isFn(view?.querySelectorAll)) return [];
   const rawNodes = qAll(view, TURN_SEL).filter((n) => !hasCtxSkipAncestor(n) && !up(n, CTX_STREAM_SEL) && !n.querySelector?.(CTX_STREAM_SEL));
   if (!rawNodes.length) return [];
@@ -76,9 +114,9 @@
    const isUser = attrOf(el, 'data-testid').startsWith('user-') || Boolean(up(el, '[data-testid="user-message"],[data-message-role="user"],[data-role="user"]'));
    items.push({ role: isUser ? 'user' : 'assistant', text: compactCtx(txt, 1200) });
   }
-  const rounds = []; let uBuf = [], aLast = '';
-  const flush = () => { if (uBuf.length && aLast) rounds.push({ u: uBuf.join('\n'), a: aLast }); uBuf = []; aLast = ''; };
-  for (const it of items) { if (it.role === 'user') { if (aLast) flush(); uBuf.push(it.text); } else if (uBuf.length) aLast = it.text; }
+  const rounds = []; let uBuf = [], aBuf = [];
+  const flush = () => { if (uBuf.length && aBuf.length) rounds.push({ u: uBuf.join('\n'), a: aBuf.join('\n') }); uBuf = []; aBuf = []; };
+  for (const it of items) { if (it.role === 'user') { if (aBuf.length) flush(); uBuf.push(it.text); } else if (uBuf.length) aBuf.push(it.text); }
   flush();
   return rounds.length ? rounds.slice(-limit).flatMap((r) => [{ role: 'user', text: compactCtx(r.u, 1200) }, { role: 'assistant', text: compactCtx(r.a, 1200) }]) : items.slice(-limit);
  }
@@ -486,9 +524,12 @@
    activeReq = reqState; e.menuOpen = false; e.card = null; e.pendingReview = null; e.toast = '';
    renderEntry(e);
    const recentContext = cfgUseCtx && cfgCtxCount > 0 ? extractCleanContext(doc, e.root, cfgCtxCount) : [];
+   const view = e.root ? e.root.closest?.(VIEW_SEL) : null;
+   const changedFiles = cfgUseCtx && cfgCtxCount > 0 && view && !hasCtxSkipAncestor(view) ? extractChangedFilesSummary(view, 240) : '';
    const res = await callBridge('enhance', {
     requestId: reqId, cascadeId, prompt: rawText, lang: cfgLang, profileId: cfgProfile,
     model: cfgModel, includeRecentContext: cfgUseCtx, recentContextCount: cfgCtxCount, recentContext,
+    ...(changedFiles ? { changedFiles } : {}),
     stream: opts.stream !== false, preset, uiLanguage: cfgLang,
    });
    const liveEntry = entries.get(reqState.root);
@@ -513,17 +554,25 @@
     renderEntry(e);
     return fail('empty-result');
    }
-   const warnCode = res.warning === 'language-mismatch' ? 'language-mismatch' : (res.tokensPreserved === false || res.warning === 'missing-tokens') ? 'missing-tokens' : '';
-   const warnNotice = warnCode === 'language-mismatch' ? l.langWarning : warnCode === 'missing-tokens' ? l.tokenWarning : '';
+   const rawWarn = res.warning || (Array.isArray(res.warnings) ? res.warnings[0] : '');
+   const warnCode = (res.truncated === true || rawWarn === 'truncated') ? 'truncated'
+    : (rawWarn === 'has-placeholder' || rawWarn === 'over-expanded' || rawWarn === 'language-mismatch') ? rawWarn
+    : (res.tokensPreserved === false || rawWarn === 'missing-tokens') ? 'missing-tokens' : '';
+   const warnNotice = warnCode === 'truncated' ? (l.truncatedWarning || errorText('truncated'))
+    : warnCode === 'has-placeholder' ? (l.placeholderWarning || l.tokenWarning)
+    : warnCode === 'over-expanded' ? (l.overExpandedWarning || l.tokenWarning)
+    : warnCode === 'language-mismatch' ? l.langWarning
+    : warnCode === 'missing-tokens' ? l.tokenWarning : '';
    const draftChanged = !sameEditorText(readEditor(ed), rawText);
-   if (draftChanged || warnNotice || opts.preview === true) {
-    const notice = draftChanged ? l.replaceConflict : warnNotice;
+   if (draftChanged || warnCode || opts.preview === true) {
+    const safeWarn = warnNotice || warnCode;
+    const notice = draftChanged ? (safeWarn ? `${l.replaceConflict} · ${safeWarn}` : (l.replaceConflict || '')) : safeWarn;
     e.pendingReview = { original: rawText, enhanced, sessionKey: cascadeId };
     e.card = { kind: 'safety', notice, enhanced };
     renderEntry(e);
     const preview = { ok: !draftChanged, preview: true, original: rawText, enhanced };
     if (draftChanged) { preview.conflict = true; preview.reason = 'draft-conflict'; }
-    else if (warnCode) preview.warning = warnCode;
+    if (warnCode) preview.warning = warnCode;
     return preview;
    }
    allowFocus(ed);
@@ -589,8 +638,9 @@
  }
  createRuntime.extractCleanNodeText = extractCleanNodeText;
  createRuntime.extractCleanContext = extractCleanContext;
+ createRuntime.extractChangedFilesSummary = extractChangedFilesSummary;
  T(() => panelApi().setContextExtractor?.(extractCleanContext));
  G.__agPrismPromptEnhancerFactory = createRuntime;
  if (typeof window !== 'undefined' && window && window !== G) window.__agPrismPromptEnhancerFactory = createRuntime;
- if (typeof module === 'object' && module.exports) module.exports = { createRuntime, sanitizeEnhancedText, extractCleanNodeText, extractCleanContext, MAX_REQUEST_CHARS };
+ if (typeof module === 'object' && module.exports) module.exports = { createRuntime, sanitizeEnhancedText, extractCleanNodeText, extractCleanContext, extractChangedFilesSummary, MAX_REQUEST_CHARS };
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

@@ -28,6 +28,11 @@ import {
   adaptBody,
   buildNoThinkingParams,
   sanitizePromptEnhancerConfig,
+  extractProtectedTokens,
+  preservesProtectedTokens,
+  detectOutputIssue,
+  rejectedParamsCache,
+  getRejectedParams,
 } from '../vendor/prompt-enhancer/enhancer-helpers.mjs';
 import { PromptEnhancerService } from '../vendor/prompt-enhancer/enhancer-service.mjs';
 import { handlePromptEnhancerBinding } from '../src/daemon/prompt-enhancer-rpc.mjs';
@@ -37,6 +42,7 @@ import {
   detectConversationLang,
   parseSuggestions,
   parseSingleSuggestion,
+  shouldSilenceByAssistantTail,
 } from '../vendor/prompt-suggester/suggester-service.mjs';
 import {
   requestSuggesterCompletion,
@@ -103,16 +109,19 @@ test('enhancer-presets: ordered frozen presets, temperatures, fallback normaliza
   assert.match(shortPrompt, /Scoping:/);
   assert.match(shortPrompt, /Constraint Box:/);
   assert.match(shortPrompt, /Verification Loop:/);
-  assert.match(shortPrompt, /1\.5x-2\.5x/);
+  assert.match(shortPrompt, /IDE Coding Agent/i);
+  assert.match(shortPrompt, /Only direct the Agent to propose a design plan first when requirements are genuinely ambiguous/i);
   assert.match(shortPrompt, /<recent_context>/);
+  assert.match(shortPrompt, /<changed_files>/);
   assert.match(shortPrompt, /Anti-Boilerplate/i);
   assert.match(shortPrompt, /Context-First Disambiguation/i);
   assert.match(shortPrompt, /without forcing rigid boilerplate templates/i);
-  assert.match(shortPrompt, /never insert placeholders for info already present in context/i);
+  assert.match(shortPrompt, /never emit \[待补充: \.\.\.\] or \[TBD: \.\.\.\]/i);
   assert.match(shortPrompt, /first-person/i);
   assert.match(shortPrompt, /user/i);
   assert.ok(shortPrompt.includes('[TBD:'));
   assert.ok(shortPrompt.includes('[待补充:'));
+  assert.equal(/1\.5x-2\.5x|0\.6x-1\.3x|0\.8x-1\.3x|maxExpansionRatio/i.test(shortPrompt), false);
   assert.equal(/Lang:/i.test(shortPrompt), false);
 
   for (const banned of [
@@ -125,11 +134,25 @@ test('enhancer-presets: ordered frozen presets, temperatures, fallback normaliza
     assert.equal(shortPrompt.includes(banned), false, `System prompt must not contain "${banned}"`);
   }
 
-  const concisePrompt = buildEnhancementSystemPrompt({ presetId: 'concise', draftLength: 200 });
-  assert.match(concisePrompt, /0\.6x-1\.3x/);
+  const concisePrompt = buildEnhancementSystemPrompt({ presetId: 'concise', languageHint: 'zh-CN', hasRecentContext: true, draftLength: 200 });
+  assert.ok(concisePrompt.split('\n').length <= 8, 'concise prompt must stay compact (<= 8 lines)');
+  assert.match(concisePrompt, /IDE Coding Agent/i);
+  assert.equal(concisePrompt.includes('Scoping:'), false);
+  assert.equal(concisePrompt.includes('Constraint Box:'), false);
+  assert.equal(concisePrompt.includes('Verification Loop:'), false);
+  assert.equal(concisePrompt.includes('[待补充:'), false);
+  assert.equal(concisePrompt.includes('[TBD:'), false);
+  assert.equal(/0\.6x-1\.3x|1\.5x-2\.5x|maxExpansionRatio/i.test(concisePrompt), false);
+
+  const debugPrompt = buildEnhancementSystemPrompt({ presetId: 'debug', languageHint: 'en', hasRecentContext: true, draftLength: 100 });
+  assert.match(debugPrompt, /IDE Coding Agent/i);
+  assert.match(debugPrompt, /investigation starting points only/i);
+  assert.match(debugPrompt, /never restrict edits strictly to those lines/i);
+  assert.equal(/1\.5x-2\.5x|0\.8x-1\.3x|<= 2\.5x|maxExpansionRatio/i.test(debugPrompt), false);
+
   const longPrompt = buildEnhancementSystemPrompt({ presetId: 'elaborate', draftLength: 200 });
-  assert.match(longPrompt, /<= 2\.5x/);
-  assert.match(longPrompt, /0\.8x-1\.3x/);
+  assert.match(longPrompt, /IDE Coding Agent/i);
+  assert.equal(/<= 2\.5x|0\.8x-1\.3x|maxExpansionRatio/i.test(longPrompt), false);
 });
 
 test('enhancer defaults: includeRecentContext=true & recentContextCount=3 with explicit false override and 6-turn fallback', async (t) => {
@@ -1357,8 +1380,8 @@ test('parseSuggestions + PromptSuggesterService multi-suggestions (2-3 items) + 
   assert.deepEqual(capturedBodies[2].thinking, { type: 'disabled' }, 'Direct requestSuggesterCompletion must apply buildNoThinkingParams');
 });
 
-test('Ch11 parseSuggestions anti-homogeneity dedup + two-stage SILENCE-FIRST/ORTHOGONAL prompt & NOTHING handling', async (t) => {
-  // 1) Chinese 2-gram homogeneous paraphrase dedup keeps distinct orthogonal directions
+test('Ch11 P0 shouldSilenceByAssistantTail, systemPrompt role isolation, strict anchoring, elastic 1-3 & NOTHING handling', async (t) => {
+  // 1) Chinese 2-gram homogeneous paraphrase dedup & <= 48 CJK / <= 96 non-CJK caps
   assert.deepEqual(
     parseSuggestions(JSON.stringify([
       '补充单元测试覆盖边界场景',
@@ -1378,18 +1401,44 @@ test('Ch11 parseSuggestions anti-homogeneity dedup + two-stage SILENCE-FIRST/ORT
     ['Check error handling edge cases', 'Benchmark card render throughput']
   );
 
+  // 3) SELF_VOICE_RE rejects assistant-voice log/screenshot nagging without dropping legitimate user follow-ups; length caps filter overlong lines
+  assert.deepEqual(
+    parseSuggestions(JSON.stringify([
+      '请把完整的报错日志发我看看',
+      '把错误日志写入本地文件',
+      'Please paste the full error stack trace here',
+      '补'.repeat(50),
+      'x '.repeat(55),
+      '核查边界回退并跑单测',
+    ])),
+    ['把错误日志写入本地文件', '核查边界回退并跑单测']
+  );
+
   assert.deepEqual(parseSuggestions('NOTHING'), []);
   assert.deepEqual(parseSuggestions('nothing.'), []);
 
-  const capturedPrompts = [];
+  // 4) Pure 0ms tail-silence helper catches S4/S5/S6/S9 without false-positiving S2 tradeoff summary or short substantive turns
+  assert.equal(shouldSilenceByAssistantTail('请问你更偏向方案 A 还是方案 B？确认后我再继续。'), true, 'S4 choice question');
+  assert.equal(shouldSilenceByAssistantTail('请把完整的控制台报错堆栈和日志贴出来发我看看。'), true, 'S6 log request');
+  assert.equal(shouldSilenceByAssistantTail('好的，有需要随时叫我。'), true, 'S5 pleasantry');
+  assert.equal(shouldSilenceByAssistantTail('需要我顺手把回归单测也跑一遍吗？'), true, 'S9 colloquial confirmation (zh)');
+  assert.equal(shouldSilenceByAssistantTail('Fixed the parser. Would you like me to run the unit tests?'), true, 'S9 colloquial confirmation (en)');
+  assert.equal(shouldSilenceByAssistantTail('已修好 auth.mjs。'), false, 'Short substantive reply >= 6 chars must not be silenced');
+  assert.equal(
+    shouldSilenceByAssistantTail('方案 A 改造成本较低但后续扩展性一般；方案 B 隔离更彻底但需要调整两个接口，两者各有取舍。'),
+    false,
+    'S2 tradeoff statement without choice/confirm question must not silence'
+  );
+
+  const capturedRequests = [];
+  let replyBody = JSON.stringify({ choices: [{ message: { content: 'NOTHING' } }] });
   const server = http.createServer((req, res) => {
     let raw = '';
     req.on('data', (c) => { raw += c; });
     req.on('end', () => {
-      const body = JSON.parse(raw || '{}');
-      capturedPrompts.push(String(body.messages?.at(-1)?.content || ''));
+      capturedRequests.push(JSON.parse(raw || '{}'));
       res.writeHead(200, { 'content-type': 'application/json' });
-      res.end(JSON.stringify({ choices: [{ message: { content: 'NOTHING' } }] }));
+      res.end(replyBody);
     });
   });
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -1410,6 +1459,7 @@ test('Ch11 parseSuggestions anti-homogeneity dedup + two-stage SILENCE-FIRST/ORT
   t.after(() => sg.dispose());
   sg.saveConfig({ enabled: true });
 
+  // S4 triggers 0ms tail-silence-gate BEFORE upstream HTTP call
   const silentRes = await sg.handleAction('suggest', {
     turns: [
       { role: 'user', text: '把配置存到默认目录吗？' },
@@ -1419,7 +1469,416 @@ test('Ch11 parseSuggestions anti-homogeneity dedup + two-stage SILENCE-FIRST/ORT
   });
   assert.equal(silentRes.ok, false);
   assert.equal(silentRes.errorCode, 'no_suggestions');
-  assert.match(capturedPrompts[0], /SILENCE CHECK/);
-  assert.match(capturedPrompts[0], /ORTHOGONAL FOLLOW-UPS/);
-  assert.match(capturedPrompts[0], /NOTHING/);
+  assert.equal(silentRes.reason, 'tail-silence-gate');
+  assert.equal(capturedRequests.length, 0, 'tail-silence-gate must make 0 HTTP calls');
+
+  // S2 tradeoff statement passes precheck -> sends role-isolated systemPrompt + <conversation_transcript> + <changed_files>
+  replyBody = JSON.stringify({
+    choices: [{ message: { content: JSON.stringify(['按方案 B 开始修改代码并补测', '检查两个接口的兼容回归测试']) } }],
+  });
+  const s2Res = await sg.handleAction('suggest', {
+    turns: [
+      { role: 'user', text: '对比一下这两个重构方案' },
+      { role: 'assistant', text: '方案 A 改造成本较低但后续扩展一般；方案 B 隔离更清晰但要改两处调用方。' },
+    ],
+    changedFiles: 'vendor/prompt-suggester/suggester-service.mjs',
+    lang: 'zh-CN',
+  });
+  assert.equal(s2Res.ok, true);
+  assert.equal(s2Res.suggestions.length, 2);
+  assert.equal(capturedRequests.length, 1);
+
+  const msgs = capturedRequests[0].messages;
+  assert.equal(msgs.length, 2);
+  assert.equal(msgs[0].role, 'system');
+  assert.equal(msgs[1].role, 'user');
+  assert.match(msgs[0].content, /Role Lock/i);
+  assert.match(msgs[0].content, /STRICT FACT ANCHORING/i);
+  assert.match(msgs[0].content, /ELASTIC 1-3/i);
+  assert.match(msgs[0].content, /Stage 1 NOTHING strictly wins/i);
+  assert.match(msgs[0].content, /MUST NOT split out sub-steps already covered by item 1/i);
+  assert.equal(/Zoom out/i.test(msgs[0].content + msgs[1].content), false, 'Zoom out dogma must be removed');
+
+  // S9 triggers 0ms tail-silence-gate on backend BEFORE upstream HTTP call
+  const s9BackendRes = await sg.handleAction('suggest', {
+    turns: [
+      { role: 'user', text: '修复登录超时问题' },
+      { role: 'assistant', text: '已修改 auth-guard.mjs 处理超时。需要我顺手把回归单测也跑一遍吗？' },
+    ],
+    lang: 'zh-CN',
+  });
+  assert.equal(s9BackendRes.ok, false);
+  assert.equal(s9BackendRes.errorCode, 'no_suggestions');
+  assert.equal(s9BackendRes.reason, 'tail-silence-gate');
+  assert.equal(capturedRequests.length, 1, 'S9 must make 0 additional HTTP calls');
+  assert.match(msgs[1].content, /<conversation_transcript>/);
+  assert.match(msgs[1].content, /<changed_files>[\s\S]*suggester-service\.mjs[\s\S]*<\/changed_files>/);
+  assert.match(msgs[1].content, /\[SAMPLING_INSTRUCTION/);
+
+  // Model returning NOTHING still yields no_suggestions cleanly
+  replyBody = JSON.stringify({ choices: [{ message: { content: 'NOTHING' } }] });
+  const nothingRes = await sg.handleAction('suggest', {
+    turns: [
+      { role: 'user', text: '帮我确认一下构建产物大小' },
+      { role: 'assistant', text: '已确认各通道构建产物都在限制阈值之内，打包检查正常通过。' },
+    ],
+    lang: 'zh-CN',
+  });
+  assert.equal(nothingRes.ok, false);
+  assert.equal(nothingRes.errorCode, 'no_suggestions');
+});
+
+test('Ch23 P0/P1: streamTruncated preserves safety warning, has-placeholder/over-expanded checks & <changed_files> injection', async (t) => {
+  // 1) detectOutputIssue unit assertions for new rules
+  assert.equal(
+    detectOutputIssue('修复配置问题', '请修复 [待补充: 配置路径] 边界', { preset: 'architecture' }),
+    'has-placeholder'
+  );
+  assert.equal(
+    detectOutputIssue('跑一下单测', '请全面重构整个测试框架并且详细列出所有断言、覆盖率统计指标、性能基准回归报告以及完整的门禁检验标准与流程说明。', {
+      preset: 'concise',
+      hasRecentContext: false,
+    }),
+    'over-expanded'
+  );
+  assert.equal(
+    detectOutputIssue('跑一下单测', '请先运行 `test/prompt-enhancer.test.mjs` 验证刚刚修改的上下文提取逻辑是否能通过全量单测。', {
+      preset: 'concise',
+      hasRecentContext: true,
+    }),
+    null,
+    'Short concise rewrite with <recent_context> up to 110 chars should be allowed'
+  );
+  assert.equal(
+    detectOutputIssue('跑一下单测', '这是一段超出上下文阈值的大幅扩写内容。'.repeat(7), {
+      preset: 'concise',
+      hasRecentContext: true,
+    }),
+    'over-expanded'
+  );
+
+  // 2) Service-level streamTruncated (_finalizeEnhancedOutput) + has-placeholder + <changed_files> injection
+  const capturedBodies = [];
+  let serverMode = 'changed-files';
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      capturedBodies.push(JSON.parse(raw || '{}'));
+      if (serverMode === 'changed-files') {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '优化 auth 配置加载并补充边界校验' }, finish_reason: 'stop' }] })}\n\n`);
+        res.end('data: [DONE]\n\n');
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({
+        choices: [{ message: { content: '修复 auth 加载中的 [待补充: 配置文件路径] 异常' } }],
+      }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const port = server.address().port;
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-pe-p0-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const llm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir });
+  llm.saveProfile({
+    id: 'p-trunc', name: 'Test', protocol: 'openai-compat',
+    baseUrl: `http://127.0.0.1:${port}/v1`, apiKey: 'sk-pe-1234',
+    defaultModel: 'gpt-4o-mini', useProxy: false, enabled: true,
+  });
+  llm.saveBindings({ promptEnhancer: { enabled: true, profileId: 'p-trunc', modelOverride: '' } });
+
+  const pe = new PromptEnhancerService({ configDir: dir, llmProfilesService: llm });
+  t.after(() => pe.dispose());
+
+  // 2a) _finalizeEnhancedOutput with streamTruncated=true never returns unwarned ok:true; attaches warning:'truncated'
+  const truncFinal = pe._finalizeEnhancedOutput(
+    '优化 auth 配置加载并补充边界校验',
+    '修复 auth 配置',
+    { secrets: [], model: 'gpt-4o-mini' },
+    { taskType: 'general', preset: 'elaborate', reqId: 'req-trunc', protocol: 'openai-compat', latencyMs: 12, streamed: true, streamTruncated: true, hasRecentContext: true }
+  );
+  assert.equal(truncFinal.ok, true);
+  assert.equal(truncFinal.truncated, true);
+  assert.equal(truncFinal.warning, 'truncated');
+  assert.deepEqual(truncFinal.warnings, ['truncated']);
+
+  const truncPlusPh = pe._finalizeEnhancedOutput(
+    '修复 auth 加载中的 [待补充: 配置文件路径] 异常',
+    '修复 auth 加载',
+    { secrets: [], model: 'gpt-4o-mini' },
+    { taskType: 'general', preset: 'architecture', reqId: 'req-trunc-2', protocol: 'openai-compat', latencyMs: 12, streamed: true, streamTruncated: true, hasRecentContext: false }
+  );
+  assert.equal(truncPlusPh.ok, true);
+  assert.equal(truncPlusPh.truncated, true);
+  assert.equal(truncPlusPh.warning, 'truncated');
+  assert.deepEqual(truncPlusPh.warnings, ['truncated', 'has-placeholder']);
+
+  // 2b) enhance() injects <changed_files> when provided
+  const cfRes = await pe.enhance(
+    {
+      prompt: '修复 auth 配置',
+      preset: 'elaborate',
+      stream: true,
+      changedFiles: 'vendor/prompt-enhancer/enhancer-service.mjs',
+    },
+    {}
+  );
+  assert.equal(cfRes.ok, true);
+  assert.match(
+    capturedBodies[0].messages[1].content,
+    /<changed_files>[\s\S]*enhancer-service\.mjs[\s\S]*<\/changed_files>/
+  );
+
+  // 2c) Non-stream enhance() with [待补充: ...] emits warning:'has-placeholder'
+  serverMode = 'placeholder';
+  const phRes = await pe.enhance({
+    prompt: '修复 auth 加载',
+    preset: 'architecture',
+    stream: false,
+  });
+  assert.equal(phRes.ok, true);
+  assert.equal(phRes.warning, 'has-placeholder');
+  assert.ok(Array.isArray(phRes.warnings) && phRes.warnings.includes('has-placeholder'));
+});
+
+test('P1 rejectedParamsCache: avoids repeated 400/422 retries on same origin|model across Ch23 & Ch11, while keeping glm-5 reasoning_effort=low', async (t) => {
+  rejectedParamsCache.clear();
+  t.after(() => rejectedParamsCache.clear());
+
+  assert.deepEqual(buildNoThinkingParams('glm-5.3-flash'), { reasoning_effort: 'low' });
+
+  const seenThinkingFlags = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      seenThinkingFlags.push('thinking' in body);
+      if ('thinking' in body) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'Unsupported parameter: thinking' } }));
+        return;
+      }
+      if (body.stream) {
+        res.writeHead(200, { 'content-type': 'text/event-stream' });
+        res.write(`data: ${JSON.stringify({ choices: [{ delta: { content: '检查路由守卫异常分支与超时处理' }, finish_reason: 'stop' }] })}\n\n`);
+        res.end('data: [DONE]\n\n');
+        return;
+      }
+      const isSuggest = String(body.messages?.[0]?.content || '').includes('Role Lock');
+      const content = isSuggest ? JSON.stringify(['补一条路由权限单测']) : '修复鉴权超时并补充单测覆盖';
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content } }] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-rej-cache-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const llm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir });
+  llm.saveProfile({
+    id: 'g46', name: 'GLM-4.6', protocol: 'openai-compat',
+    baseUrl, apiKey: 'sk-cache-1234',
+    defaultModel: 'glm-4.6', useProxy: false, enabled: true,
+  });
+  llm.saveBindings({
+    promptEnhancer: { enabled: true, profileId: 'g46', modelOverride: '' },
+    suggester: { enabled: true, profileId: 'g46', modelOverride: '' },
+  });
+
+  const pe = new PromptEnhancerService({ configDir: dir, llmProfilesService: llm });
+  const sg = new PromptSuggesterService({ configDir: dir, llmProfilesService: llm });
+  t.after(() => { pe.dispose(); sg.dispose(); });
+  sg.saveConfig({ enabled: true });
+
+  // 1) First Ch23 non-stream request sends thinking -> 400 -> adaptBody strips thinking -> 200 -> recorded in cache
+  const r1 = await pe.enhance({ prompt: '修复鉴权超时', preset: 'concise', stream: false });
+  assert.equal(r1.ok, true);
+  assert.deepEqual(seenThinkingFlags, [true, false]);
+  assert.equal(getRejectedParams(baseUrl, 'glm-4.6').has('thinking'), true);
+
+  // 2) Second Ch23 stream request hits cache -> omits thinking upfront (only 1 HTTP request!)
+  const r2 = await pe.enhance({ prompt: '检查路由守卫逻辑', preset: 'concise', stream: true });
+  assert.equal(r2.ok, true);
+  assert.deepEqual(seenThinkingFlags, [true, false, false]);
+
+  // 3) Subsequent Ch11 request to same origin|glm-4.6 shares rejectedParamsCache -> 0 retries!
+  const r3 = await sg.handleAction('suggest', {
+    turns: [
+      { role: 'user', text: '检查路由守卫改动' },
+      { role: 'assistant', text: '已完成路由守卫异常分支补强并同步调整了单元测试。' },
+    ],
+    lang: 'zh-CN',
+  });
+  assert.equal(r3.ok, true);
+  assert.deepEqual(seenThinkingFlags, [true, false, false, false]);
+});
+
+test('Round 3 P1-1..P1-5: incCtx changedFiles guard, prose-delta over-expanded, boundary token protection & Chinese 400 targeted param caching', async (t) => {
+  // 1) Prose-delta over-expanded (E1 passes with resolved paths/selectors; E3 and E9 caught) + Chinese 【待补充】 placeholder
+  assert.equal(
+    detectOutputIssue(
+      '把这个 hover 样式调顺滑点，别动 light theme',
+      '优化 `vendor/prompt-suggester/suggester-client.js` 中 `.ag-prism-sg-card` 与 `[data-testid="prism-followup-card"]` 的 hover 过渡，保持 light theme 完全不变。',
+      { preset: 'concise', hasRecentContext: true, maxExpansionRatio: 1.3 }
+    ),
+    null,
+    'E1 with resolved repo paths & selectors must not false-trigger over-expanded'
+  );
+  assert.equal(
+    detectOutputIssue(
+      '帮我跑一下单元测试看看',
+      '请先全面重构测试套件并补充详尽覆盖率报告、边界条件表格说明、性能指标采样结果与多轮回归对比分析。'.repeat(2),
+      { preset: 'concise', hasRecentContext: false, maxExpansionRatio: 1.3 }
+    ),
+    'over-expanded',
+    'E3 prose bloat must be caught'
+  );
+  assert.equal(
+    detectOutputIssue(
+      '帮我清理无用的日志输出并确认所有现有单元测试和门禁脚本仍然能够正常通过验证',
+      '首先请全面梳理当前代码仓库中全部调试打印语句与历史遗留分支，逐一建立清理清单并补充完整模块级说明文档，然后设计分阶段回归测试矩阵、覆盖率阈值校验方案、异常回滚预案以及跨环境性能基线对照报告，并在每一步完成后输出详细的结构化变更摘要供后续人工逐项复核确认。',
+      { preset: 'concise', hasRecentContext: false, maxExpansionRatio: 1.3 }
+    ),
+    'over-expanded',
+    'E9 prose bloat (srcProseLen > 40) must be caught after removing <= 40 cliff'
+  );
+  assert.equal(
+    detectOutputIssue('修复配置问题', '请修复 【待补充：配置文件路径】 问题', { preset: 'architecture' }),
+    'has-placeholder'
+  );
+
+  // 2) Token protection boundaries: --flag=value, @file#L1-L2, >80 backticks, generic relative path, strict .bak / --flag-v2 boundaries
+  const longCmd = `\`node packages/core/runner.mjs --mode=strict --config=apps/web/config.json --output=dist/out.txt\``;
+  assert.ok(longCmd.length > 85);
+  const longToks = extractProtectedTokens(`${longCmd} in @apps/web/auth.tsx#L12-L24 ratio 42/42`);
+  assert.ok(longToks.includes('packages/core/runner.mjs'));
+  assert.ok(longToks.includes('--mode=strict'));
+  assert.ok(longToks.includes('--config=apps/web/config.json'));
+  assert.ok(longToks.includes('@apps/web/auth.tsx#L12-L24'));
+  assert.equal(longToks.includes('42/42'), false);
+
+  assert.equal(preservesProtectedTokens('Fix foo.mjs', 'Fix foo.mjs.'), true);
+  assert.equal(preservesProtectedTokens('Fix foo.mjs', 'Fix foo.mjs.bak'), false);
+  assert.equal(preservesProtectedTokens('Run --flag', 'Run --flag-v2'), false);
+  assert.equal(preservesProtectedTokens('Run --flag=1', 'Run --flag=12'), false);
+  assert.equal(preservesProtectedTokens('See @src/auth.mjs#L1-L2', 'See @src/auth.mjs and #L1-L2'), false);
+  assert.equal(preservesProtectedTokens('See @src/auth.mjs#L1-L2', 'See @src/auth.mjs#L1-L20'), false);
+  assert.equal(preservesProtectedTokens('See @src/auth.mjs#L1-L2', 'See @src/auth.mjs#L1-L2.'), true);
+
+  // 3) Presets: concise anti-stuffing & full-scope negative constraint; architecture compact rule; suggester SSOT import
+  const conciseWithCtx = buildEnhancementSystemPrompt({ presetId: 'concise', hasRecentContext: true });
+  assert.match(conciseWithCtx, /NEVER stuff file paths/i);
+  assert.match(conciseWithCtx, /light theme/i);
+  assert.match(conciseWithCtx, /@file#L\.\.\./);
+  assert.ok(conciseWithCtx.split('\n').length <= 8);
+  const archSys = buildEnhancementSystemPrompt({ presetId: 'architecture' });
+  assert.match(archSys, /Keep the plan compact and strictly grounded/i);
+  const sgSrc = fs.readFileSync(path.join(process.cwd(), 'vendor/prompt-suggester/suggester-service.mjs'), 'utf8');
+  assert.match(sgSrc, /from '\.\.\/prompt-enhancer\/enhancer-helpers\.mjs'/);
+
+  // 4) Service includeRecentContext: false drops changedFiles; changedFiles-only enables hasRecentContext; Chinese 400 & targeted caching
+  rejectedParamsCache.clear();
+  t.after(() => rejectedParamsCache.clear());
+
+  let mode = 'zh-thinking';
+  const recordedBodies = [];
+  const server = http.createServer((req, res) => {
+    let raw = '';
+    req.on('data', (c) => { raw += c; });
+    req.on('end', () => {
+      const body = JSON.parse(raw || '{}');
+      recordedBodies.push(body);
+      if (mode === 'zh-thinking' && 'thinking' in body) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: '该模型始终思考，不支持关闭思考' } }));
+        return;
+      }
+      if (mode === 'zh-generic' && 'temperature' in body) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: '未知参数' } }));
+        return;
+      }
+      if (mode === 'temp-only' && 'temperature' in body) {
+        res.writeHead(400, { 'content-type': 'application/json' });
+        res.end(JSON.stringify({ error: { message: 'Unsupported parameter: temperature' } }));
+        return;
+      }
+      res.writeHead(200, { 'content-type': 'application/json' });
+      res.end(JSON.stringify({ choices: [{ message: { content: '修复认证超时并跑单测。' } }] }));
+    });
+  });
+  await new Promise((r) => server.listen(0, '127.0.0.1', r));
+  t.after(() => new Promise((r) => server.close(r)));
+  const baseUrl = `http://127.0.0.1:${server.address().port}/v1`;
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-r3-p1-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const llm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir });
+  llm.saveProfile({ id: 'g46', name: 'GLM-4.6', protocol: 'openai-compat', baseUrl, apiKey: 'sk-r3-1234', defaultModel: 'glm-4.6', useProxy: false, enabled: true });
+  llm.saveProfile({ id: 'g53', name: 'GLM-5.3', protocol: 'openai-compat', baseUrl, apiKey: 'sk-r3-1234', defaultModel: 'glm-5.3-flash', useProxy: false, enabled: true });
+  llm.saveProfile({ id: 'q3', name: 'Qwen-3', protocol: 'openai-compat', baseUrl, apiKey: 'sk-r3-1234', defaultModel: 'qwen3-32b', useProxy: false, enabled: true });
+  llm.saveBindings({ promptEnhancer: { enabled: true, profileId: 'g46', modelOverride: '' }, suggester: { enabled: true, profileId: 'g53', modelOverride: '' } });
+
+  const pe = new PromptEnhancerService({ configDir: dir, llmProfilesService: llm });
+  const sg = new PromptSuggesterService({ configDir: dir, llmProfilesService: llm });
+  t.after(() => { pe.dispose(); sg.dispose(); });
+  sg.saveConfig({ enabled: true });
+
+  // 4a) Chinese "不支持关闭思考" adapts thinking and caches ONLY thinking (not temperature)
+  const zhRes = await pe.enhance({
+    prompt: '修一下登录超时',
+    preset: 'concise',
+    includeRecentContext: false,
+    changedFiles: 'should-not-leak.mjs',
+  });
+  assert.equal(zhRes.ok, true);
+  assert.equal(recordedBodies[0].messages[1].content.includes('<changed_files>'), false, 'includeRecentContext=false must drop changedFiles');
+  assert.equal('thinking' in recordedBodies[0], true);
+  assert.equal('thinking' in recordedBodies[1], false);
+  const rej46 = getRejectedParams(baseUrl, 'glm-4.6');
+  assert.equal(rej46.has('thinking'), true);
+  assert.equal(rej46.has('temperature'), false);
+
+  // 4b) changedFiles-only with turns=[] still enables hasRecentContext in systemPrompt
+  const cfOnlyRes = await pe.enhance({
+    prompt: '修一下这个超时',
+    preset: 'concise',
+    includeRecentContext: true,
+    turns: [],
+    changedFiles: 'src/auth.mjs',
+  });
+  assert.equal(cfOnlyRes.ok, true);
+  assert.match(recordedBodies.at(-1).messages[0].content, /Disambiguation:/);
+  assert.match(recordedBodies.at(-1).messages[1].content, /<changed_files>\nsrc\/auth\.mjs\n<\/changed_files>/);
+
+  // 4c) Generic Chinese 400 "未知参数" adapts body for retry WITHOUT poisoning rejectedParamsCache
+  mode = 'zh-generic';
+  const genRes = await pe.enhance({ prompt: '修一下路由', preset: 'concise', profileId: 'q3', model: 'qwen3-32b' });
+  assert.equal(genRes.ok, true);
+  assert.equal(getRejectedParams(baseUrl, 'qwen3-32b'), null, 'Generic 400 error must not poison rejectedParamsCache');
+
+  // 4d) Targeted error on temperature does NOT taint reasoning_effort in suggester-llm-adapter
+  mode = 'temp-only';
+  const sgTempRes = await sg.handleAction('suggest', {
+    turns: [{ role: 'user', text: 'Run tests' }, { role: 'assistant', text: 'Updated auth handler cleanly.' }],
+    lang: 'en',
+  });
+  assert.equal(sgTempRes.ok, true);
+  const rej53 = getRejectedParams(baseUrl, 'glm-5.3-flash');
+  assert.equal(rej53.has('temperature'), true);
+  assert.equal(rej53.has('reasoning_effort'), false, 'temperature rejection must not taint reasoning_effort');
+});
+
+test('R3 closing patches: SELF_VOICE_RE rejects 信息 nagging while allowing log-write instruction, and concise prompt avoids sample overfitting', () => {
+  assert.deepEqual(parseSuggestions('把报错信息贴出来看看'), []);
+  assert.deepEqual(parseSuggestions('把错误日志写入本地文件'), ['把错误日志写入本地文件']);
+  const conciseWithCtx = buildEnhancementSystemPrompt({ presetId: 'concise', hasRecentContext: true });
+  assert.equal(conciseWithCtx.includes('跑一下单测看看有没有挂'), false);
 });

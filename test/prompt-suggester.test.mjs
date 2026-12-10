@@ -747,7 +747,10 @@ test('PromptSuggesterService shares profiles bidirectionally while keeping indep
 
     assert.equal(lastBody.model, 'gemini-3-flash-preview');
     assert.equal(lastBody.reasoning_effort, 'low');
-    assert.ok(lastBody.messages.length >= 3);
+    assert.equal(lastBody.messages.length, 2);
+    assert.equal(lastBody.messages[0].role, 'system');
+    assert.equal(lastBody.messages[1].role, 'user');
+    assert.match(lastBody.messages[1].content, /<conversation_transcript>/);
 
     const sentUserContent = JSON.stringify(lastBody.messages);
     assert.equal(sentUserContent.includes('AIzaSySecretTestKey1234567890'), false);
@@ -1761,7 +1764,7 @@ test('buildSuggesterExpression emits 0B no-op early-exit guard when features.ai=
   assert.ok(enabledExpr.length > 10000, 'Enabled prompt-suggester expression must include full runtime');
 });
 
-test('Ch11 silence gate: fromAuto skips <18 char reply, non-empty composer, and ask-question/permission cards while manual trigger remains intact', async () => {
+test('Ch11 silence gate: fromAuto skips <6 char / tail-silence replies, non-empty composer, and ask-question/permission cards while allowing short substantive turns', async () => {
   const dom = createFakeSuggesterDom({ lang: 'zh-CN' });
   const { fakeDoc, fakeWin, convView, lexicalEl, footer } = dom;
   let suggestRpcCount = 0;
@@ -1793,7 +1796,7 @@ test('Ch11 silence gate: fromAuto skips <18 char reply, non-empty composer, and 
   vm.runInContext(cdp.buildSuggesterExpression(), ctx);
   await new Promise((r) => setTimeout(r, 20));
 
-  // 1) Short assistant reply (< 18 chars) via running -> idle transition: auto skips with 0 RPC
+  // 1) Short assistant reply (< 6 chars) via running -> idle transition: auto skips with 0 RPC
   const cancelBtn = fakeDoc.createElement('button');
   cancelBtn.setAttribute('data-testid', 'input-cancel-button');
   footer.appendChild(cancelBtn);
@@ -1801,16 +1804,16 @@ test('Ch11 silence gate: fromAuto skips <18 char reply, non-empty composer, and 
 
   const shortMsg = fakeDoc.createElement('div');
   shortMsg.setAttribute('data-testid', 'planner-response-text');
-  shortMsg.appendChild(fakeDoc.createTextNode('好的，已收到处理完毕。'));
+  shortMsg.appendChild(fakeDoc.createTextNode('完成。'));
   convView.appendChild(shortMsg);
   cancelBtn.remove();
   fakeWin.__agPrismSuggester.checkAgentStateTransition();
   await new Promise((r) => setTimeout(r, 820));
-  assert.equal(suggestRpcCount, 0, 'Auto settle must skip <18 char assistant reply');
+  assert.equal(suggestRpcCount, 0, 'Auto settle must skip <6 char assistant reply');
 
   const shortDirect = await fakeWin.__agPrismSuggester.triggerSuggest({ fromAuto: true });
   assert.equal(shortDirect.ok, false);
-  assert.equal(shortDirect.reason, 'short-reply-silence');
+  assert.equal(shortDirect.reason, 'tail-silence-gate');
   assert.equal(suggestRpcCount, 0);
 
   // 2) Substantive assistant reply (>= 18 chars) while composer has user draft: auto skips with 0 RPC
@@ -1845,4 +1848,173 @@ test('Ch11 silence gate: fromAuto skips <18 char reply, non-empty composer, and 
   assert.equal(suggestRpcCount, 1);
 
   fakeWin.__agPrismSuggester.destroy();
+});
+
+test('Ch11 P0/P1 client tail-silence-gate skips S4/S5/S6 with 0 RPC, allows S2, and requestSuggestions avoids duplicating turns into contextText', async () => {
+  const dom = createFakeSuggesterDom({ lang: 'zh-CN' });
+  const { fakeDoc, fakeWin, convView } = dom;
+  const sentPayloads = [];
+
+  fakeWin.__agPrismSuggestCall = (rawPayload) => {
+    const msg = JSON.parse(rawPayload);
+    if (msg.action === 'suggest') sentPayloads.push(msg.payload);
+    setTimeout(() => {
+      if (msg.action === 'get-config') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          config: { enabled: true, ttlMinutes: 15 },
+          backend: { aiReady: true, profileName: 'Default', model: 'glm-5.3-flash' },
+        });
+      } else if (msg.action === 'suggest') {
+        fakeWin.__agPrismSuggesterResolve(msg.id, {
+          ok: true,
+          engine: 'ai',
+          suggestions: ['按方案 A 修改代码并补测'],
+          suggestion: '按方案 A 修改代码并补测',
+        });
+      } else {
+        fakeWin.__agPrismSuggesterResolve(msg.id, { ok: true });
+      }
+    }, 5);
+  };
+
+  const ctx = vm.createContext(fakeWin);
+  vm.runInContext(cdp.buildSuggesterExpression(), ctx);
+  await new Promise((r) => setTimeout(r, 20));
+
+  const sgRuntime = fakeWin.__agPrismSuggester;
+  assert.equal(typeof sgRuntime.shouldSilenceByAssistantTail, 'function');
+  assert.equal(typeof sgRuntime.extractChangedFilesSummary, 'function');
+
+  // Helper to replace assistant bubble text cleanly
+  const setTurnPair = (userText, assistantText, changedFileText = '') => {
+    convView.innerHTML = '';
+    const u = fakeDoc.createElement('div');
+    u.setAttribute('data-testid', 'user-message-bubble');
+    u.appendChild(fakeDoc.createTextNode(userText));
+    const a = fakeDoc.createElement('div');
+    a.setAttribute('data-testid', 'planner-response-text');
+    a.appendChild(fakeDoc.createTextNode(assistantText));
+    if (changedFileText) {
+      const card = fakeDoc.createElement('div');
+      card.setAttribute('data-testid', 'changed-files-card');
+      const sp = fakeDoc.createElement('span');
+      sp.appendChild(fakeDoc.createTextNode(changedFileText));
+      card.appendChild(sp);
+      a.appendChild(card);
+    }
+    convView.appendChild(u);
+    convView.appendChild(a);
+  };
+
+  // S4, S5, S6, S9 must hit tail-silence-gate under fromAuto with 0 RPC calls
+  for (const [label, reply] of [
+    ['S4', '请问你更偏向方案 A 还是方案 B？确认后我再继续处理。'],
+    ['S5', '好的没问题，有需要随时再叫我帮忙就好，祝顺利。'],
+    ['S6', '请把完整的控制台报错堆栈和日志贴出来发我看看。'],
+    ['S9-zh', '需要我顺手把回归单测也跑一遍吗？'],
+    ['S9-en', 'Done updating auth. Would you like me to run the unit tests?'],
+  ]) {
+    setTurnPair('帮我排查一下这个问题', reply);
+    const res = await sgRuntime.triggerSuggest({ fromAuto: true });
+    assert.equal(res.ok, false, `${label} must silence`);
+    assert.equal(res.reason, 'tail-silence-gate', `${label} must hit tail-silence-gate`);
+    assert.equal(sentPayloads.length, 0, `${label} must send 0 RPCs`);
+  }
+
+  // Substantive short completion (< 18 chars, >= 6 chars) must NOT be silenced after removing < 18 gate
+  setTurnPair('修一下 auth.mjs 边界', '已修好 auth.mjs。');
+  const shortSubstRes = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(shortSubstRes.ok, true);
+  assert.equal(sentPayloads.length, 1);
+
+  // S2 tradeoff statement (no question/log-nag) must NOT be silenced and forwards changedFiles with empty contextText
+  setTurnPair(
+    '分析下这两种实现方案的取舍',
+    '方案 A 改造成本低但后续扩展一般；方案 B 隔离性更好且模块边界更清晰。',
+    'vendor/prompt-suggester/suggester-client.js +15 -4'
+  );
+  const s2Res = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(s2Res.ok, true);
+  assert.equal(sentPayloads.length, 2);
+  assert.equal(sentPayloads[1].contextText, undefined);
+  assert.equal(sentPayloads[1].changedFiles, 'vendor/prompt-suggester/suggester-client.js');
+  assert.equal(sentPayloads[1].turns[1].text.includes('suggester-client.js +15'), false);
+
+  // Cache hit when unchanged, then invalidated when changedFiles card updates
+  const s2Cached = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(s2Cached.ok, true);
+  assert.equal(s2Cached.cached, true);
+  assert.equal(sentPayloads.length, 2);
+
+  const newerCard = fakeDoc.createElement('div');
+  newerCard.setAttribute('data-testid', 'changed-files-card');
+  const newerSpan = fakeDoc.createElement('span');
+  newerSpan.appendChild(fakeDoc.createTextNode('vendor/prompt-suggester/suggester-service.mjs +3 -1'));
+  newerCard.appendChild(newerSpan);
+  convView.appendChild(newerCard);
+  const s2Invalidated = await sgRuntime.triggerSuggest({ fromAuto: true });
+  assert.equal(s2Invalidated.ok, true);
+  assert.equal(Boolean(s2Invalidated.cached), false);
+  assert.equal(sentPayloads.length, 3);
+  assert.ok(sentPayloads[2].changedFiles.startsWith('vendor/prompt-suggester/suggester-service.mjs'));
+
+  // requestSuggestions: caches matching inputSig, invalidates on draft / contextText / changedFiles / turns changes
+  const req1 = await sgRuntime.requestSuggestions({ draft: 'draft-1', contextText: 'ctx-1' });
+  assert.equal(req1.ok, true);
+  assert.equal(req1.source, 'live');
+  assert.equal(sentPayloads.length, 4);
+  assert.equal(sentPayloads[3].contextText, 'ctx-1');
+
+  const req1Cache = await sgRuntime.requestSuggestions({ draft: 'draft-1', contextText: 'ctx-1' });
+  assert.equal(req1Cache.ok, true);
+  assert.equal(req1Cache.source, 'cache');
+  assert.equal(sentPayloads.length, 4);
+
+  const reqDraftDiff = await sgRuntime.requestSuggestions({ draft: 'draft-2', contextText: 'ctx-1' });
+  assert.equal(reqDraftDiff.source, 'live');
+  assert.equal(sentPayloads.length, 5);
+
+  const reqCtxDiff = await sgRuntime.requestSuggestions({ draft: 'draft-2', contextText: 'ctx-2' });
+  assert.equal(reqCtxDiff.source, 'live');
+  assert.equal(sentPayloads.length, 6);
+
+  const reqCfDiff = await sgRuntime.requestSuggestions({ draft: 'draft-2', contextText: 'ctx-2', changedFiles: 'other.mjs' });
+  assert.equal(reqCfDiff.source, 'live');
+  assert.equal(sentPayloads.length, 7);
+
+  // Reverse-order extractChangedFilesSummary prioritizes newest card under 240B cap & skips button/svg/hidden/noise
+  convView.innerHTML = '';
+  for (let i = 0; i < 6; i++) {
+    const oldCard = fakeDoc.createElement('div');
+    oldCard.setAttribute('data-testid', 'changed-files-card');
+    const oldText = fakeDoc.createElement('span');
+    oldText.appendChild(fakeDoc.createTextNode(`packages/very-long-historical-module-dir-${i}/sub-component-${i}/file-${i}.mjs +10 -2`));
+    oldCard.appendChild(oldText);
+    convView.appendChild(oldCard);
+  }
+  const latestCard = fakeDoc.createElement('div');
+  latestCard.setAttribute('data-testid', 'changed-files-card');
+  const btnNoise = fakeDoc.createElement('button');
+  btnNoise.appendChild(fakeDoc.createTextNode('Accept discard-button.js'));
+  const svgNoise = fakeDoc.createElement('svg');
+  svgNoise.appendChild(fakeDoc.createTextNode('icon-noise.svg'));
+  const hiddenNoise = fakeDoc.createElement('div');
+  hiddenNoise.setAttribute('hidden', '');
+  hiddenNoise.appendChild(fakeDoc.createTextNode('hidden-secret.js'));
+  const ariaHiddenNoise = fakeDoc.createElement('span');
+  ariaHiddenNoise.setAttribute('aria-hidden', 'true');
+  ariaHiddenNoise.appendChild(fakeDoc.createTextNode('aria-noise.js'));
+  const validSpan = fakeDoc.createElement('span');
+  validSpan.appendChild(fakeDoc.createTextNode('Node.js v1.0.rc1 42/42 apps/web/newest-target.tsx +4 -1'));
+  for (const el of [btnNoise, svgNoise, hiddenNoise, ariaHiddenNoise, validSpan]) latestCard.appendChild(el);
+  convView.appendChild(latestCard);
+
+  const revSummary = sgRuntime.extractChangedFilesSummary(convView, 240);
+  assert.ok(revSummary.startsWith('apps/web/newest-target.tsx'), `Expected newest file first, got: ${revSummary}`);
+  for (const noise of ['discard-button.js', 'icon-noise.svg', 'hidden-secret.js', 'aria-noise.js', 'Node.js', 'v1.0.rc1', '42/42']) {
+    assert.equal(revSummary.includes(noise), false, `Must exclude noise "${noise}"`);
+  }
+
+  sgRuntime.destroy();
 });

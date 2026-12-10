@@ -17,41 +17,16 @@ const MAX_SESSION_ENTRIES = 24;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const EXCLUDED_PANE_SEL =
  '[data-side-panel-focus-scope="true"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"]';
-const RUNNING_TESTIDS = ['input-cancel-button', 'stop-button', 'cancel-button', 'agent-loading'];
+const RUNNING_TESTIDS = 'input-cancel-button,stop-button,cancel-button,agent-loading'.split(',');
 const RUNNING_SEL = [
  ...RUNNING_TESTIDS.map((tid) => `[data-testid="${tid}"]`),
  '[data-testid="thinking-collapsible-trigger"][data-op-thought-state="streaming"]',
 ].join(', ');
-const BASE_BLOCK_SELECTORS = [
- '[data-testid="interaction-takeover-card"]',
- '[data-testid="ask-question-card"]',
- '[data-testid="ask-question-writein"]',
- '[data-testid="permissions-menu"]',
- '[data-testid="permission-target-editor"]',
- '[data-testid="slash-command-menu"]',
- '#ag-prism-periodic-picker-root',
- '[data-testid="model-selector-panel"]',
- '.ag-omni-menu',
- '.ag-cs-ctx-menu',
- '.ag-prism-sidebar-modal',
- '[role="dialog"]',
- '#ag-cs-settings-sec',
-];
 const BLOCKING_UI_SEL = [
- ...BASE_BLOCK_SELECTORS,
- '[id^="typeahead-item-"][role="option"]',
- 'html[data-ag-pp-open="1"]',
- 'html[data-ag-cs-model-menu]',
+ ...'interaction-takeover-card,ask-question-card,ask-question-writein,permissions-menu,permission-target-editor,slash-command-menu,model-selector-panel'.split(',').map((t) => `[data-testid="${t}"]`),
+ '#ag-prism-periodic-picker-root,.ag-omni-menu,.ag-cs-ctx-menu,.ag-prism-sidebar-modal,[role="dialog"],#ag-cs-settings-sec,[id^="typeahead-item-"][role="option"],html[data-ag-pp-open="1"],html[data-ag-cs-model-menu]',
 ].join(', ');
-const NO_TR_ATTRS = [
- ['translate', 'no'],
- ['data-no-translate', 'true'],
- ['data-ag-localization-skip', 'true'],
- ['data-agy-no-translate', 'true'],
- ['data-antigravity-zh-skip', '1'],
- ['data-ag-no-i18n', ''],
- ['data-agi18n-ignore', '1'],
-];
+const NO_TR_ATTRS = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:1,data-ag-owned:1,data-ag-prism-suggester-owned:1'.split(',').map((s) => s.split(':'));
 const FOLLOWUP_LABELS = {
  'zh-CN': '你可以接着问：|后续追问建议',
  'zh-TW': '你可以接著問：|後續追問建議',
@@ -79,31 +54,28 @@ const FOLLOWUP_CSS = [
  'html[data-ag-cs-motion="off"] :is(.ag-prism-sg-wrap,.ag-prism-sg-card,.ag-prism-sg-text,.ag-prism-sg-icon){animation:none;transition:none}@media (prefers-reduced-motion:reduce){.ag-prism-sg-wrap,.ag-prism-sg-wrap *{animation:none;transition:none}}@keyframes agPrismSgFadeIn{from{opacity:0;transform:translateY(4px)}to{opacity:1;transform:translateY(0)}}',
 ].join('\n');
 const safeRun = (fn) => { try { return fn(); } catch {} return undefined; };
+const isFn = (v) => typeof v === 'function';
+const isStr = (v) => typeof v === 'string';
 const clearTimer = (id) => { if (id) clearTimeout(id); };
 const attrText = (el, name) => String(el?.getAttribute?.(name) || '');
-const nodeText = (node) => { const raw = node ? node.nodeValue : ''; return typeof raw === 'string' ? raw : ''; };
-const isExcludedPaneNode = (el) => Boolean(el && typeof el.closest === 'function' && el.closest(EXCLUDED_PANE_SEL));
+const setA = (el, k, v) => el?.setAttribute?.(k, v);
+const qAll = (el, sel) => (isFn(el?.querySelectorAll) ? [...el.querySelectorAll(sel)] : []);
+const nodeText = (node) => { const raw = node ? node.nodeValue : ''; return isStr(raw) ? raw : ''; };
+const isExcludedPaneNode = (el) => Boolean(el && isFn(el.closest) && el.closest(EXCLUDED_PANE_SEL));
 function markNoTrOwned(el) {
- if (el && typeof el.setAttribute === 'function') {
-  for (let i = 0; i < NO_TR_ATTRS.length; i++) el.setAttribute(NO_TR_ATTRS[i][0], NO_TR_ATTRS[i][1]);
-  el.setAttribute('data-ag-owned', '1');
-  el.setAttribute('data-ag-prism-suggester-owned', '1');
- }
+ if (isFn(el?.setAttribute)) for (let i = 0; i < NO_TR_ATTRS.length; i++) el.setAttribute(NO_TR_ATTRS[i][0], NO_TR_ATTRS[i][1]);
  return el;
 }
+const LANG_MAP = [
+ [/^(?:zh-)?yue(?=-|$)|cantonese/, 'zh-CN'], [/^zh-(?:tw|hk|mo|hant)|^(?:tw|hant)$/, 'zh-TW'],
+ [/^zh(?:\b|-)/, 'zh-CN'], [/^(?:ja|jp)(?:\b|-)|^japanese$/, 'ja'], [/^(?:ko|kr)(?:\b|-)|^korean$/, 'ko'],
+ [/^es(?:\b|-)|^spanish$/, 'es'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'],
+ [/^tr(?:\b|-)|^turk(?:ish|ce)$|^türkçe$/, 'tr'], [/^en(?:\b|-)|^english$/, 'en'],
+];
 function normalizeLang(raw) {
  const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
  if (!s || s === 'auto') return '';
- if (s === 'yue' || s.startsWith('yue-') || s === 'zh-yue' || s.includes('cantonese')) return 'zh-CN';
- if (/^zh-(tw|hk|mo|hant)/.test(s) || s === 'tw' || s === 'hant') return 'zh-TW';
- if (/^zh(?:\b|-)/.test(s)) return 'zh-CN';
- if (/^(ja|jp)(?:\b|-)/.test(s) || s === 'japanese') return 'ja';
- if (/^(ko|kr)(?:\b|-)/.test(s) || s === 'korean') return 'ko';
- if (/^es(?:\b|-)/.test(s) || s === 'spanish') return 'es';
- if (/^fr(?:\b|-)/.test(s) || s === 'french') return 'fr';
- if (/^de(?:\b|-)/.test(s) || s === 'german') return 'de';
- if (/^tr(?:\b|-)/.test(s) || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
- if (/^en(?:\b|-)/.test(s) || s === 'english') return 'en';
+ for (let i = 0; i < LANG_MAP.length; i++) if (LANG_MAP[i][0].test(s)) return LANG_MAP[i][1];
  return '';
 }
 function resolveDocLang(doc) {
@@ -130,8 +102,8 @@ function createSuggesterBridge(win) {
  };
  const call = (action, payload = {}, timeoutMs = DEFAULT_RPC_TIMEOUT_MS) => {
   if (disposed) return Promise.resolve({ ok: false, reason: 'bridge-disposed' });
-  const binding = win && typeof win[BINDING_NAME] === 'function' ? win[BINDING_NAME] : G[BINDING_NAME];
-  if (typeof binding !== 'function') return Promise.resolve({ ok: false, reason: 'bridge-offline' });
+  const binding = win && isFn(win[BINDING_NAME]) ? win[BINDING_NAME] : G[BINDING_NAME];
+  if (!isFn(binding)) return Promise.resolve({ ok: false, reason: 'bridge-offline' });
   const id = ++seq;
   return new Promise((resFn) => {
    const timer = setTimeout(() => { pending.delete(id); resFn({ ok: false, reason: 'rpc-timeout' }); }, timeoutMs);
@@ -151,22 +123,15 @@ function isVisibleNode(el) {
  if (!el || el.hidden === true || el.isConnected === false) return false;
  const st = el.style;
  if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
- if (typeof el.closest === 'function' && el.closest('[hidden], .hidden')) return false;
- if (typeof el.checkVisibility === 'function' && !el.checkVisibility()) return false;
+ if (isFn(el.closest) && el.closest('[hidden], .hidden')) return false;
+ if (isFn(el.checkVisibility) && !el.checkVisibility()) return false;
  return true;
 }
 function getActiveMainCascade(doc) {
  const empty = { view: null, composerRoot: null, cascadeId: '', editor: null };
- if (!doc || typeof doc.querySelectorAll !== 'function') return empty;
- const views = doc.querySelectorAll('[data-testid="conversation-view"]');
- let activeView = null;
- for (let i = 0; i < views.length; i++) if (!isExcludedPaneNode(views[i]) && isVisibleNode(views[i])) { activeView = views[i]; break; }
- const findEditorIn = (rootEl) => {
-  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return null;
-  const candidates = rootEl.querySelectorAll('.surface-composer [data-lexical-editor="true"], .surface-composer [contenteditable="true"], [data-testid="agent-input-box"] [contenteditable="true"], .surface-composer textarea');
-  for (let i = 0; i < candidates.length; i++) if (!isExcludedPaneNode(candidates[i]) && isVisibleNode(candidates[i])) return candidates[i];
-  return null;
- };
+ if (!isFn(doc?.querySelectorAll)) return empty;
+ const activeView = qAll(doc, '[data-testid="conversation-view"]').find((v) => !isExcludedPaneNode(v) && isVisibleNode(v)) || null;
+ const findEditorIn = (rootEl) => qAll(rootEl, '.surface-composer [data-lexical-editor="true"], .surface-composer [contenteditable="true"], [data-testid="agent-input-box"] [contenteditable="true"], .surface-composer textarea').find((c) => !isExcludedPaneNode(c) && isVisibleNode(c)) || null;
  const editor = findEditorIn(activeView) || findEditorIn(doc.body || doc.documentElement);
  const composerRoot = editor?.closest?.('.surface-composer, [data-testid="agent-input-box"]') || null;
  const cascadeHost = (activeView && (attrText(activeView, 'data-cascade-id') ? activeView : activeView.closest?.('[data-cascade-id]'))) || editor?.closest?.('[data-cascade-id]') || null;
@@ -180,7 +145,7 @@ function extractCleanNodeText(node) {
  const walk = (n) => {
   if (!n) return '';
   if (n.nodeType === 3) return nodeText(n);
-  if (n.nodeType !== 1 || (typeof n.matches === 'function' && safeRun(() => n.matches(SKIP_SEL)))) return '';
+  if (n.nodeType !== 1 || (isFn(n.matches) && safeRun(() => n.matches(SKIP_SEL)))) return '';
   const tag = String(n.tagName || '').toUpperCase();
   if (tag === 'BR') return '\n';
   let acc = '';
@@ -189,10 +154,51 @@ function extractCleanNodeText(node) {
  };
  return walk(node).replace(/^(?:Agent said|You said)\s*\n+/i, '').replace(/^Worked for [^\n]+\n+/i, '').replace(/^(?:Agent working|Running[^\n]*)\s*\n*/gim, '').replace(/\n{3,}/g, '\n\n').trim();
 }
+const CF_SKIP_SEL = 'button,script,style,svg,[hidden],[aria-hidden="true"]';
+const CF_TOKEN_RE = /(?:[A-Za-z0-9_.-]*[A-Za-z][A-Za-z0-9_.-]*[\\/])+[A-Za-z0-9_.-]*[A-Za-z][A-Za-z0-9_.-]*|\b[A-Za-z0-9_-][A-Za-z0-9_.-]*\.(?:m?js|cjs|tsx?|jsx?|json|md|css|scss|html|py|go|rs|cs|swift|ya?ml|toml|sh|bat|ps1|sql|txt|svg|lock)\b/g;
+const CF_BRAND_RE = /^(?:node|next|nuxt|vue|react|electron|bun|deno)\.js$/i;
+const walkCard = (n) => {
+ if (!n) return '';
+ if (n.nodeType === 3) return nodeText(n);
+ if (n.nodeType !== 1 || n.hidden === true || (isFn(n.matches) && safeRun(() => n.matches(CF_SKIP_SEL)))) return '';
+ const kids = n.childNodes?.length ? n.childNodes : n.children;
+ if (!kids?.length) return String(n.textContent || '');
+ let acc = '';
+ for (const k of kids) { const part = walkCard(k); if (part) acc += (acc ? ' ' : '') + part; }
+ return acc;
+};
+function extractChangedFilesSummary(viewEl, maxChars = 240) {
+ if (!isFn(viewEl?.querySelectorAll) || maxChars <= 0) return '';
+ const cards = qAll(viewEl, '[data-testid="changed-files-card"]'), seen = new Set();
+ let out = '';
+ for (let i = cards.length - 1; i >= 0; i--) {
+  const card = cards[i];
+  if (isExcludedPaneNode(card)) continue;
+  for (const m of walkCard(card).matchAll(CF_TOKEN_RE)) {
+   const file = m[0].replace(/\\/g, '/');
+   if (seen.has(file) || CF_BRAND_RE.test(file)) continue;
+   const next = out ? `${out}, ${file}` : file;
+   if (next.length > maxChars) { if (!out) continue; return out; }
+   seen.add(file);
+   out = next;
+  }
+ }
+ return out;
+}
+const SG_PLEASANTRY_RE = /^(?:(?:收到|好的?|好[的呀啊]+|明白|没问题|不客气|不用谢|祝好|很高兴能帮到你|ok|okay|done|sure|got it|np|no problem|you(?:'re| are) welcome|happy to help|glad to help|let me know if you need anything else)[!！。.,，\s]*)+(?:(?:有需要|如果有|如果还有|有任何|随时|再叫|再找|再告诉我|不客气|祝|欢迎随时|请随时|需要其他帮助|为你)[^。\n]{0,48}[！!。.\s]*)?$/i;
+const SG_LOG_REQ_RE = /(?:(?:请|麻烦|先)?把[^\n。！？!?]{0,40}(?:报错|错误|日志|截图|堆栈|控制台|复现步骤|上下文|output|log|error|screenshot|stack\s*trace)[^\n。！？!?]{0,24}(?:发我|发给我|贴出来|贴一下|发一下|提供|附上|给我|paste|share|send|provide)|(?:贴一下|发一下|发我|提供一下|附上)[^\n。！？!?]{0,24}(?:报错|错误|日志|截图|堆栈|控制台|复现步骤)|(?:paste|share|send|provide|attach)\s+(?:(?:the|your|a)\s+)?(?:(?:full|complete|raw|exact|entire)\s+)?(?:error|logs?|stack|console|screenshot|repro))/i;
+const SG_CHOICE_TAIL_RE = /(?:确认后我(?:再|就)?(?:继续|开工|修改|开始)|等待你的?确认|please\s+confirm|let\s+me\s+know\s+which)/i;
+const SG_CHOICE_Q_RE = /(?:方案\s*[AB]|选哪|倾向哪|还是方案|确认|是否要我|是否需要我|which\s+(?:option|approach|one)|option\s*[ab]\b|should\s+i\s+(?:proceed|go\s+ahead|apply)|want\s+me\s+to|shall\s+i)/i;
+const SG_COLLOQUIAL_RE = /(?:(?:要|需要|要不要|需不需要)(?:我|帮你|顺手)[^\n。！？!?]{0,36}[?？吗]|(?:可以|好|行)吗[?？]?|would\s+you\s+like\s+me\s+to\b[^\n?!.]{0,40}[?]?)\s*$/i;
+function shouldSilenceByAssistantTail(text) {
+ const clean = String(text || '').replace(/\s+/g, ' ').trim();
+ if (clean.length < 6 || SG_PLEASANTRY_RE.test(clean)) return true;
+ const tail = clean.split(/(?<=[。！？!?])|\.\s+/).map((s) => s.trim()).filter(Boolean).slice(-2).join(' ');
+ return SG_LOG_REQ_RE.test(tail) || SG_CHOICE_TAIL_RE.test(tail) || SG_COLLOQUIAL_RE.test(tail) || (/[?？]\s*$/.test(tail) && SG_CHOICE_Q_RE.test(tail));
+}
 function extractTurnsFromView(viewEl) {
- if (!viewEl || typeof viewEl.querySelectorAll !== 'function') return [];
- const rawNodes = Array.from(viewEl.querySelectorAll('[data-testid="user-message-content"], [data-testid="user-message-bubble"], [data-testid="planner-response-text"], [data-testid="agent-response"]')).filter((el) => !isExcludedPaneNode(el));
- if (rawNodes.length === 0) return [];
+ const rawNodes = qAll(viewEl, '[data-testid="user-message-content"], [data-testid="user-message-bubble"], [data-testid="planner-response-text"], [data-testid="agent-response"]').filter((el) => !isExcludedPaneNode(el));
+ if (!rawNodes.length) return [];
  // 尾扫剪枝：满 6 轮且角色翻转即停，绝不回溯早期历史节点
  const rawSet = new Set(rawNodes), hasNestedRaw = new Set(), revTurns = [];
  for (let i = rawNodes.length - 1; i >= 0; i--) {
@@ -215,92 +221,64 @@ function extractTurnsFromView(viewEl) {
  return revTurns.reverse();
 }
 function hasScopedIndicator(scopeEl, selector) {
- if (!scopeEl || typeof scopeEl.querySelectorAll !== 'function') return false;
- const nodes = scopeEl.querySelectorAll(selector);
- for (let i = 0; i < nodes.length; i++) {
-  if (!isExcludedPaneNode(nodes[i]) && isVisibleNode(nodes[i])) return true;
- }
- return false;
+ return qAll(scopeEl, selector).some((n) => !isExcludedPaneNode(n) && isVisibleNode(n));
 }
 function hasBlockingUiOpen(doc) {
  if (!doc) return false;
  const de = doc.documentElement;
- if (de && typeof de.getAttribute === 'function') {
+ if (de?.getAttribute) {
   if (de.getAttribute('data-ag-pp-open') === '1') return true;
-  const modelMenuAttr = de.getAttribute('data-ag-cs-model-menu');
-  if (modelMenuAttr !== null && modelMenuAttr !== '0' && modelMenuAttr !== 'off' && modelMenuAttr !== 'false') return true;
+  const m = de.getAttribute('data-ag-cs-model-menu');
+  if (m !== null && m !== '0' && m !== 'off' && m !== 'false') return true;
  }
  return hasScopedIndicator(doc, BLOCKING_UI_SEL);
 }
 function getComposerText(edEl) {
- if (!edEl) return '';
- if (typeof edEl.value === 'string') return edEl.value;
- if (typeof edEl.__lexicalTextContent === 'string') return edEl.__lexicalTextContent;
- return String(edEl.textContent || '');
+ return !edEl ? '' : isStr(edEl.value) ? edEl.value : isStr(edEl.__lexicalTextContent) ? edEl.__lexicalTextContent : String(edEl.textContent || '');
 }
 function insertTextIntoComposer(doc, edEl, text) {
  if (!edEl || !text) return false;
  safeRun(() => edEl.focus?.());
  const win = doc?.defaultView || G;
- if (typeof edEl.value === 'string') {
+ const fireInput = (extra) => safeRun(() => {
+  const Ev = win?.InputEvent || win?.Event || (isFn(Event) ? Event : null);
+  if (isFn(Ev)) edEl.dispatchEvent(new Ev('input', { bubbles: true, ...extra }));
+ });
+ if (isStr(edEl.value)) {
   edEl.value = text;
-  safeRun(() => {
-   edEl.selectionStart = edEl.selectionEnd = text.length;
-  });
-  safeRun(() => {
-   const EvCtor = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
-   if (typeof EvCtor === 'function') edEl.dispatchEvent(new EvCtor('input', { bubbles: true }));
-  });
+  safeRun(() => { edEl.selectionStart = edEl.selectionEnd = text.length; });
+  fireInput();
   return true;
  }
  const viaLexical = safeRun(() => {
   const lex = edEl.__lexicalEditor;
-  if (!lex || !lex._commands || typeof lex._commands.keys !== 'function' || typeof lex.dispatchCommand !== 'function') return false;
+  if (!lex?._commands || !isFn(lex._commands.keys) || !isFn(lex.dispatchCommand)) return false;
   safeRun(() => lex.focus?.());
-  for (const cmdKey of lex._commands.keys()) {
-   if (cmdKey && cmdKey.type === 'CONTROLLED_TEXT_INSERTION_COMMAND') {
-    lex.dispatchCommand(cmdKey, text);
-    return true;
-   }
-  }
+  for (const cmd of lex._commands.keys()) if (cmd?.type === 'CONTROLLED_TEXT_INSERTION_COMMAND') { lex.dispatchCommand(cmd, text); return true; }
   return false;
  });
  if (viaLexical) return true;
- if (safeRun(() => doc && typeof doc.execCommand === 'function' && doc.execCommand('insertText', false, text))) return true;
- return Boolean(
-  safeRun(() => {
-   edEl.textContent = text;
-   const EvCtor = win?.InputEvent || win?.Event;
-   if (typeof EvCtor === 'function') {
-    edEl.dispatchEvent(new EvCtor('input', { bubbles: true, data: text, inputType: 'insertText' }));
-   }
-   return true;
-  })
- );
+ if (safeRun(() => isFn(doc?.execCommand) && doc.execCommand('insertText', false, text))) return true;
+ return Boolean(safeRun(() => { edEl.textContent = text; fireInput({ data: text, inputType: 'insertText' }); return true; }));
 }
 function createReturnArrowSvg(doc) {
  const mk = (tag, pairs) => {
-  const el = typeof doc.createElementNS === 'function' ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
-  for (let i = 0; i < pairs.length; i += 2) el.setAttribute(pairs[i], pairs[i + 1]);
+  const el = isFn(doc.createElementNS) ? doc.createElementNS(SVG_NS, tag) : doc.createElement(tag);
+  for (let i = 0; i < pairs.length; i += 2) setA(el, pairs[i], pairs[i + 1]);
   return el;
  };
  const svg = mk('svg', ['class', 'ag-prism-sg-icon', 'viewBox', '0 0 16 16', 'width', '14', 'height', '14', 'fill', 'none', 'aria-hidden', 'true']);
  const stroke = ['stroke', 'currentColor', 'stroke-width', '1.5', 'stroke-linecap', 'round', 'stroke-linejoin', 'round'];
- svg.appendChild(mk('path', ['d', 'M3.5 3.5V7.5C3.5 9.15685 4.84315 10.5 6.5 10.5H12.5', ...stroke]));
- svg.appendChild(mk('path', ['d', 'M9.75 7.75L12.5 10.5L9.75 13.25', ...stroke]));
+ for (const d of ['M3.5 3.5V7.5C3.5 9.15685 4.84315 10.5 6.5 10.5H12.5', 'M9.75 7.75L12.5 10.5L9.75 13.25']) svg.appendChild(mk('path', ['d', d, ...stroke]));
  return svg;
 }
 function resolveFollowupMount(snap) {
  const view = snap?.view;
  if (!view) return null;
- const vps = typeof view.querySelectorAll === 'function' ? view.querySelectorAll('[data-testid="autoscroll-viewport"]') : [];
- let vp = null;
- for (let i = 0; i < vps.length; i++) if (!isExcludedPaneNode(vps[i])) { vp = vps[i]; break; }
+ const vp = qAll(view, '[data-testid="autoscroll-viewport"]').find((n) => !isExcludedPaneNode(n)) || null;
  if (vp) {
-  const kids = vp.children || vp.childNodes || [];
   let fb = null;
-  for (let i = 0; i < kids.length; i++) {
-   const ch = kids[i];
+  for (const ch of vp.children || vp.childNodes || []) {
    if (!ch || ch.nodeType !== 1 || String(ch.tagName || '').toUpperCase() !== 'DIV') continue;
    const t = String(ch.className || '').split(/\s+/);
    if (t.includes('mx-auto') && t.includes('w-full')) {
@@ -311,211 +289,129 @@ function resolveFollowupMount(snap) {
   if (fb) return { parent: fb, before: null };
  }
  let before = null;
- const kids = view.children || view.childNodes || [];
- for (let i = 0; i < kids.length; i++) {
-  const ch = kids[i];
-  if (!ch || ch.nodeType !== 1) continue;
-  if (attrText(ch, 'data-testid') === 'agent-input-box' || String(ch.className || '').split(/\s+/).includes('surface-composer')) { before = ch; break; }
+ for (const ch of view.children || view.childNodes || []) {
+  if (ch?.nodeType === 1 && (attrText(ch, 'data-testid') === 'agent-input-box' || String(ch.className || '').split(/\s+/).includes('surface-composer'))) { before = ch; break; }
  }
- if (!before && snap.composerRoot && snap.composerRoot.parentNode === view) before = snap.composerRoot;
+ if (!before && snap.composerRoot?.parentNode === view) before = snap.composerRoot;
  return { parent: view, before };
 }
 function normalizeSuggestionList(res) {
  if (Array.isArray(res?.suggestions)) {
-  const out = [];
-  for (let i = 0; i < res.suggestions.length && out.length < 3; i++) {
-   const s = String(res.suggestions[i] || '').trim();
-   if (s) out.push(s);
-  }
+  const out = res.suggestions.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 3);
   if (out.length) return out;
  }
- if (typeof res?.suggestion === 'string' && res.suggestion.trim()) return [res.suggestion.trim()];
- return [];
+ return isStr(res?.suggestion) && res.suggestion.trim() ? [res.suggestion.trim()] : [];
 }
 function createPromptSuggesterRuntime(env = {}) {
  const win = env.window || G;
  const doc = env.document || (win && win.document) || null;
  if (!doc) return null;
  const bridge = createSuggesterBridge(win);
- safeRun(() => {
-  win.__agPrismSuggesterBridge = bridge;
-  win.__agPrismSuggesterResolve = bridge.resolve;
- });
- safeRun(() => {
-  G.__agPrismSuggesterBridge = bridge;
-  G.__agPrismSuggesterResolve = bridge.resolve;
- });
- const nowMs =
-  typeof env.now === 'function'
-   ? env.now
-   : () => (win && win.Date && typeof win.Date.now === 'function' ? win.Date.now() : Date.now());
+ for (const tg of [win, G]) safeRun(() => { tg.__agPrismSuggesterBridge = bridge; tg.__agPrismSuggesterResolve = bridge.resolve; });
+ const nowMs = isFn(env.now) ? env.now : () => (isFn(win?.Date?.now) ? win.Date.now() : Date.now());
  const computeTurnSig = (turns) => turns.map((t) => `${t.role}:${t.text.length}:${t.text.slice(-48)}`).join('|');
+ const computeViewSig = (turns, viewEl, cf) => `${computeTurnSig(turns)}#${cf === undefined ? extractChangedFilesSummary(viewEl) : cf}`;
  let destroyed = false, runtimeActive = false, reqCounter = 0, acceptingNow = false;
- let config = { enabled: false, ttlMinutes: 15 };
- let backendMeta = { aiReady: false, engine: 'unconfigured', profileName: '', model: '' };
- let mutObserver = null, mountRaf = 0, mountRafUsesTimeout = false;
- let currentCascadeId = '', settleTimer = null, settleCascadeId = '', settleCompletedAt = 0;
- let ttlExpiryTimer = null, mutDebounceTimer = 0;
- let lastRenderedHost = null, lastRenderedSig = '', pendingHiddenCheck = false;
- const getCurrentSessionKey = () => {
-  const live = getActiveMainCascade(doc)?.cascadeId;
-  return (live || currentCascadeId || 'default-main').trim();
- };
+ let config = { enabled: false, ttlMinutes: 15 }, backendMeta = { aiReady: false, engine: 'unconfigured', profileName: '', model: '' };
+ let mutObserver = null, mountRaf = 0, mountRafUsesTimeout = false, currentCascadeId = '', settleTimer = null, settleCascadeId = '', settleCompletedAt = 0;
+ let ttlExpiryTimer = null, mutDebounceTimer = 0, lastRenderedHost = null, lastRenderedSig = '', pendingHiddenCheck = false;
+ const getCurrentSessionKey = () => (getActiveMainCascade(doc)?.cascadeId || currentCascadeId || 'default-main').trim();
  const isolateForSession = (key) => {
   const k = String(key || '');
   if (!k || k === snapshot.sessionKey) return;
-  snapshot.sessionKey = k;
-  snapshot.status = 'idle';
-  snapshot.suggestions = [];
-  snapshot.errorCode = '';
-  snapshot.error = '';
-  if (currentCascadeId && currentCascadeId !== k) {
-   const rid = inflightByCascade.get(currentCascadeId);
-   if (rid) {
-    inflightByCascade.delete(currentCascadeId);
-    void bridge.call('cancel', { requestId: rid }, 2000).catch(() => {});
-   }
-  }
+  snapshot.sessionKey = k; snapshot.status = 'idle'; snapshot.suggestions = []; snapshot.errorCode = ''; snapshot.error = ''; snapshot.inputSig = '';
+  if (currentCascadeId && currentCascadeId !== k) cancelInflight(currentCascadeId, 2000);
   emitSnapshot();
  };
- const sessionStore = new Map(), runningByCascade = new Map(), sidebarRunningByCascade = new Map();
- const bgCompletedAtByCascade = new Map(), inflightByCascade = new Map();
- const listeners = [];
- const snapshot = { enabled: false, status: 'idle', suggestions: [], errorCode: '', error: '', updatedAt: 0, sessionKey: '' };
- const subscribers = new Set();
+ const sessionStore = new Map(), runningByCascade = new Map(), sidebarRunningByCascade = new Map(), bgCompletedAtByCascade = new Map(), inflightByCascade = new Map(), listeners = [], subscribers = new Set();
+ const snapshot = { enabled: false, status: 'idle', suggestions: [], errorCode: '', error: '', updatedAt: 0, sessionKey: '', inputSig: '' };
  const readSnapshot = () => ({ ...snapshot, suggestions: [...snapshot.suggestions] });
- const emitSnapshot = () => {
-  if (destroyed) return;
-  const copy = readSnapshot();
-  for (const listener of [...subscribers]) safeRun(() => listener(copy));
- };
+ const emitSnapshot = () => { if (!destroyed) { const copy = readSnapshot(); for (const listener of [...subscribers]) safeRun(() => listener(copy)); } };
  const patchSnapshot = (patch) => {
   Object.assign(snapshot, patch, { enabled: Boolean(config.enabled), updatedAt: Date.now(), sessionKey: getCurrentSessionKey() });
   emitSnapshot();
  };
+ const setSnap = (status, suggestions = [], errorCode = '', error = '', inputSig = '') => patchSnapshot({ status, suggestions, errorCode, error, inputSig });
+ const resetSnapshot = (status = 'idle', errorCode = '', error = '') => setSnap(status, [], errorCode, error);
  const inferErrorCode = (res, err) => {
   if (res?.errorCode) return String(res.errorCode);
-  const reason = String(res?.reason || err?.reason || '');
-  const msg = String(res?.error || err?.message || '').toLowerCase();
+  const reason = String(res?.reason || err?.reason || ''), msg = String(res?.error || err?.message || '').toLowerCase();
   if (reason === 'ai-not-configured' || /profile|not configured/.test(msg)) return 'no_profile';
   if (/auth|unauthorized|forbidden|\b401\b|\b403\b|api key/.test(msg)) return 'auth_failed';
   if (/rate limit|\b429\b|quota/.test(msg)) return 'rate_limited';
   if (reason === 'rpc-timeout' || /timeout|timed out/.test(msg)) return 'timeout';
-  if (reason === 'upstream-error') return 'provider_error';
-  return 'network_error';
+  return reason === 'upstream-error' ? 'provider_error' : 'network_error';
  };
  const settleSnapshot = (res, err, fallbackMsg, hasList) => {
-  const code = inferErrorCode(res, err);
-  const msg = String(res?.error || err?.message || res?.reason || fallbackMsg || 'request_failed');
-  if (code === 'disabled' || code === 'cancelled') return patchSnapshot({ status: 'idle', suggestions: [], errorCode: code, error: '' });
-  if (/^(empty[-_]conversation|no[-_]clear[-_]step|no[-_]suggestions)$/.test(code) || (!res && !err) || (res?.ok && !hasList)) return patchSnapshot({ status: 'ready', suggestions: [], errorCode: '', error: '' });
-  return patchSnapshot({ status: 'error', suggestions: [], errorCode: code, error: msg });
+  const code = inferErrorCode(res, err), msg = String(res?.error || err?.message || res?.reason || fallbackMsg || 'request_failed');
+  if (code === 'disabled' || code === 'cancelled') return resetSnapshot('idle', code, '');
+  if (/^(empty[-_]conversation|no[-_]clear[-_]step|no[-_]suggestions)$/.test(code) || (!res && !err) || (res?.ok && !hasList)) return resetSnapshot('ready', '', '');
+  return resetSnapshot('error', code, msg);
  };
- const getTtlMs = () => {
-  const m = Number(config.ttlMinutes);
-  return Math.max(60000, (Number.isFinite(m) && m > 0 ? m : 15) * 60 * 1000);
- };
+ const getTtlMs = () => { const m = Number(config.ttlMinutes); return Math.max(60000, (Number.isFinite(m) && m > 0 ? m : 15) * 60 * 1000); };
  const on = (target, type, fn, opts) => {
-  if (!target || typeof target.addEventListener !== 'function') return;
+  if (!isFn(target?.addEventListener)) return;
   target.addEventListener(type, fn, opts);
   listeners.push(() => safeRun(() => target.removeEventListener(type, fn, opts)));
  };
- const getLabels = () => {
-  const raw = FOLLOWUP_LABELS[resolveDocLang(doc)] || FOLLOWUP_LABELS.en;
-  const [header, group] = raw.split('|');
-  return { header, group: group || header };
- };
+ const getLabels = () => { const [header, group] = (FOLLOWUP_LABELS[resolveDocLang(doc)] || FOLLOWUP_LABELS.en).split('|'); return { header, group: group || header }; };
  const removeLegacyDom = () => {
-  safeRun(() => doc.querySelectorAll?.(LEGACY_CLEANUP_SEL)?.forEach?.((n) => n.remove()));
-  safeRun(() =>
-   doc.querySelectorAll?.('[data-ag-prism-ghost-active]')?.forEach?.((el) => {
-    el.removeAttribute('data-ag-prism-ghost-active');
-    el.style?.removeProperty?.('--ag-prism-ghost-min-h');
-   })
-  );
+  safeRun(() => qAll(doc, LEGACY_CLEANUP_SEL).forEach((n) => n.remove()));
+  safeRun(() => qAll(doc, '[data-ag-prism-ghost-active]').forEach((el) => { el.removeAttribute('data-ag-prism-ghost-active'); el.style?.removeProperty?.('--ag-prism-ghost-min-h'); }));
  };
  const ensureStyle = () => {
-  if (destroyed || !config.enabled) return;
-  let st = doc.getElementById(SUGGESTER_STYLE_ID);
-  if (!st) {
-   st = doc.createElement('style');
-   st.id = SUGGESTER_STYLE_ID;
-   markNoTrOwned(st);
-   st.textContent = FOLLOWUP_CSS;
-   (doc.head || doc.documentElement)?.appendChild(st);
-  }
+  if (destroyed || !config.enabled || doc.getElementById(SUGGESTER_STYLE_ID)) return;
+  const st = doc.createElement('style'); st.id = SUGGESTER_STYLE_ID; markNoTrOwned(st); st.textContent = FOLLOWUP_CSS;
+  (doc.head || doc.documentElement)?.appendChild(st);
  };
  const cancelMountRaf = () => {
   if (!mountRaf) return;
-  const id = mountRaf, isTimeout = mountRafUsesTimeout;
-  mountRaf = 0; mountRafUsesTimeout = false;
-  if (!isTimeout && typeof win?.cancelAnimationFrame === 'function') safeRun(() => win.cancelAnimationFrame(id));
+  const id = mountRaf, isTimeout = mountRafUsesTimeout; mountRaf = 0; mountRafUsesTimeout = false;
+  if (!isTimeout && isFn(win?.cancelAnimationFrame)) safeRun(() => win.cancelAnimationFrame(id));
   clearTimer(id);
  };
  const clearTtlTimer = () => { clearTimer(ttlExpiryTimer); ttlExpiryTimer = null; };
  const clearMutDebounce = () => { clearTimer(mutDebounceTimer); mutDebounceTimer = 0; };
  const clearSettleTimer = () => { clearTimer(settleTimer); settleTimer = null; settleCascadeId = ''; settleCompletedAt = 0; };
- const drainMutObserver = () => { if (mutObserver && typeof mutObserver.takeRecords === 'function') safeRun(() => mutObserver.takeRecords()); };
+ const drainMutObserver = () => { if (isFn(mutObserver?.takeRecords)) safeRun(() => mutObserver.takeRecords()); };
  const removeFollowupCardsDom = () => {
   lastRenderedHost = null; lastRenderedSig = '';
-  if (!doc.querySelectorAll) return;
-  const nodes = doc.querySelectorAll(CARDS_SEL);
+  const nodes = qAll(doc, CARDS_SEL);
   if (!nodes.length) return;
   nodes.forEach((n) => n.remove());
   drainMutObserver();
  };
  const cancelInflight = (cid, timeoutMs) => {
   const rid = inflightByCascade.get(cid);
-  if (!rid) return;
-  inflightByCascade.delete(cid);
-  void bridge.call('cancel', { requestId: rid }, timeoutMs).catch(() => {});
+  if (rid) { inflightByCascade.delete(cid); void bridge.call('cancel', { requestId: rid }, timeoutMs).catch(() => {}); }
  };
  const SPINNER_SEL = '[data-testid="status-loading-spinner"], .lucide-square, .lucide-circle-stop';
  const COMPOSER_NOISE_RE = /取消置顶|取消固定|unpin|\b(?:pin|menu|more|options|delete|archive|rename|close|dismiss|voice|context)\b/i;
  const scanStopButtons = (rootEl, strict) => {
-  if (!rootEl || typeof rootEl.querySelectorAll !== 'function') return false;
+  if (!isFn(rootEl?.querySelectorAll)) return false;
   if (rootEl.querySelector?.(strict ? '.lucide-square, .lucide-circle-stop' : SPINNER_SEL)) return true;
-  const btns = rootEl.querySelectorAll('button, [role="button"]');
-  for (let i = 0; i < btns.length; i++) {
-   const b = btns[i];
+  for (const b of qAll(rootEl, 'button, [role="button"]')) {
    if (strict && !isVisibleNode(b)) continue;
-   const tid = attrText(b, 'data-testid').trim();
-   const lbl = (attrText(b, 'aria-label') || attrText(b, 'title')).trim();
+   const tid = attrText(b, 'data-testid').trim(), lbl = (attrText(b, 'aria-label') || attrText(b, 'title')).trim();
    if (strict && COMPOSER_NOISE_RE.test(`${tid} ${lbl}`)) continue;
-   const hit = strict
-    ? /(?:^|[^a-z])(?:stop|cancel|abort)(?:[^a-z]|$)/i.test(tid) || /(?:^|\b)(?:stop|cancel|abort)(?:\b|$)|停止|取消|中止/i.test(lbl)
-    : /(?:stop|cancel)/i.test(tid) || /(?:stop|cancel|停止|取消)/i.test(lbl);
-   if (hit) return true;
+   if (strict ? /(?:^|[^a-z])(?:stop|cancel|abort)(?:[^a-z]|$)/i.test(tid) || /(?:^|\b)(?:stop|cancel|abort)(?:\b|$)|停止|取消|中止/i.test(lbl) : /(?:stop|cancel)/i.test(tid) || /(?:stop|cancel|停止|取消)/i.test(lbl)) return true;
   }
   return false;
  };
- const isSidebarRowRunning = (row) =>
-  Boolean(row) && (attrText(row, 'data-ag-cs-row-running') === '1' || scanStopButtons(row, false));
+ const isSidebarRowRunning = (row) => Boolean(row) && (attrText(row, 'data-ag-cs-row-running') === '1' || scanStopButtons(row, false));
  const scanSidebarBackgroundCompletions = (activeCid) => {
-  if (!doc || typeof doc.querySelectorAll !== 'function') return;
-  const rows = doc.querySelectorAll('[data-testid="conversation-row-sidebar"]');
   const now = nowMs(), ttlMs = getTtlMs();
-  for (let i = 0; i < rows.length; i++) {
-   const rawCid = attrText(rows[i], 'data-cascade-id').trim();
+  for (const row of qAll(doc, '[data-testid="conversation-row-sidebar"]')) {
+   const rawCid = attrText(row, 'data-cascade-id').trim();
    if (!rawCid) continue;
-   const rowRunning = isSidebarRowRunning(rows[i]);
-   const wasRowRunning = Boolean(sidebarRunningByCascade.get(rawCid));
+   const rowRunning = isSidebarRowRunning(row), wasRowRunning = Boolean(sidebarRunningByCascade.get(rawCid));
    sidebarRunningByCascade.set(rawCid, rowRunning);
    if (rowRunning) bgCompletedAtByCascade.delete(rawCid);
    else if (wasRowRunning && rawCid !== activeCid) bgCompletedAtByCascade.set(rawCid, now);
   }
-  for (const [k, ts] of bgCompletedAtByCascade.entries()) {
-   if (now - ts > ttlMs) bgCompletedAtByCascade.delete(k);
-  }
+  for (const [k, ts] of bgCompletedAtByCascade.entries()) if (now - ts > ttlMs) bgCompletedAtByCascade.delete(k);
  };
- const findSidebarRowForCascade = (cid) => {
-  if (!cid || !doc || typeof doc.querySelectorAll !== 'function') return null;
-  const rows = doc.querySelectorAll('[data-testid="conversation-row-sidebar"]');
-  for (let i = 0; i < rows.length; i++) {
-   if (attrText(rows[i], 'data-cascade-id').trim() === cid) return rows[i];
-  }
-  return null;
- };
+ const findSidebarRowForCascade = (cid) => (cid ? qAll(doc, '[data-testid="conversation-row-sidebar"]').find((r) => attrText(r, 'data-cascade-id').trim() === cid) || null : null);
  const isSnapRunning = (snap) => {
   if (!snap) return false;
   if (hasScopedIndicator(snap.view, RUNNING_SEL) || hasScopedIndicator(snap.composerRoot, RUNNING_SEL)) return true;
@@ -547,7 +443,7 @@ function createPromptSuggesterRuntime(env = {}) {
   }
   const curTurns = extractTurnsFromView(snap.view);
   if (curTurns.length === 0 || curTurns[curTurns.length - 1].role !== 'assistant') return null;
-  const curSig = computeTurnSig(curTurns);
+  const curSig = computeViewSig(curTurns, snap.view);
   if (curSig !== entry.turnSig) return null;
   const remainMs = entry.createdAt > 0 ? Math.max(0, ttlMs - (now - entry.createdAt)) : ttlMs;
   return { ...snap, suggestions: [...entry.suggestions], turnSig: entry.turnSig, remainMs };
@@ -633,48 +529,37 @@ function createPromptSuggesterRuntime(env = {}) {
    return true;
   }
   ensureStyle();
-  const cardsEl = doc.createElement('div');
-  cardsEl.className = 'ag-prism-sg-wrap';
-  cardsEl.setAttribute('data-testid', CARDS_TESTID);
-  cardsEl.setAttribute('data-cascade-owner', offered.cascadeId);
-  cardsEl.setAttribute('role', 'region');
-  cardsEl.setAttribute('aria-label', labels.group);
-  markNoTrOwned(cardsEl);
-  cardsEl.setAttribute('data-agi18n-ignore', '1');
-
-  const labelEl = doc.createElement('div');
-  labelEl.className = 'ag-prism-sg-label';
-  labelEl.textContent = labels.header;
-  cardsEl.appendChild(labelEl);
-
-  const rowEl = doc.createElement('div');
-  rowEl.className = 'ag-prism-sg-row';
+  const mkEl = (tag, cls, txt) => { const el = doc.createElement(tag); if (cls) el.className = cls; if (txt !== undefined) el.textContent = txt; return el; };
+  const cardsEl = markNoTrOwned(mkEl('div', 'ag-prism-sg-wrap'));
+  setA(cardsEl, 'data-testid', CARDS_TESTID); setA(cardsEl, 'data-cascade-owner', offered.cascadeId);
+  setA(cardsEl, 'role', 'region'); setA(cardsEl, 'aria-label', labels.group);
+  cardsEl.appendChild(mkEl('div', 'ag-prism-sg-label', labels.header));
+  const rowEl = mkEl('div', 'ag-prism-sg-row');
   for (let i = 0; i < offered.suggestions.length; i++) {
-   const itemText = offered.suggestions[i];
-   const btn = doc.createElement('button');
-   btn.type = 'button';
-   btn.className = 'ag-prism-sg-card';
-   btn.setAttribute('data-testid', CARD_TESTID);
-   btn.setAttribute('data-sg-idx', String(i));
-   btn.addEventListener('click', (ev) => {
-    ev.preventDefault?.();
-    ev.stopPropagation?.();
-    applyFollowupCard(itemText, offered.cascadeId);
-   });
-   const textSpan = doc.createElement('span');
-   textSpan.className = 'ag-prism-sg-text';
-   textSpan.textContent = itemText;
-   btn.appendChild(textSpan);
+   const itemText = offered.suggestions[i], btn = mkEl('button', 'ag-prism-sg-card');
+   btn.type = 'button'; setA(btn, 'data-testid', CARD_TESTID); setA(btn, 'data-sg-idx', String(i));
+   btn.addEventListener('click', (ev) => { ev.preventDefault?.(); ev.stopPropagation?.(); applyFollowupCard(itemText, offered.cascadeId); });
+   btn.appendChild(mkEl('span', 'ag-prism-sg-text', itemText));
    btn.appendChild(createReturnArrowSvg(doc));
    rowEl.appendChild(btn);
   }
   cardsEl.appendChild(rowEl);
-  if (mount.before && typeof host.insertBefore === 'function') host.insertBefore(cardsEl, mount.before);
+  if (mount.before && isFn(host.insertBefore)) host.insertBefore(cardsEl, mount.before);
   else host.appendChild(cardsEl);
-  lastRenderedHost = host;
-  lastRenderedSig = nextSig;
+  lastRenderedHost = host; lastRenderedSig = nextSig;
   drainMutObserver();
   return true;
+ };
+ const runSuggestRpc = async (cascadeId, payload, checkEnabled) => {
+  const requestId = `sg_${++reqCounter}_${Date.now().toString(36)}`;
+  inflightByCascade.set(cascadeId, requestId);
+  setSnap('loading');
+  let res = null, callErr = null;
+  try { res = await bridge.call('suggest', { ...payload, lang: resolveDocLang(doc), requestId }, DEFAULT_RPC_TIMEOUT_MS); }
+  catch (err) { callErr = err; }
+  if (destroyed || (checkEnabled && !config.enabled) || inflightByCascade.get(cascadeId) !== requestId) return { aborted: true };
+  inflightByCascade.delete(cascadeId);
+  return { aborted: false, res, callErr };
  };
  const triggerSuggest = async (opts = {}) => {
   if (destroyed || !config.enabled) return { ok: false, reason: 'disabled' };
@@ -685,81 +570,60 @@ function createPromptSuggesterRuntime(env = {}) {
   const turns = extractTurnsFromView(snap.view);
   if (!turns.length || turns[turns.length - 1].role !== 'assistant') return { ok: false, reason: 'no-completed-assistant-turn' };
   if (opts.fromAuto) {
-   if (String(turns[turns.length - 1].text || '').replace(/\s+/g, ' ').trim().length < 18) return { ok: false, reason: 'short-reply-silence' };
+   if (shouldSilenceByAssistantTail(turns[turns.length - 1].text)) return { ok: false, reason: 'tail-silence-gate' };
    if (getComposerText(snap.editor).trim().length > 0) return { ok: false, reason: 'composer-non-empty' };
   }
-  const sigNow = computeTurnSig(turns), forceRefresh = Boolean(opts.forceRefresh), existing = sessionStore.get(targetCascadeId);
+  const changedFiles = extractChangedFilesSummary(snap.view);
+  const sigNow = computeViewSig(turns, snap.view, changedFiles), forceRefresh = Boolean(opts.forceRefresh), existing = sessionStore.get(targetCascadeId);
   if (!forceRefresh && existing && existing.turnSig === sigNow && existing.suggestions?.length && !existing.dismissed) {
-   patchSnapshot({ status: 'ready', suggestions: [...existing.suggestions], errorCode: '', error: '' });
+   setSnap('ready', [...existing.suggestions]);
    syncFollowupCardsForActiveCascade();
    return { ok: true, cached: true, suggestions: [...existing.suggestions], suggestion: existing.suggestions[0] };
   }
   touchSessionEntry(targetCascadeId, { sampledSig: sigNow });
-  const requestId = `sg_${++reqCounter}_${Date.now().toString(36)}`;
-  inflightByCascade.set(targetCascadeId, requestId);
   if (snap.cascadeId === targetCascadeId) removeFollowupCardsDom();
-  patchSnapshot({ status: 'loading', errorCode: '', error: '' });
-  let res = null, callErr = null;
-  try { res = await bridge.call('suggest', { cascadeId: targetCascadeId, turns, lang: resolveDocLang(doc), forceRefresh, requestId }, DEFAULT_RPC_TIMEOUT_MS); }
-  catch (err) { callErr = err; }
-  if (destroyed || !config.enabled || inflightByCascade.get(targetCascadeId) !== requestId) {
-   patchSnapshot({ status: 'idle' });
-   return { ok: false, cancelled: true };
-  }
-  inflightByCascade.delete(targetCascadeId);
+  const rpc = await runSuggestRpc(targetCascadeId, { cascadeId: targetCascadeId, turns, ...(changedFiles ? { changedFiles } : {}), forceRefresh }, true);
+  if (rpc.aborted) { setSnap('idle'); return { ok: false, cancelled: true }; }
   if (getCurrentSessionKey() !== targetCascadeId) return { ok: false, cancelled: true, reason: 'session-changed' };
-  const list = normalizeSuggestionList(res);
-  if (!res || !res.ok || !list.length) {
+  const list = normalizeSuggestionList(rpc.res);
+  if (!rpc.res?.ok || !list.length) {
    touchSessionEntry(targetCascadeId, { suggestions: [], turnSig: '', dismissed: false });
-   settleSnapshot(res, callErr, 'suggest-failed', list.length > 0);
+   settleSnapshot(rpc.res, rpc.callErr, 'suggest-failed', list.length > 0);
    syncFollowupCardsForActiveCascade();
    return { ok: false, errorCode: snapshot.errorCode, error: snapshot.error };
   }
   const originTs = Number(opts.completedAt) > 0 ? Number(opts.completedAt) : nowMs();
   touchSessionEntry(targetCascadeId, { turnSig: sigNow, suggestions: list, dismissed: false, sampledSig: sigNow, createdAt: originTs });
-  patchSnapshot({ status: 'ready', suggestions: list, errorCode: '', error: '' });
+  setSnap('ready', list);
   syncFollowupCardsForActiveCascade();
-  return { ok: true, cascadeId: targetCascadeId, suggestions: [...list], suggestion: list[0], engine: res.engine, cached: Boolean(res.cached) };
+  return { ok: true, cascadeId: targetCascadeId, suggestions: [...list], suggestion: list[0], engine: rpc.res.engine, cached: Boolean(rpc.res.cached) };
  };
  const BRIDGE_OFFLINE_MSG = 'Suggester bridge unavailable';
  const requestSuggestions = async (opts = {}) => {
   const force = Boolean(opts?.force);
-  if (destroyed || !config.enabled) {
-   patchSnapshot({ status: 'idle', suggestions: [], errorCode: 'disabled', error: '' });
-   return { ok: false, suggestions: [], errorCode: 'disabled', error: '' };
-  }
+  if (destroyed || !config.enabled) { setSnap('idle', [], 'disabled'); return { ok: false, suggestions: [], errorCode: 'disabled', error: '' }; }
   const reqSessionKey = getCurrentSessionKey();
-  if (!force && snapshot.sessionKey === reqSessionKey && snapshot.status === 'ready' && snapshot.suggestions.length > 0 && Date.now() - snapshot.updatedAt <= getTtlMs()) {
-   return { ok: true, suggestions: [...snapshot.suggestions], source: 'cache' };
-  }
   const snap = getActiveMainCascade(doc), cascadeId = snap.cascadeId || currentCascadeId || 'default-main';
   const turns = snap.view ? extractTurnsFromView(snap.view) : [];
-  const draft = typeof opts.draft === 'string' ? opts.draft : getComposerText(snap.editor);
-  const contextText = typeof opts.contextText === 'string' ? opts.contextText : turns.map((t) => t.text).join('\n\n');
-  const requestId = `sg_${++reqCounter}_${Date.now().toString(36)}`;
-  inflightByCascade.set(cascadeId, requestId);
-  patchSnapshot({ status: 'loading', errorCode: '', error: '' });
-  let res = null, callErr = null;
-  try { res = await bridge.call('suggest', { cascadeId, turns, draft, contextText, lang: resolveDocLang(doc), forceRefresh: force, requestId }, DEFAULT_RPC_TIMEOUT_MS); }
-  catch (err) { callErr = err; }
-  if (destroyed || inflightByCascade.get(cascadeId) !== requestId) return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
-  inflightByCascade.delete(cascadeId);
+  const draft = isStr(opts.draft) ? opts.draft : getComposerText(snap.editor);
+  const contextText = isStr(opts.contextText) ? opts.contextText : '';
+  const changedFiles = isStr(opts.changedFiles) ? opts.changedFiles : extractChangedFilesSummary(snap.view);
+  const inputSig = `${cascadeId}\x1f${computeTurnSig(turns)}\x1f${draft}\x1f${contextText}\x1f${changedFiles}`;
+  if (!force && snapshot.sessionKey === reqSessionKey && snapshot.inputSig === inputSig && snapshot.status === 'ready' && snapshot.suggestions.length > 0 && Date.now() - snapshot.updatedAt <= getTtlMs()) {
+   return { ok: true, suggestions: [...snapshot.suggestions], source: 'cache' };
+  }
+  const rpc = await runSuggestRpc(cascadeId, { cascadeId, turns, draft, contextText, ...(changedFiles ? { changedFiles } : {}), forceRefresh: force }, false);
+  if (rpc.aborted) return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
   if (getCurrentSessionKey() !== reqSessionKey) return { ok: false, suggestions: [], errorCode: 'cancelled', error: '', reason: 'session-changed' };
-  const list = normalizeSuggestionList(res), bridgeOffline = res?.reason === 'bridge-offline' || res?.reason === 'bridge-disposed';
-  if (bridgeOffline || !res || !res.ok || !list.length) {
-   settleSnapshot(bridgeOffline ? { reason: res.reason, error: BRIDGE_OFFLINE_MSG } : res, callErr, 'suggest-failed', list.length > 0);
+  const list = normalizeSuggestionList(rpc.res), bridgeOffline = rpc.res?.reason === 'bridge-offline' || rpc.res?.reason === 'bridge-disposed';
+  if (bridgeOffline || !rpc.res?.ok || !list.length) {
+   settleSnapshot(bridgeOffline ? { reason: rpc.res.reason, error: BRIDGE_OFFLINE_MSG } : rpc.res, rpc.callErr, 'suggest-failed', list.length > 0);
    return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
   }
-  patchSnapshot({ status: 'ready', suggestions: list, errorCode: '', error: '' });
+  setSnap('ready', list, '', '', inputSig);
   return { ok: true, suggestions: [...list], source: 'live' };
  };
- const subscribe = (listener) => {
-  if (typeof listener !== 'function') return () => {};
-  subscribers.add(listener);
-  return () => {
-   subscribers.delete(listener);
-  };
- };
+ const subscribe = (listener) => (isFn(listener) ? (subscribers.add(listener), () => { subscribers.delete(listener); }) : () => {});
  const scheduleSettleForCascade = (cid, delayMs, completedAtTs = 0, retriesLeft = 4) => {
   clearSettleTimer();
   settleCascadeId = cid;
@@ -779,7 +643,7 @@ function createPromptSuggesterRuntime(env = {}) {
    if (isSnapRunning(latestSnap) || hasBlockingUiOpen(doc)) return;
    const turns = extractTurnsFromView(latestSnap.view);
    const hasAssistantTail = turns.length > 0 && turns[turns.length - 1].role === 'assistant';
-   const sig = hasAssistantTail ? computeTurnSig(turns) : '';
+   const sig = hasAssistantTail ? computeViewSig(turns, latestSnap.view) : '';
    const prevEntry = sessionStore.get(targetCid);
    if (!hasAssistantTail || !sig || (prevEntry && prevEntry.sampledSig === sig)) {
     if (retriesLeft > 0) scheduleSettleForCascade(targetCid, 360, targetCompletedAt, retriesLeft - 1);
@@ -792,7 +656,8 @@ function createPromptSuggesterRuntime(env = {}) {
  };
  const registerIdleSessionSig = (cid, view) => {
   if (!view || sessionStore.has(cid)) return;
-  const existingSig = computeTurnSig(extractTurnsFromView(view));
+  const turns = extractTurnsFromView(view);
+  const existingSig = turns.length ? computeViewSig(turns, view) : '';
   if (existingSig) touchSessionEntry(cid, { turnSig: '', suggestions: [], dismissed: false, sampledSig: existingSig, createdAt: 0 });
  };
  const checkAgentStateTransition = () => {
@@ -882,38 +747,15 @@ function createPromptSuggesterRuntime(env = {}) {
    if (!initRunning) registerIdleSessionSig(currentCascadeId, initSnap.view);
   }
   scanSidebarBackgroundCompletions(currentCascadeId);
-  on(
-   doc,
-   'visibilitychange',
-   () => {
-    if (!destroyed && config.enabled && !doc.hidden && pendingHiddenCheck) {
-     pendingHiddenCheck = false;
-     scheduleMutCheck();
-    }
-   },
-   true
-  );
+  on(doc, 'visibilitychange', () => { if (!destroyed && config.enabled && !doc.hidden && pendingHiddenCheck) { pendingHiddenCheck = false; scheduleMutCheck(); } }, true);
   const domBus = (win && (win.__agDomBus || win.__agPrismDomBus)) || null;
-  if (!(domBus?.subscribe || typeof win?.MutationObserver === 'function') || !doc.documentElement) return;
+  if (!(domBus?.subscribe || isFn(win?.MutationObserver)) || !doc.documentElement) return;
   const isHcPortal = (n) => {
    if (!n || n.nodeType !== 1 || n === doc.body || n === doc.documentElement) return false;
    const f = n.firstElementChild;
-   return Boolean(
-    n.hasAttribute?.('data-hover-card-popup') ||
-     f?.hasAttribute?.('data-hover-card-popup') ||
-     f?.firstElementChild?.hasAttribute?.('data-hover-card-popup') ||
-     (n.hasAttribute?.('data-base-ui-portal') && n.querySelector?.('[data-hover-card-popup]'))
-   );
+   return Boolean(n.hasAttribute?.('data-hover-card-popup') || f?.hasAttribute?.('data-hover-card-popup') || f?.firstElementChild?.hasAttribute?.('data-hover-card-popup') || (n.hasAttribute?.('data-base-ui-portal') && n.querySelector?.('[data-hover-card-popup]')));
   };
-  const isOwn = (n) =>
-   Boolean(
-    n &&
-     n.nodeType === 1 &&
-     (n.id === 'ag-prism-prompt-suggester-root' ||
-      n.id === SUGGESTER_STYLE_ID ||
-      n.hasAttribute?.('data-ag-prism-suggester-owned') ||
-      n.getAttribute?.('data-testid') === CARDS_TESTID)
-   );
+  const isOwn = (n) => Boolean(n?.nodeType === 1 && (n.id === 'ag-prism-prompt-suggester-root' || n.id === SUGGESTER_STYLE_ID || n.hasAttribute?.('data-ag-prism-suggester-owned') || attrText(n, 'data-testid') === CARDS_TESTID));
   const someMutNode = (m, fn) => {
    for (const list of [m.addedNodes, m.removedNodes]) {
     if (!list) continue;
@@ -957,59 +799,29 @@ function createPromptSuggesterRuntime(env = {}) {
   };
   const onMut = (muts) => {
    if (destroyed || !config.enabled) return;
-   if (doc.hidden) {
-    pendingHiddenCheck = true;
-    return;
-   }
+   if (doc.hidden) { pendingHiddenCheck = true; return; }
    const budget = { n: 8 };
    let sawRootAttr = false;
    for (let i = 0; i < muts.length; i++) {
     const m = muts[i];
-    if (m.type === 'attributes' && m.target === doc.documentElement) {
-     sawRootAttr = true;
-     continue;
-    }
-    if ((m.type === 'childList' || m.type === 'attributes') && !isSuggesterNoise(m, budget)) {
-     scheduleMutCheck();
-     return;
-    }
+    if (m.type === 'attributes' && m.target === doc.documentElement) { sawRootAttr = true; continue; }
+    if ((m.type === 'childList' || m.type === 'attributes') && !isSuggesterNoise(m, budget)) { scheduleMutCheck(); return; }
    }
    if (sawRootAttr) syncFollowupCardsForActiveCascade();
   };
-  const obsOpts = {
-   childList: true,
-   subtree: true,
-   attributes: true,
-   attributeFilter: 'data-cascade-id|data-ag-cs-row-running|data-ag-cs-lang|data-ag-prism-lang|data-ag-pp-open|data-ag-cs-model-menu|hidden|class|data-op-thought-state'.split('|'),
-  };
-  if (domBus?.subscribe) {
-   mutObserver = { disconnect: domBus.subscribe('suggester-dom', onMut, { doc, win, priority: 'low', observeOptions: obsOpts }) };
-  } else {
-   mutObserver = new win.MutationObserver(onMut);
-   mutObserver.observe(doc.documentElement, obsOpts);
-  }
+  const obsOpts = { childList: true, subtree: true, attributes: true, attributeFilter: 'data-cascade-id|data-ag-cs-row-running|data-ag-cs-lang|data-ag-prism-lang|data-ag-pp-open|data-ag-cs-model-menu|hidden|class|data-op-thought-state'.split('|') };
+  if (domBus?.subscribe) mutObserver = { disconnect: domBus.subscribe('suggester-dom', onMut, { doc, win, priority: 'low', observeOptions: obsOpts }) };
+  else { mutObserver = new win.MutationObserver(onMut); mutObserver.observe(doc.documentElement, obsOpts); }
  };
  const deactivateRuntime = () => {
-  runtimeActive = false;
-  clearSettleTimer();
-  clearTtlTimer();
-  clearMutDebounce();
-  cancelMountRaf();
-  lastRenderedHost = null;
-  lastRenderedSig = '';
-  pendingHiddenCheck = false;
-  if (mutObserver) {
-   safeRun(() => mutObserver.disconnect());
-   mutObserver = null;
-  }
+  runtimeActive = false; clearSettleTimer(); clearTtlTimer(); clearMutDebounce(); cancelMountRaf();
+  lastRenderedHost = null; lastRenderedSig = ''; pendingHiddenCheck = false;
+  if (mutObserver) { safeRun(() => mutObserver.disconnect()); mutObserver = null; }
   while (listeners.length) safeRun(listeners.pop());
-  for (const [, rid] of inflightByCascade.entries()) {
-   void bridge.call('cancel', { requestId: rid }, 2000).catch(() => {});
-  }
+  for (const [, rid] of inflightByCascade.entries()) void bridge.call('cancel', { requestId: rid }, 2000).catch(() => {});
   inflightByCascade.clear();
   for (const store of [sessionStore, runningByCascade, sidebarRunningByCascade, bgCompletedAtByCascade]) store.clear();
-  currentCascadeId = '';
-  snapshot.sessionKey = '';
+  currentCascadeId = ''; snapshot.sessionKey = '';
   removeFollowupCardsDom();
   doc.getElementById?.(SUGGESTER_STYLE_ID)?.remove?.();
   doc.documentElement?.removeAttribute?.(SUGGESTER_HTML_ATTR);
@@ -1018,23 +830,14 @@ function createPromptSuggesterRuntime(env = {}) {
   if (destroyed) return;
   if (nextCfg && typeof nextCfg === 'object') {
    const nextTtl = Number(nextCfg.ttlMinutes);
-   config = {
-    enabled: nextCfg.enabled === undefined ? config.enabled : Boolean(nextCfg.enabled),
-    ttlMinutes: Number.isFinite(nextTtl) && nextTtl > 0 ? Math.max(1, Math.min(120, Math.round(nextTtl))) : config.ttlMinutes,
-   };
+   config = { enabled: nextCfg.enabled === undefined ? config.enabled : Boolean(nextCfg.enabled), ttlMinutes: Number.isFinite(nextTtl) && nextTtl > 0 ? Math.max(1, Math.min(120, Math.round(nextTtl))) : config.ttlMinutes };
   }
   if (nextBackend && typeof nextBackend === 'object') backendMeta = { ...backendMeta, ...nextBackend };
   removeLegacyDom();
-  const de = doc.documentElement;
   if (config.enabled) {
-   activateRuntime();
-   ensureStyle();
-   if (de) de.setAttribute(SUGGESTER_HTML_ATTR, 'on');
-   syncFollowupCardsForActiveCascade();
-   patchSnapshot({});
+   activateRuntime(); ensureStyle(); setA(doc.documentElement, SUGGESTER_HTML_ATTR, 'on'); syncFollowupCardsForActiveCascade(); patchSnapshot({});
   } else {
-   deactivateRuntime();
-   patchSnapshot({ status: 'idle', suggestions: [], errorCode: '', error: '' });
+   deactivateRuntime(); resetSnapshot('idle', '', '');
   }
  };
  const refresh = async () => {
@@ -1053,49 +856,29 @@ function createPromptSuggesterRuntime(env = {}) {
   deactivateRuntime();
   subscribers.clear();
   removeLegacyDom();
-  doc.getElementById?.(SUGGESTER_STYLE_ID)?.remove?.();
   doc.getElementById?.(MODEL_DD_STYLE_ID)?.remove?.();
-  doc.documentElement?.removeAttribute?.(SUGGESTER_HTML_ATTR);
   bridge.dispose();
  };
  const getDebugState = () => {
   const offered = getOfferedSuggestionsForActiveCascade();
   return {
-   destroyed,
-   active: runtimeActive,
-   observerActive: Boolean(mutObserver),
-   listenerCount: listeners.length,
-   config: { ...config },
-   backend: { ...backendMeta },
-   currentCascadeId,
-   cardsActive: Boolean(offered),
+   destroyed, active: runtimeActive, observerActive: Boolean(mutObserver), listenerCount: listeners.length,
+   config: { ...config }, backend: { ...backendMeta }, currentCascadeId, cardsActive: Boolean(offered),
    loading: Boolean(currentCascadeId && inflightByCascade.has(currentCascadeId)),
-   suggestions: offered ? [...offered.suggestions] : [],
-   suggestion: offered ? offered.suggestions[0] || '' : '',
-   trackedSessions: sessionStore.size,
+   suggestions: offered ? [...offered.suggestions] : [], suggestion: offered ? offered.suggestions[0] || '' : '', trackedSessions: sessionStore.size,
   };
  };
  removeLegacyDom();
  void refresh();
  return {
-  sync,
-  refresh,
-  applyConfig,
-  triggerSuggest,
-  requestSuggestions,
-  getSnapshot: readSnapshot,
-  subscribe,
-  checkAgentStateTransition,
-  selectFollowupCard,
-  dismissFollowupCards,
-  extractConversationTurns: () => {
-   const snap = getActiveMainCascade(doc);
-   return snap.view ? extractTurnsFromView(snap.view) : [];
-  },
-  getDebugState,
-  destroy,
+  sync, refresh, applyConfig, triggerSuggest, requestSuggestions, getSnapshot: readSnapshot, subscribe,
+  checkAgentStateTransition, selectFollowupCard, dismissFollowupCards,
+  extractConversationTurns: () => { const snap = getActiveMainCascade(doc); return snap.view ? extractTurnsFromView(snap.view) : []; },
+  getDebugState, shouldSilenceByAssistantTail, extractChangedFilesSummary, destroy,
  };
 }
+createPromptSuggesterRuntime.shouldSilenceByAssistantTail = shouldSilenceByAssistantTail;
+createPromptSuggesterRuntime.extractChangedFilesSummary = extractChangedFilesSummary;
 G.__agPrismSuggesterFactory = createPromptSuggesterRuntime;
 if (typeof window !== 'undefined' && window) window.__agPrismSuggesterFactory = createPromptSuggesterRuntime;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);
