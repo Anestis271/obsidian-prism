@@ -152,8 +152,15 @@
 
     function readMainChatTitle() {
       const sel = doc?.querySelector?.('[data-testid="conversation-row-sidebar"][data-selected="true"]');
-      const raw = String(sel?.getAttribute?.('data-title') || sel?.textContent || '').trim();
-      if (raw) return raw.slice(0, 48);
+      const rawAttr = String(sel?.getAttribute?.('data-title') || '').trim();
+      if (rawAttr) return rawAttr.slice(0, 48);
+      if (sel) {
+        const titleNode = sel.querySelector?.('[data-testid*="title"], .truncate, span:not(:empty)');
+        const base = String(titleNode?.textContent || sel.textContent || '')
+          .replace(/(?:\s*(?:Ctrl|Cmd|Alt|Shift|Meta|⌘|⌥)\s*\+\s*[\w]+)+\s*$/gi, '')
+          .trim();
+        if (base) return base.slice(0, 48);
+      }
       const dt = String(doc?.title || '').split(' - ')[0].trim();
       return dt ? dt.slice(0, 48) : tr('mainChatFallback');
     }

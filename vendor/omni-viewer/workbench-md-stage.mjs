@@ -92,7 +92,8 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
             const href = text.slice(mid + 2, close).trim();
             if (SAFE_HREF_RE.test(href)) {
               flush();
-              const a = el('a', 'wb-md-link', label);
+              const a = el('a', 'wb-md-link');
+              appendInlineRuns(a, label);
               a.href = href;
               if (/^https?:\/\//i.test(href)) {
                 a.target = '_blank';

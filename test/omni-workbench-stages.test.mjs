@@ -190,7 +190,7 @@ test('M5 Stage 1: Editorial Markdown Stage supports frontmatter, alerts, tables,
       '---',
       '# Top Overview',
       '',
-      'Read [safe](https://example.com), [proto](//evil.com) and [xss](javascript:alert(1)).',
+      'Read [**Roadmap**](#road), [safe](https://example.com), [proto](//evil.com) and [xss](javascript:alert(1)).',
       '',
       '> [!WARNING]',
       '> Watch out for **bold** and `inline`.',
@@ -226,8 +226,9 @@ test('M5 Stage 1: Editorial Markdown Stage supports frontmatter, alerts, tables,
     assert.equal(stageEl.querySelectorAll('h2')[0].scrolledIntoView, true);
 
     const links = stageEl.querySelectorAll('.wb-md-link');
-    assert.equal(links.length, 1, 'javascript: link must be rejected while https: remains');
-    assert.equal(links[0].href, 'https://example.com');
+    assert.equal(links.length, 2, 'javascript:/protocol-relative links must be rejected while #anchor and https: remain');
+    assert.equal(links[0].querySelector('strong')?.textContent, 'Roadmap', 'nested bold inside link must render strong');
+    assert.equal(links[1].href, 'https://example.com');
 
     const codeCopyBtn = stageEl.querySelector('.wb-md-code-wrap').querySelectorAll('button')[1];
     codeCopyBtn.click();

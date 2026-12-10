@@ -40,7 +40,7 @@
     'position:fixed;left:50%;bottom:15px;transform:translate3d(-50%,0,0);z-index:9991;width:min(440px,52vw);',
     'animation:ag-ss-rise .16s var(--ag-ease-out,ease-out) both;}',
     '& .ag-ss-hole-slot{',
-    'box-sizing:border-box;flex:0 0 auto;width:100%;height:72px;padding:4px 12px;display:flex;align-items:center;justify-content:center;',
+    'position:relative;z-index:60;box-sizing:border-box;flex:0 0 auto;width:100%;height:72px;padding:4px 12px;display:flex;align-items:center;justify-content:center;',
     'background:var(--ag-prism-bg-elevated);border-top:1px solid var(--ag-prism-border-default);',
     'color:var(--ag-prism-text-primary);font-family:var(--font-sans,system-ui,sans-serif);',
     'transition:height .16s ease,padding .16s ease;',

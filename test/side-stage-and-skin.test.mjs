@@ -181,6 +181,11 @@ test('2. M2 Side Stage: dual-pane zero-intrusion, fullscreen equal-tab & floatin
 
   const sheet = mk('div');
   sheet.className = 'agy-sheet';
+  const sidebarRow = mk('div');
+  sidebarRow.setAttribute('data-testid', 'conversation-row-sidebar');
+  sidebarRow.setAttribute('data-selected', 'true');
+  sidebarRow.textContent = '生成视觉设计提示词Ctrl+4';
+  doc.body.appendChild(sidebarRow);
   const focusScope = mk('div');
   focusScope.setAttribute('data-side-panel-focus-scope', 'true');
   const strip = mk('div');
@@ -215,6 +220,7 @@ test('2. M2 Side Stage: dual-pane zero-intrusion, fullscreen equal-tab & floatin
     const mainTab = strip.querySelector('[data-ag-ss-act="main-tab"]');
     const exitBtn = strip.querySelector('[data-ag-ss-act="exit-fullscreen"]');
     assert.ok(mainTab && exitBtn, 'Fullscreen strip must mount main-tab and exit button');
+    assert.equal(mainTab.querySelector('.ag-ss-main-lbl')?.textContent, '生成视觉设计提示词', 'Main chat title must strip trailing Ctrl+4 shortcut text');
     assert.equal(strip.children[0], mainTab, 'Main chat tab capsule must sit leftmost');
     mainTab.click();
     assert.equal(exitClicks, 1, 'Clicking main chat capsule must trigger toggle-maximize-pane');

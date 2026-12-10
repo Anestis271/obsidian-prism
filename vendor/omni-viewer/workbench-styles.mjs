@@ -421,12 +421,13 @@ html[data-wb-theme="light"] .wb-float-hud { background: rgba(255, 255, 255, 0.88
 .wb-data-filter { flex: 1 1 auto; max-width: 320px; }
 .wb-data-warn { padding: 6px 10px; background: rgba(239, 68, 68, 0.14); color: #FCA5A5; font-size: 11.5px; border-bottom: 1px solid var(--wb-border); }
 .wb-data-tree { flex: 1 1 auto; overflow: auto; padding: 10px 12px; font-family: var(--wb-font-mono); font-size: 12px; }
-.wb-dt-row { display: flex; align-items: center; gap: 6px; min-height: 22px; padding: 1px 4px; border-radius: var(--wb-r-sm); }
+.wb-dt-row { display: flex; align-items: flex-start; gap: 6px; min-height: 22px; padding: 2px 4px; border-radius: var(--wb-r-sm); }
 .wb-dt-row:hover { background: var(--wb-accent-soft); }
-.wb-dt-toggle { border: 0; background: transparent; color: var(--wb-muted); cursor: pointer; width: 16px; padding: 0; font-size: 11px; }
-.wb-dt-leaf-dot { width: 16px; text-align: center; color: var(--wb-muted); }
-.wb-dt-key { color: var(--wb-accent-ink); font-weight: 600; }
-.wb-dt-badge { font-size: 10.5px; color: var(--wb-muted); }
+.wb-dt-toggle { border: 0; background: transparent; color: var(--wb-muted); cursor: pointer; width: 16px; flex-shrink: 0; padding: 0; font-size: 11px; }
+.wb-dt-leaf-dot { width: 16px; flex-shrink: 0; text-align: center; color: var(--wb-muted); }
+.wb-dt-key { color: var(--wb-accent-ink); font-weight: 600; flex-shrink: 0; }
+.wb-dt-badge { font-size: 10.5px; color: var(--wb-muted); flex-shrink: 0; }
+.wb-dt-val { min-width: 0; word-break: break-word; }
 .wb-dt-string { color: #86EFAC; }
 .wb-dt-number { color: #93C5FD; }
 .wb-dt-boolean { color: #FCD34D; }
@@ -435,8 +436,8 @@ html[data-wb-theme="light"] .wb-dt-string { color: #15803D; }
 html[data-wb-theme="light"] .wb-dt-number { color: #1D4ED8; }
 html[data-wb-theme="light"] .wb-dt-boolean { color: #B45309; }
 .wb-dt-copy {
-  margin-left: auto; border: 1px solid var(--wb-border); background: var(--wb-panel); color: var(--wb-muted);
-  border-radius: var(--wb-r-sm); font-size: 10px; padding: 0 5px; height: 17px; cursor: pointer; opacity: 0.72;
+  margin-left: auto; flex-shrink: 0; white-space: nowrap; border: 1px solid var(--wb-border); background: var(--wb-panel); color: var(--wb-muted);
+  border-radius: var(--wb-r-sm); font-size: 10px; padding: 0 6px; height: 18px; cursor: pointer; opacity: 0.72;
 }
 .wb-dt-copy:hover { opacity: 1; color: var(--wb-fg); border-color: var(--wb-accent); }
 `;
