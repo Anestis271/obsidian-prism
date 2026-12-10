@@ -310,7 +310,7 @@ test('S3 static hygiene & 11-locale checks (0 BOM/CRLF, line/byte caps, 0 DOM si
   }
 });
 
-test('S3 #267: scroll-up lock blocks host hijack, shows bottom prism pill, unlocks on click/bottom, restores LRU across cascadeIds', () => {
+test('S3 #267: scroll-up lock blocks host hijack, shows 6px dot on scroll-bottom, unlocks on click/bottom, restores LRU across cascadeIds', () => {
   const { win, doc, flushRaf } = createMiniDom('/conversations/conv-a');
   let now = 1000;
   const conv = doc.createElement('div');
@@ -321,7 +321,10 @@ test('S3 #267: scroll-up lock blocks host hijack, shows bottom prism pill, unloc
   vp.scrollHeight = 2000;
   vp.clientHeight = 600;
   vp.scrollTop = 1400; // at bottom
+  const scrollBtn = doc.createElement('button');
+  scrollBtn.className = 'agy-scroll-bottom';
   conv.appendChild(vp);
+  conv.appendChild(scrollBtn);
   doc.body.appendChild(conv);
 
   const ctl = antiMod.createAntiFrustrationController({ win, doc, getLang: () => 'zh-CN', now: () => now });
@@ -332,18 +335,17 @@ test('S3 #267: scroll-up lock blocks host hijack, shows bottom prism pill, unloc
   vp.dispatchEvent({ type: 'scroll' });
   assert.equal(ctl.getDebugState().locked, true);
 
-  // 2) Host streaming appends content and tries to hijack scrollTop to bottom -> blocked & pill shown
+  // 2) Host streaming appends content and tries to hijack scrollTop to bottom -> blocked & 6px dot mounted (NO ugly pill)
   now += 800;
   vp.scrollHeight = 2400;
   vp.scrollTop = 1800;
   vp.dispatchEvent({ type: 'scroll' });
   assert.equal(vp.scrollTop, 500, 'scroll-up lock must block host auto-scroll hijack');
-  const pill = doc.querySelector('.ag-af-new-out-pill');
-  assert.ok(pill, 'new-output pill must mount');
-  assert.equal(pill.getAttribute('data-visible'), '1');
-  assert.equal(pill.getAttribute('data-ag-cs-prism-box'), '1');
-  assert.equal(pill.getAttribute('data-ag-cs-prism-reflect'), 'bottom');
-  assert.ok(pill.querySelector('svg'), 'pill SVG icon must mount cleanly without SVGElement.className throw');
+  assert.equal(doc.querySelector('.ag-af-new-out-pill'), null, 'legacy floating pill must be deleted');
+  const dot = scrollBtn.querySelector('.ag-af-new-out-dot');
+  assert.ok(dot, 'subtle 6px dot must mount on .agy-scroll-bottom');
+  assert.equal(dot.getAttribute('aria-hidden'), 'true');
+  assert.ok(dot.getAttribute('title'));
 
   // 3) Switch conversation to conv-b, then back to conv-a -> LRU restores scrollTop=500 & locked=true
   conv.setAttribute('data-cascade-id', 'conv-b');
@@ -357,17 +359,16 @@ test('S3 #267: scroll-up lock blocks host hijack, shows bottom prism pill, unloc
   assert.equal(vp.scrollTop, 500, 'LRU must restore remembered scrollTop on conversation switch');
   assert.equal(ctl.getDebugState().locked, true);
 
-  // 4) Clicking pill scrolls to bottom & unlocks cleanly
+  // 4) User scrolling to bottom unlocks & removes dot cleanly
   vp.scrollHeight = 2400;
-  ctl.sync(); // triggers hasNewOutput if needed
-  vp.scrollTop = 1800; vp.dispatchEvent({ type: 'scroll' }); // re-trigger pill visible
-  doc.querySelector('.ag-af-new-out-pill').click();
+  vp.dispatchEvent({ type: 'wheel', deltaY: 120 });
+  vp.scrollTop = 1800;
+  vp.dispatchEvent({ type: 'scroll' });
   assert.equal(ctl.getDebugState().locked, false);
-  assert.equal(vp.scrollTop, 1800);
-  assert.equal(doc.querySelector('.ag-af-new-out-pill').getAttribute('data-visible'), '0');
+  assert.equal(doc.querySelector('.ag-af-new-out-dot'), null);
 
   ctl.destroy();
-  assert.equal(doc.querySelector('.ag-af-new-out-pill'), null);
+  assert.equal(doc.querySelector('.ag-af-new-out-dot'), null);
 });
 
 test('S3 #269: queued message recall-edit calls native delete + 4-arg writeEditorPlainText; permission card folds details without touching approve/reject buttons', () => {

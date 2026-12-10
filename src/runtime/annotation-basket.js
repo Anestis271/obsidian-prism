@@ -27,68 +27,84 @@
       title: '{n} 条批注', fillBtn: '填入输入框', sendBtn: '立即发送返工', clearAll: '清空全部',
       remove: '移除', expand: '展开批注篮', collapse: '收起批注篮',
       promptHeader: '请按以下 {n} 处批注修改：', kindVisual: '画面选区', kindDiff: '代码行',
+      writtenMainHidden: '已写入主会话输入框，可切回主会话查看',
     },
     'zh-TW': {
       title: '{n} 條批註', fillBtn: '填入輸入框', sendBtn: '立即送出返工', clearAll: '清空全部',
       remove: '移除', expand: '展開批註籃', collapse: '收合批註籃',
       promptHeader: '請依以下 {n} 處批註修改：', kindVisual: '畫面選區', kindDiff: '程式碼行',
+      writtenMainHidden: '已寫入主會話輸入框，可切回主會話檢視',
     },
     en: {
       title: '{n} annotations', fillBtn: 'Fill composer', sendBtn: 'Send rework now', clearAll: 'Clear all',
       remove: 'Remove', expand: 'Expand basket', collapse: 'Collapse basket',
       promptHeader: 'Please revise according to these {n} annotations:', kindVisual: 'Visual region', kindDiff: 'Code line',
+      writtenMainHidden: 'Inserted into main chat composer; switch back to view',
     },
     ja: {
       title: '注釈 {n} 件', fillBtn: '入力欄に挿入', sendBtn: '今すぐ修正送信', clearAll: 'すべて削除',
       remove: '削除', expand: '注釈を開く', collapse: '注釈を閉じる',
       promptHeader: '以下の {n} 件の注釈に従って修正してください:', kindVisual: '画面領域', kindDiff: 'コード行',
+      writtenMainHidden: 'メイン会話の入力欄に挿入しました。戻って確認できます',
     },
     ko: {
       title: '주석 {n}개', fillBtn: '입력창에 채우기', sendBtn: '즉시 수정 전송', clearAll: '모두 지우기',
       remove: '제거', expand: '주석 펼치기', collapse: '주석 접기',
       promptHeader: '아래 {n}개 주석에 따라 수정해 주세요:', kindVisual: '화면 영역', kindDiff: '코드 줄',
+      writtenMainHidden: '메인 대화 입력창에 채웠습니다. 돌아가서 확인하세요',
     },
     es: {
       title: '{n} anotaciones', fillBtn: 'Rellenar editor', sendBtn: 'Enviar correccion', clearAll: 'Limpiar todo',
       remove: 'Quitar', expand: 'Expandir bandeja', collapse: 'Contraer bandeja',
       promptHeader: 'Revisa segun estas {n} anotaciones:', kindVisual: 'Region visual', kindDiff: 'Linea de codigo',
+      writtenMainHidden: 'Insertado en el chat principal; vuelve para verlo',
     },
     fr: {
       title: '{n} annotations', fillBtn: 'Inserer dans le champ', sendBtn: 'Envoyer maintenant', clearAll: 'Tout effacer',
       remove: 'Retirer', expand: 'Ouvrir le panier', collapse: 'Replier le panier',
       promptHeader: 'Veuillez corriger selon ces {n} annotations :', kindVisual: 'Zone visuelle', kindDiff: 'Ligne de code',
+      writtenMainHidden: 'Insere dans la conversation principale ; revenez pour voir',
     },
     de: {
       title: '{n} Anmerkungen', fillBtn: 'In Eingabe fuellen', sendBtn: 'Sofort senden', clearAll: 'Alle loeschen',
       remove: 'Entfernen', expand: 'Korb ausklappen', collapse: 'Korb einklappen',
       promptHeader: 'Bitte gemaess diesen {n} Anmerkungen ueberarbeiten:', kindVisual: 'Bildbereich', kindDiff: 'Codezeile',
+      writtenMainHidden: 'In Hauptchat-Eingabe eingefuegt; zum Ansehen zurueckwechseln',
     },
     tr: {
       title: '{n} not', fillBtn: 'Giris kutusuna yaz', sendBtn: 'Hemen gonder', clearAll: 'Tumunu temizle',
       remove: 'Kaldir', expand: 'Sepeti genislet', collapse: 'Sepeti daralt',
       promptHeader: 'Lutfen asagidaki {n} nota gore duzenleyin:', kindVisual: 'Gorsel alan', kindDiff: 'Kod satiri',
+      writtenMainHidden: 'Ana sohbet kutusuna yazildi; gormek icin geri donun',
     },
     vi: {
       title: '{n} ghi chu', fillBtn: 'Dien vao o nhap', sendBtn: 'Gui sua ngay', clearAll: 'Xoa tat ca',
       remove: 'Xoa', expand: 'Mo rong gio', collapse: 'Thu gon gio',
       promptHeader: 'Vui long sua theo {n} ghi chu sau:', kindVisual: 'Vung hinh anh', kindDiff: 'Dong ma',
+      writtenMainHidden: 'Da dien vao khung chinh; hay quay lai cuoc tro chuyen chinh',
     },
     'pt-BR': {
       title: '{n} anotacoes', fillBtn: 'Preencher entrada', sendBtn: 'Enviar ajuste agora', clearAll: 'Limpar tudo',
       remove: 'Remover', expand: 'Expandir cesta', collapse: 'Recolher cesta',
       promptHeader: 'Revise conforme estas {n} anotacoes:', kindVisual: 'Regiao visual', kindDiff: 'Linha de codigo',
+      writtenMainHidden: 'Inserido no chat principal; volte para visualizar',
     },
   });
 
   const ANNOTATION_BASKET_CSS = [
-    '@keyframes ag-ab-in{from{opacity:0;transform:translate3d(0,8px,0) scale(.98);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}',
+    '@keyframes ag-ab-in{from{opacity:0;transform:translate3d(0,8px,0) scale(.975);}to{opacity:1;transform:translate3d(0,0,0) scale(1);}}',
     'html[data-ag-cs-style] .ag-ab-dock{',
-    'position:fixed;right:20px;bottom:84px;z-index:9991;width:min(360px,calc(100vw - 32px));box-sizing:border-box;',
+    'position:fixed;right:20px;bottom:84px;z-index:9998;width:min(360px,calc(100vw - 32px));box-sizing:border-box;',
     'border-radius:14px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);',
     'box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);',
     'backdrop-filter:blur(var(--ag-prism-glass-blur)) saturate(135%);pointer-events:auto;',
     'font-family:var(--font-sans,system-ui,sans-serif);color:var(--ag-prism-text-primary);',
-    'display:flex;flex-direction:column;animation:ag-ab-in .16s var(--ag-ease-out,ease-out) both;}',
+    'display:flex;flex-direction:column;will-change:opacity,transform;animation:ag-ab-in .18s cubic-bezier(.16,1,.3,1) both;}',
+    'html[data-ag-cs-style] .ag-ab-toast{',
+    'position:fixed;left:50%;bottom:24px;transform:translateX(-50%);z-index:9999;max-width:min(420px,calc(100vw - 32px));',
+    'padding:8px 14px;border-radius:12px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);',
+    'box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);',
+    'color:var(--ag-prism-text-primary);font:500 12.5px/1.35 var(--font-sans,system-ui,sans-serif);pointer-events:none;animation:ag-ab-in .16s cubic-bezier(.16,1,.3,1) both;}',
     'html[data-ag-cs-style] .ag-ab-dock[hidden]{display:none!important;}',
     'html[data-ag-cs-style] .ag-ab-head{',
     'display:flex;align-items:center;justify-content:space-between;gap:8px;padding:8px 10px 8px 12px;',
@@ -132,9 +148,9 @@
     'html[data-ag-cs-style] .ag-ab-btn.is-send{',
     'background:var(--ag-prism-accent-soft);border-color:var(--ag-prism-accent-border);color:var(--ag-prism-accent);}',
     'html[data-ag-cs-style] .ag-ab-btn.is-send:hover{background:var(--ag-prism-accent);color:#fff;border-color:var(--ag-prism-accent);}',
-    'html[data-ag-cs-style][data-ag-cs-motion="off"] .ag-ab-dock{animation:none!important;}',
+    'html[data-ag-cs-style][data-ag-cs-motion="off"] .ag-ab-dock,html[data-ag-cs-style][data-ag-cs-motion="off"] .ag-ab-toast{animation:none!important;}',
     'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-perf-mode="eco"],[data-ag-cs-motion="off"]) .ag-ab-dock{backdrop-filter:none!important;}',
-    '@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm="1"]) .ag-ab-dock{animation:none!important;}}',
+    '@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm="1"]) .ag-ab-dock,:root:not([data-ag-cs-ignore-rm="1"]) .ag-ab-toast{animation:none!important;}}',
   ].join('\n');
 
   const isFn = (v) => typeof v === 'function';
@@ -188,6 +204,8 @@
     let collapsed = false;
     let styleEl = null;
     let dockEl = null;
+    let toastEl = null;
+    let toastTid = null;
     let langOverride = '';
     let lastScopeKey = '';
     let lastRenderLang = '';
@@ -498,6 +516,9 @@
 
     function writeComposerSafe(editor, text) {
       try { win?.__agPrismStrictInputFocus?.allowReturnFocus?.(doc, editor, 320); } catch {}
+      if (editor && isFn(editor.focus)) {
+        try { editor.focus({ preventScroll: true }); } catch { try { editor.focus(); } catch {} }
+      }
       const dom = win?.__agPrismComposerDraftsDom;
       if (dom && isFn(dom.writeEditorPlainText)) {
         return Boolean(dom.writeEditorPlainText(win, doc, editor, text));
@@ -519,6 +540,25 @@
       }
     }
 
+    function showBasketToast(msg) {
+      if (!msg || !doc?.createElement) return;
+      const portal = ensurePortal();
+      if (!portal) return;
+      try { if (toastTid) clearTimeout(toastTid); } catch {}
+      toastTid = null;
+      try { toastEl?.remove?.(); } catch {}
+      const el = markOwned(mk('div', 'ag-ab-toast', msg));
+      el.setAttribute('role', 'status');
+      el.setAttribute('aria-live', 'polite');
+      portal.appendChild(el);
+      toastEl = el;
+      const setT = win?.setTimeout || setTimeout;
+      toastTid = setT(() => {
+        toastTid = null;
+        if (toastEl === el) { try { el.remove(); } catch {} toastEl = null; }
+      }, 2800);
+    }
+
     async function dispatchToComposer(options = {}) {
       const mode = options.mode === 'send' ? 'send' : 'fill';
       const scopeKey = resolveScopeKey(options.scopeKey);
@@ -526,7 +566,8 @@
       if (!items.length) return { ok: false, reason: 'empty', mode };
       const text = formatPrompt(scopeKey);
       const dom = win?.__agPrismComposerDraftsDom;
-      const found = (dom && isFn(dom.findComposer) ? dom.findComposer(doc) : null) || findFallbackComposer();
+      const found = (dom && isFn(dom.findActiveComposerEditor) ? await dom.findActiveComposerEditor(doc, win) : null) ||
+        (dom && isFn(dom.findComposer) ? dom.findComposer(doc) : null) || findFallbackComposer();
       if (!found?.editor) return { ok: false, reason: 'no_composer', mode, text };
 
       let finalText = text;
@@ -538,16 +579,23 @@
       }
       const wrote = writeComposerSafe(found.editor, finalText);
       if (!wrote) return { ok: false, reason: 'write_failed', mode, text: finalText };
+      try { found.editor.focus?.({ preventScroll: true }); } catch { try { found.editor.focus?.(); } catch {} }
+      const target = found.target || 'main';
+      if (target === 'main-hidden') {
+        const hint = tr('writtenMainHidden');
+        if (isFn(options.onToast)) options.onToast(hint, 'info');
+        else showBasketToast(hint);
+      }
 
       if (mode === 'send') {
-        const sendSel = '[data-testid="input-send-button"],[data-testid="send-button"],[data-testid="agent-input-box"] button[type="submit"]';
+        const sendSel = '[data-testid="input-send-button"],[data-testid="send-button"],button[type="submit"],[data-testid="agent-input-box"] button[type="submit"]';
         const sendBtn = (found.rootEl?.querySelector?.(sendSel)) || doc?.querySelector?.(sendSel) || null;
-        if (!sendBtn || sendBtn.disabled) return { ok: false, reason: 'send_unavailable', mode, text: finalText };
+        if (!sendBtn || sendBtn.disabled) return { ok: false, reason: 'send_unavailable', mode, target, text: finalText };
         await new Promise((resolve) => setTimeout(resolve, 20));
-        try { sendBtn.click(); } catch { return { ok: false, reason: 'send_click_failed', mode, text: finalText }; }
+        try { sendBtn.click(); } catch { return { ok: false, reason: 'send_click_failed', mode, target, text: finalText }; }
         clear(scopeKey);
       }
-      return { ok: true, mode, count: items.length, text: finalText };
+      return { ok: true, mode, target, count: items.length, text: finalText };
     }
 
     function subscribe(fn) {
@@ -581,6 +629,10 @@
       lastScopeKey = '';
       lastRenderLang = '';
       langOverride = '';
+      try { if (toastTid) clearTimeout(toastTid); } catch {}
+      toastTid = null;
+      try { toastEl?.remove?.(); } catch {}
+      toastEl = null;
       try { dockEl?.remove?.(); } catch {}
       dockEl = null;
       try { (isFn(doc?.getElementById) ? doc.getElementById(STYLE_ID) : styleEl)?.remove?.(); } catch {}

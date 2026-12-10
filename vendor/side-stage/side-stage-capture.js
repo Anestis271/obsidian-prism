@@ -1,5 +1,5 @@
 // Obsidian Prism -- Ch28 Visual Box Annotation Capture Overlay (vendor/side-stage/side-stage-capture.js)
-// Multi-box numbered visual annotations feeding shared window.__agPrismAnnotationBasket (pure DOM APIs only).
+// CleanShot X cutout spotlight (0 role="dialog" so 2.39.0 Browser Hole never blacks out), multi-box numbered annotations -> shared basket.
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -34,6 +34,7 @@
     let hudEl = null;
     let countEl = null;
     let draftBoxEl = null;
+    let spotlightBoxEl = null;
     let editorEl = null;
     let dragStart = null;
     let unsubs = [];
@@ -45,6 +46,17 @@
       if (txt != null) el.textContent = String(txt);
       return el;
     };
+
+    function setSpotlight(boxNode) {
+      if (spotlightBoxEl && spotlightBoxEl !== boxNode) spotlightBoxEl.classList?.remove?.('is-spotlight');
+      spotlightBoxEl = boxNode || null;
+      if (spotlightBoxEl) {
+        spotlightBoxEl.classList?.add?.('is-spotlight');
+        layerEl?.classList?.add?.('has-spotlight');
+      } else {
+        layerEl?.classList?.remove?.('has-spotlight');
+      }
+    }
 
     function ensurePortal() {
       if (!doc?.body || !isFn(doc.createElement)) return null;
@@ -82,6 +94,7 @@
     }
 
     function commitBox(rect, noteText, boxNode, badgeNode) {
+      setSpotlight(null);
       const note = String(noteText || '').trim();
       if (!note) {
         try { boxNode?.remove?.(); } catch {}
@@ -110,6 +123,7 @@
     function openNoteEditor(rect, boxNode, badgeNode) {
       closeEditor();
       if (!layerEl) return;
+      setSpotlight(boxNode);
       const ed = markOwned(mk('div', 'ag-ss-cap-editor'));
       ed.setAttribute('data-ag-cs-prism-box', '1');
       ed.setAttribute('data-ag-cs-prism-reflect', 'bottom');
@@ -119,17 +133,17 @@
       ta.setAttribute('placeholder', tr('capNotePlaceholder'));
       ta.setAttribute('aria-label', tr('capNotePlaceholder'));
       const row = mk('div', 'ag-ss-cap-row');
-      const btnCancel = mk('button', 'ag-ss-btn', tr('capCancel'));
+      const btnCancel = mk('button', 'ag-ss-cap-btn', tr('capCancel'));
       btnCancel.type = 'button';
-      const btnSave = mk('button', 'ag-ss-btn is-exit', tr('capSave'));
+      const btnSave = mk('button', 'ag-ss-cap-btn is-primary', tr('capSave'));
       btnSave.type = 'button';
       btnSave.setAttribute('data-ag-ss-cap-save', '1');
 
-      const cancel = () => { closeEditor(); try { boxNode?.remove?.(); } catch {} };
+      const cancel = () => { closeEditor(); setSpotlight(null); try { boxNode?.remove?.(); } catch {} };
       const save = () => {
         const val = String(ta.value || '').trim();
         closeEditor();
-        if (!val) { try { boxNode?.remove?.(); } catch {} return; }
+        if (!val) { setSpotlight(null); try { boxNode?.remove?.(); } catch {} return; }
         commitBox(rect, val, boxNode, badgeNode);
       };
 
@@ -165,9 +179,9 @@
       active = true;
       boxes.length = 0;
 
+      // Hard invariant: NEVER set role="dialog" here; 2.39.0 Browser Hole occluder blacks out the screen on [role="dialog"].
       const layer = markOwned(mk('div', 'ag-ss-cap-layer'));
       layer.setAttribute('data-ag-ss-capture', '1');
-      layer.setAttribute('role', 'dialog');
       layer.setAttribute('aria-label', tr('annotateBtn'));
 
       const hud = markOwned(mk('div', 'ag-ss-cap-hud'));
@@ -176,8 +190,8 @@
       hud.addEventListener('pointerdown', (e) => e.stopPropagation?.());
 
       const hint = mk('span', '', tr('capHint'));
-      const cnt = mk('span', 'ag-ss-pod-timer', tr('capCount', { n: 0 }));
-      const doneBtn = mk('button', 'ag-ss-btn is-exit', tr('capDone'));
+      const cnt = mk('span', 'ag-ss-cap-count', tr('capCount', { n: 0 }));
+      const doneBtn = mk('button', 'ag-ss-cap-btn is-primary', tr('capDone'));
       doneBtn.type = 'button';
       doneBtn.setAttribute('data-ag-ss-cap-done', '1');
       doneBtn.addEventListener('click', (e) => { stopEv(e); close(); });
@@ -197,7 +211,11 @@
         if (editorEl && editorEl.contains?.(ev.target)) return;
         if (hudEl && hudEl.contains?.(ev.target)) return;
         stopEv(ev);
+        if (spotlightBoxEl && !boxes.some((b) => b.el === spotlightBoxEl)) {
+          try { spotlightBoxEl.remove(); } catch {}
+        }
         closeEditor();
+        setSpotlight(null);
         dragStart = { x: Number(ev.clientX) || 0, y: Number(ev.clientY) || 0 };
         const box = markOwned(mk('div', 'ag-ss-cap-box'));
         if (box.style) {
@@ -208,6 +226,7 @@
         }
         layer.appendChild(box);
         draftBoxEl = box;
+        setSpotlight(box);
       };
 
       const onMove = (ev) => {
@@ -238,6 +257,7 @@
         dragStart = null;
         draftBoxEl = null;
         if (w < 10 || h < 10) {
+          setSpotlight(null);
           try { box.remove(); } catch {}
           return;
         }
@@ -271,6 +291,7 @@
       active = false;
       dragStart = null;
       draftBoxEl = null;
+      setSpotlight(null);
       closeEditor();
       while (unsubs.length) try { unsubs.pop()(); } catch {}
       try { layerEl?.remove?.(); } catch {}

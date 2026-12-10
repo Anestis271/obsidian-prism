@@ -4,6 +4,27 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
   const SAFE_IMG_RE = /^(?:https?:\/\/|\/(?!\/)|\.\.?\/|data:image\/(?:png|jpeg|webp|gif);base64,)/i;
   const ALERT_TYPES = new Set(['NOTE', 'TIP', 'IMPORTANT', 'WARNING', 'CAUTION']);
   const WIDTH_KEY = 'ag_prism_md_width_mode';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const MD_ICONS = {
+    toc: ['M4 6h16', 'M4 12h16', 'M4 18h10'],
+    width: ['M4 12h16', 'M8 8l-4 4 4 4', 'M16 8l4 4-4 4'],
+    copy: ['M9 9h11v11H9z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
+    external: ['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'M15 3h6v6', 'M10 14L21 3'],
+  };
+
+  function mkIconBtn(iconName, label) {
+    const btn = el('button', 'wb-btn wb-icon-btn');
+    btn.type = 'button';
+    if (label) { btn.title = label; btn.setAttribute('aria-label', label); }
+    if (typeof document.createElementNS === 'function') {
+      const svg = document.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('class', 'wb-md-svg');
+      for (const [k, v] of [['width', '15'], ['height', '15'], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+      for (const d of MD_ICONS[iconName] || []) { const p = document.createElementNS(SVG_NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); }
+      btn.appendChild(svg);
+    }
+    return btn;
+  }
 
   function splitFrontmatter(rawText) {
     const norm = String(rawText || '').replace(/\r\n?/g, '\n');
@@ -33,50 +54,21 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
     const text = String(raw || '');
     let i = 0;
     let buf = '';
-    const flush = () => {
-      if (buf) {
-        parent.appendChild(document.createTextNode(buf));
-        buf = '';
-      }
-    };
+    const flush = () => { if (buf) { parent.appendChild(document.createTextNode(buf)); buf = ''; } };
     while (i < text.length) {
       const ch = text[i];
-      if (ch === '\\' && i + 1 < text.length) {
-        buf += text[i + 1];
-        i += 2;
-        continue;
-      }
+      if (ch === '\\' && i + 1 < text.length) { buf += text[i + 1]; i += 2; continue; }
       if (ch === '`') {
         const end = text.indexOf('`', i + 1);
-        if (end > i + 1) {
-          flush();
-          parent.appendChild(el('code', 'wb-md-inline-code', text.slice(i + 1, end)));
-          i = end + 1;
-          continue;
-        }
+        if (end > i + 1) { flush(); parent.appendChild(el('code', 'wb-md-inline-code', text.slice(i + 1, end))); i = end + 1; continue; }
       }
       if ((text[i] === '*' && text[i + 1] === '*') || (text[i] === '_' && text[i + 1] === '_')) {
-        const marker = text.slice(i, i + 2);
-        const end = text.indexOf(marker, i + 2);
-        if (end > i + 2) {
-          flush();
-          const strong = el('strong', 'wb-md-strong');
-          appendInlineRuns(strong, text.slice(i + 2, end));
-          parent.appendChild(strong);
-          i = end + 2;
-          continue;
-        }
+        const marker = text.slice(i, i + 2), end = text.indexOf(marker, i + 2);
+        if (end > i + 2) { flush(); const strong = el('strong', 'wb-md-strong'); appendInlineRuns(strong, text.slice(i + 2, end)); parent.appendChild(strong); i = end + 2; continue; }
       }
       if (text[i] === '~' && text[i + 1] === '~') {
         const end = text.indexOf('~~', i + 2);
-        if (end > i + 2) {
-          flush();
-          const del = el('del', 'wb-md-del');
-          appendInlineRuns(del, text.slice(i + 2, end));
-          parent.appendChild(del);
-          i = end + 2;
-          continue;
-        }
+        if (end > i + 2) { flush(); const del = el('del', 'wb-md-del'); appendInlineRuns(del, text.slice(i + 2, end)); parent.appendChild(del); i = end + 2; continue; }
       }
       if ((ch === '*' || ch === '_') && text[i + 1] !== ' ') {
         const wordBound = ch === '*' || ((i === 0 || !/[A-Za-z0-9_]/.test(text[i - 1])) && text[i + 1] !== '_');
@@ -401,17 +393,13 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
     const popBtns = [], mmTicks = [], mmPopBtns = [];
     const setTocOpen = (open) => {
       tocOpen = Boolean(open && tocEntries.length >= 2 && mode === 'read');
-      if (tocPop) tocPop.hidden = !tocOpen;
+      if (tocPop) { tocPop.hidden = !tocOpen; tocPop.setAttribute('data-open', tocOpen ? '1' : '0'); }
       if (btnToc) btnToc.setAttribute('data-active', tocOpen ? '1' : '0');
     };
     const setActiveChapter = (idx) => {
       activeIdx = Math.max(0, Math.min(idx, Math.max(0, tocEntries.length - 1)));
       [popBtns, mmTicks, mmPopBtns].forEach((arr) => arr.forEach((n, i) => n.setAttribute('data-active', i === activeIdx ? '1' : '0')));
-      if (btnToc && tocEntries[activeIdx]) {
-        const lbl = tocEntries[activeIdx].text;
-        btnToc.textContent = `${tr('mdToc')} · ${lbl.length > 14 ? lbl.slice(0, 14) + '…' : lbl}`;
-        btnToc.title = lbl;
-      }
+      if (btnToc && tocEntries[activeIdx]) { btnToc.title = `${tr('mdToc')} · ${tocEntries[activeIdx].text}`; btnToc.setAttribute('aria-label', btnToc.title); }
     };
     const jumpToHeading = (item, idx) => {
       setActiveChapter(idx);
@@ -420,11 +408,12 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
     };
 
     if (tocEntries.length >= 2) {
-      btnToc = el('button', 'wb-btn wb-md-toc-btn', tr('mdToc'));
-      btnToc.type = 'button';
+      btnToc = mkIconBtn('toc', tr('mdToc'));
+      btnToc.className = 'wb-btn wb-icon-btn wb-md-toc-btn';
       btnToc.onclick = (e) => { e?.stopPropagation?.(); setTocOpen(!tocOpen); };
       tocPop = el('nav', 'wb-md-toc-pop');
       tocPop.hidden = true;
+      tocPop.setAttribute('data-open', '0');
       minimapEl = el('aside', 'wb-md-minimap');
       minimapEl.hidden = true;
       const mmPop = el('nav', 'wb-md-minimap-pop');
@@ -442,14 +431,16 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
       setActiveChapter(0);
     }
 
-    const btnWidth = el('button', 'wb-btn', widthMode === 'full' ? tr('narrowWidth') : tr('fullWidth'));
-    btnWidth.type = 'button';
+    const btnWidth = mkIconBtn('width', widthMode === 'full' ? tr('narrowWidth') : tr('fullWidth'));
     btnWidth.hidden = true;
     const syncResponsive = () => {
       const sw = Number(shell.clientWidth || (typeof window !== 'undefined' ? window.innerWidth : 0)) || 0;
       const cw = Number(canvas.clientWidth) || 680;
       btnWidth.hidden = !(sw > 960 && mode === 'read');
-      btnWidth.textContent = widthMode === 'full' ? tr('narrowWidth') : tr('fullWidth');
+      const wLabel = widthMode === 'full' ? tr('narrowWidth') : tr('fullWidth');
+      btnWidth.title = wLabel;
+      btnWidth.setAttribute('aria-label', wLabel);
+      btnWidth.setAttribute('data-active', widthMode === 'full' ? '1' : '0');
       if (minimapEl) minimapEl.hidden = !(mode === 'read' && widthMode === 'centered' && sw >= 1280 && (sw - cw) >= 440);
     };
     const toggleWidth = () => {
@@ -475,13 +466,12 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
     btnSource.onclick = () => setMode('source');
     seg.append(btnRead, btnSource);
 
-    const btnCopy = el('button', 'wb-btn', tr('copyText'));
-    btnCopy.type = 'button';
+    const btnCopy = mkIconBtn('copy', tr('copyText'));
     btnCopy.onclick = () => void copyPlainText(srcText);
     if (btnToc) toolsEl.appendChild(btnToc);
     toolsEl.append(seg, btnWidth, btnCopy);
     if (state.embed === 'aux' && state.path && typeof onOpenExternal === 'function') {
-      const btnEdit = el('button', 'wb-btn', tr('openEditor')); btnEdit.type = 'button'; btnEdit.onclick = () => onOpenExternal(); toolsEl.appendChild(btnEdit);
+      const btnEdit = mkIconBtn('external', tr('openEditor')); btnEdit.onclick = () => onOpenExternal(); toolsEl.appendChild(btnEdit);
     }
     if (state.truncated && state.nextOffset > 0 && typeof loadMoreFn === 'function') {
       const btnMore = el('button', 'wb-btn', tr('loadMore')); btnMore.type = 'button'; btnMore.onclick = () => void loadMoreFn(btnMore); toolsEl.appendChild(btnMore);

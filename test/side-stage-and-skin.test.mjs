@@ -103,7 +103,7 @@ function createWave2Env(lang = 'zh-CN') {
   return { doc, win, mk: (t) => doc.createElement(t) };
 }
 
-test('1. M2/M6/M5 hygiene: 11-locale completeness (0 CJK in non-CJK, 0 yue), CSS pure ASCII/0 :has/0 cold-blue, <=800 lines / 40KB, 0 innerHTML/browser-occluder', () => {
+test('1. M2/M6/M5 hygiene: 11-locale completeness, CSS pure ASCII/0 :has/0 cold-blue, CleanShot X spotlight & A1 retired pod, <=800 lines / 40KB, 0 innerHTML/browser-occluder/role-dialog', () => {
   assert.deepEqual([...ssI18n.SUPPORTED_LOCALES], CANONICAL_11_LOCALES);
   assert.equal(ssI18n.DICT.yue, undefined);
   assert.equal(ssI18n.normalizeLang('yue'), 'zh-CN');
@@ -132,6 +132,18 @@ test('1. M2/M6/M5 hygiene: 11-locale completeness (0 CJK in non-CJK, 0 yue), CSS
     assert.equal(/#b6ceff|#dce6ff/i.test(css), false);
   }
 
+  // Round 2 A1/A2/CleanShot X CSS invariants
+  assert.equal(ssStyles.SIDE_STAGE_CSS.includes('.ag-ss-pod'), false, 'A1 retired .ag-ss-pod must be removed from CSS');
+  assert.equal(ssStyles.SIDE_STAGE_CSS.includes('.ag-ss-hole-slot'), false, 'A1 retired .ag-ss-hole-slot must be removed from CSS');
+  assert.equal(ssStyles.SIDE_STAGE_CSS.includes('.ag-ss-main-tab'), false, 'A1 retired .ag-ss-main-tab must be removed from CSS');
+  assert.ok(ssStyles.SIDE_STAGE_CSS.includes('width:26px;height:26px') && ssStyles.SIDE_STAGE_CSS.includes('background:transparent'), 'A2 strip capture button must be 26x26 frameless icon');
+  assert.ok(ssStyles.SIDE_STAGE_CSS.includes('box-shadow:0 0 0 9999px rgba(0,0,0,.36)'), 'Capture must use CleanShot X cutout spotlight shadow');
+  assert.ok(ssStyles.SIDE_STAGE_CSS.includes('prefers-reduced-motion:reduce'), 'Side stage CSS must honor prefers-reduced-motion');
+
+  // Hard invariant: side-stage-capture.js must NEVER set role="dialog" (triggers 2.39.0 Browser Hole blackout)
+  const capSrc = fs.readFileSync(SS_CAPTURE_PATH, 'utf8');
+  assert.equal(/setAttribute\(\s*['"]role['"]\s*,\s*['"]dialog['"]\s*\)/.test(capSrc), false, 'Capture layer MUST NOT set role="dialog"');
+
   const newFiles = [SS_I18N_PATH, SS_STYLES_PATH, SS_CAPTURE_PATH, SS_CLIENT_PATH, NS_STYLES_PATH, NS_CLIENT_PATH, ART_POLISH_PATH];
   assertFileHygiene(newFiles);
   for (const abs of newFiles) {
@@ -145,7 +157,7 @@ test('1. M2/M6/M5 hygiene: 11-locale completeness (0 CJK in non-CJK, 0 yue), CSS
   }
 });
 
-test('2. M2 Side Stage: dual-pane zero-intrusion, fullscreen equal-tab & floating pod, Browser Hole 72px/28px sibling slot (0 occluder), and visual capture -> shared basket', async () => {
+test('2. M2 Side Stage Round 2: A1 retired pod/pills, A2 media routing (hidden on plain MD, 1 frameless 26px icon on visual surfaces), CleanShot X spotlight (0 role=dialog) -> shared basket', async () => {
   const { doc, win, mk } = createWave2Env('zh-CN');
   const basket = basketMod.createAnnotationBasket({ win, doc });
   win.__agPrismAnnotationBasket = basket;
@@ -154,49 +166,27 @@ test('2. M2 Side Stage: dual-pane zero-intrusion, fullscreen equal-tab & floatin
   win.__agPrismSideStageIcons = ssStyles.ICONS;
   win.__agPrismSideStageCapture = ssCapture;
 
-  const composerCalls = [];
-  let sendClicks = 0;
-  let exitClicks = 0;
-  const fakeEditor = mk('div');
-  fakeEditor.setAttribute('contenteditable', 'true');
-  const fakeSend = mk('button');
-  fakeSend.setAttribute('data-testid', 'input-send-button');
-  fakeSend.click = () => { sendClicks++; };
-  const inputBox = mk('div');
-  inputBox.setAttribute('data-testid', 'agent-input-box');
-  inputBox.appendChild(fakeEditor);
-  inputBox.appendChild(fakeSend);
-  doc.body.appendChild(inputBox);
-
-  win.__agPrismComposerDraftsDom = {
-    findComposer: () => ({ rootEl: inputBox, editor: fakeEditor }),
-    writeEditorPlainText: (w, d, ed, txt) => {
-      assert.equal(w, win, 'writeEditorPlainText 1st arg must be win');
-      assert.equal(d, doc, 'writeEditorPlainText 2nd arg must be doc');
-      assert.equal(ed, fakeEditor, 'writeEditorPlainText 3rd arg must be editor');
-      composerCalls.push(txt);
-      return true;
-    },
-  };
-
   const sheet = mk('div');
   sheet.className = 'agy-sheet';
   const sidebarRow = mk('div');
   sidebarRow.setAttribute('data-testid', 'conversation-row-sidebar');
   sidebarRow.setAttribute('data-selected', 'true');
-  sidebarRow.textContent = '生成视觉设计提示词Ctrl+4';
+  sidebarRow.textContent = '视觉预览评审Ctrl+4';
   doc.body.appendChild(sidebarRow);
+
   const focusScope = mk('div');
   focusScope.setAttribute('data-side-panel-focus-scope', 'true');
   const strip = mk('div');
   strip.setAttribute('data-side-panel-strip', '1');
   const hostTab = mk('button');
   hostTab.textContent = 'Preview Tab';
-  const exitTrigger = mk('button');
-  exitTrigger.setAttribute('data-testid', 'toggle-maximize-pane');
-  exitTrigger.click = () => { exitClicks++; };
+  const nativeRightGroup = mk('div');
+  const maxToggle = mk('button');
+  maxToggle.setAttribute('data-testid', 'toggle-maximize-pane');
+  nativeRightGroup.appendChild(maxToggle);
   strip.appendChild(hostTab);
-  strip.appendChild(exitTrigger);
+  strip.appendChild(nativeRightGroup);
+
   const panelBody = mk('div');
   panelBody.setAttribute('data-side-panel-body', '1');
   focusScope.appendChild(strip);
@@ -206,89 +196,100 @@ test('2. M2 Side Stage: dual-pane zero-intrusion, fullscreen equal-tab & floatin
 
   const ctl = ssClient.createSideStageController({ win, doc, basket });
   try {
-    // Normal dual-pane mode -> strictly 0 injected controls
+    // Dual-pane mode -> strictly 0 injected strip controls
     assert.equal(ctl.isMaximized(), false);
-    assert.equal(strip.querySelector('[data-ag-ss-act="main-tab"]'), null);
-    assert.equal(doc.querySelector('[data-ag-ss-pod="1"]'), null);
+    assert.equal(strip.querySelector('[data-ag-ss-act="annotate"]'), null);
 
-    // Enter pure DOM fullscreen
+    // Enter fullscreen on plain-text Markdown Artifact -> A1 retired (0 pod/exit/main-tab) & A2 yields strip to native blue + comments!
+    const artView = mk('div');
+    artView.setAttribute('data-testid', 'artifact-view');
+    const mdRoot = mk('div');
+    mdRoot.setAttribute('data-markdown-root', '1');
+    const p = mk('p'); p.textContent = 'Plain markdown body';
+    mdRoot.appendChild(p);
+    artView.appendChild(mdRoot);
+    panelBody.appendChild(artView);
+
     sheet.setAttribute('data-side-panel-maximized', 'true');
     ctl.syncStageNow();
     assert.equal(ctl.isMaximized(), true);
     assert.equal(basket.getOwnerCount(), 1);
+    assert.equal(ctl.isVisualCaptureSurface(), false, 'Plain-text MD Artifact must not claim strip capture icon');
+    assert.equal(strip.querySelector('[data-ag-ss-act="annotate"]'), null, 'Plain-text MD strip must stay 100% pure native');
+    assert.equal(strip.querySelector('[data-ag-ss-act="main-tab"]'), null, 'A1 retired main-tab must never mount');
+    assert.equal(strip.querySelector('[data-ag-ss-act="exit-fullscreen"]'), null, 'A1 retired duplicate exit pill must never mount');
+    assert.equal(strip.querySelector('[data-ag-ss-act="toggle-pod"]'), null, 'A1 retired mini pod toggle must never mount');
+    assert.equal(doc.querySelector('[data-ag-ss-pod="1"]'), null, 'A1 retired mini pod must never mount');
+    assert.equal(doc.querySelector('[data-ag-ss-hole-slot="1"]'), null, 'A1 retired hole slot must never mount');
 
-    const mainTab = strip.querySelector('[data-ag-ss-act="main-tab"]');
-    const exitBtn = strip.querySelector('[data-ag-ss-act="exit-fullscreen"]');
-    assert.ok(mainTab && exitBtn, 'Fullscreen strip must mount main-tab and exit button');
-    assert.equal(mainTab.querySelector('.ag-ss-main-lbl')?.textContent, '生成视觉设计提示词', 'Main chat title must strip trailing Ctrl+4 shortcut text');
-    assert.equal(strip.children[0], mainTab, 'Main chat tab capsule must sit leftmost');
-    mainTab.click();
-    assert.equal(exitClicks, 1, 'Clicking main chat capsule must trigger toggle-maximize-pane');
+    // Even on plain-text MD, context menu can invoke startCapture() on demand!
+    assert.equal(ctl.startCapture(), true, 'startCapture() must remain callable on demand');
+    assert.ok(doc.querySelector('[data-ag-ss-capture="1"]'));
+    ctl.closeCapture();
+    assert.equal(doc.querySelector('[data-ag-ss-capture="1"]'), null);
 
-    // Mini pod default off -> toggle on floats in portal with prism-reflect bottom
-    assert.equal(doc.querySelector('[data-ag-ss-pod="1"]'), null);
-    strip.querySelector('[data-ag-ss-act="toggle-pod"]').click();
-    const floatPod = doc.querySelector('.ag-ss-pod.is-float');
-    assert.ok(floatPod, 'Pure DOM fullscreen must float mini pod in portal');
-    assert.equal(floatPod.getAttribute('data-ag-cs-prism-box'), '1');
-    assert.equal(floatPod.getAttribute('data-ag-cs-prism-reflect'), 'bottom');
-
-    // Idle pod follow-up submission
-    const inp = floatPod.querySelector('[data-ag-ss-input="1"]');
-    inp.value = '把导航栏间距再收紧 4px';
-    floatPod.querySelector('[data-ag-ss-act="send-followup"]').click();
-    await new Promise((r) => setTimeout(r, 30));
-    assert.deepEqual(composerCalls, ['把导航栏间距再收紧 4px']);
-    assert.equal(sendClicks, 1);
-
-    // Browser Hole mode -> flex-sibling 72px slot at end of focus-scope (0 data-browser-occluder!)
+    // Switch to visual surface (Browser Hole) -> mounts single 26x26 frameless micro-icon directly BEFORE toggle-maximize-pane
     doc.body.setAttribute('data-has-browser-hole', 'true');
     ctl.syncStageNow();
-    assert.equal(doc.querySelector('.ag-ss-pod.is-float'), null, 'Floating pod must unmount under Browser Hole');
-    const slot = focusScope.querySelector('[data-ag-ss-hole-slot="1"]');
-    assert.ok(slot, 'Browser Hole mode must mount flex-sibling .ag-ss-hole-slot');
-    assert.equal(slot.parentNode, focusScope, 'Slot must be direct child of [data-side-panel-focus-scope="true"]');
-    assert.equal(focusScope.children[focusScope.children.length - 1], slot, 'Slot must be flex sibling after [data-side-panel-body]');
+    assert.equal(ctl.isVisualCaptureSurface(), true);
+    const capBtn = strip.querySelector('[data-ag-ss-act="annotate"]');
+    assert.ok(capBtn, 'Browser Hole visual surface must mount 1 frameless capture icon');
+    assert.equal(capBtn.className, 'ag-ss-icon-btn');
+    assert.equal(capBtn.textContent, '', 'Capture button must be pure linear micro-icon with 0 text');
+    assert.ok(capBtn.querySelector('svg'), 'Capture icon must render SVG');
+    assert.equal(nativeRightGroup.children.indexOf(capBtn), nativeRightGroup.children.indexOf(maxToggle) - 1, 'Capture icon must sit immediately left of toggle-maximize-pane');
     assert.equal(doc.querySelector('[data-browser-occluder]'), null, 'MUST NEVER stamp data-browser-occluder');
 
-    // Collapse to 28px bar & re-expand
-    slot.querySelector('[data-ag-ss-act="collapse-slot"]').click();
-    assert.equal(slot.classList.contains('is-collapsed'), true);
-    slot.querySelector('[data-ag-ss-act="expand-slot"]').click();
-    assert.equal(slot.classList.contains('is-collapsed'), false);
-
-    // Visual box annotation -> drag box -> save note -> shared annotation basket receives visual-box ①
-    strip.querySelector('[data-ag-ss-act="annotate"]').click();
+    // Open CleanShot X visual capture -> 0 role="dialog", cutout spotlight activates during drag & clears on commit
+    capBtn.click();
     const capLayer = doc.querySelector('[data-ag-ss-capture="1"]');
     assert.ok(capLayer, 'Capture overlay must open');
+    assert.equal(capLayer.getAttribute('role'), null, 'Capture layer MUST NOT set role="dialog" (prevents 2.39.0 pitch-black blackout)');
+    assert.equal(capLayer.classList.contains('has-spotlight'), false, 'Pre-drag layer stays light ambient without spotlight');
+
     capLayer.dispatchEvent(new win.Event('pointerdown', { button: 0, clientX: 120, clientY: 140 }));
+    assert.equal(capLayer.classList.contains('has-spotlight'), true, 'Dragging activates CleanShot X spotlight mode');
+    const draftBox = capLayer.querySelector('.ag-ss-cap-box');
+    assert.equal(draftBox.classList.contains('is-spotlight'), true, 'Active box casts cutout spotlight');
     win.dispatchEvent(new win.Event('pointermove', { clientX: 320, clientY: 260 }));
     win.dispatchEvent(new win.Event('pointerup', { clientX: 320, clientY: 260 }));
+
     const ta = capLayer.querySelector('.ag-ss-cap-ta');
     assert.ok(ta, 'Dragging a box must open inline note editor');
     ta.value = '按钮对比度偏低';
     capLayer.querySelector('[data-ag-ss-cap-save="1"]').click();
+
+    assert.equal(capLayer.classList.contains('has-spotlight'), false, 'Committed box clears layer spotlight for box #2');
+    assert.equal(draftBox.classList.contains('is-spotlight'), false, 'Committed box removes 9999px spotlight shadow');
 
     const items = basket.list();
     assert.equal(items.length, 1);
     assert.equal(items[0].kind, 'visual-box');
     assert.equal(items[0].badge, '①');
     assert.equal(items[0].note, '按钮对比度偏低');
-    assert.ok(doc.querySelector('.ag-ab-dock'), 'Shared M2/M3 basket dock must render for visual-box annotation');
+    assert.ok(doc.querySelector('.ag-ab-dock'), 'Shared M2/M3 basket dock must render above capture layer');
 
-    // P1-1 regression: hot-disabling sideStage must unmount <style> & release basket ownership, and re-enabling with boolean true restores miniPod
+    // Non-browser-hole visual surfaces: iframe / standalone img / diff-view also route true
+    doc.body.removeAttribute('data-has-browser-hole');
+    artView.remove();
+    const imgPreview = mk('img');
+    panelBody.appendChild(imgPreview);
+    ctl.syncStageNow();
+    assert.equal(ctl.isVisualCaptureSurface(), true, 'Standalone image preview must show capture icon');
+
+    // Hot-disabling sideStage unmounts <style> & releases basket; re-enabling with legacy sideStageMiniPod:true stays A1-clean (0 pod)
     ctl.sync({ sideStage: 'off' });
     assert.equal(doc.getElementById(ssStyles.STYLE_ID), null, 'sync({ sideStage: "off" }) must remove #ag-prism-side-stage-css');
     assert.equal(basket.getOwnerCount(), 0, 'sync({ sideStage: "off" }) must release side-stage basket ref');
     ctl.sync({ sideStage: 'on', sideStageMiniPod: true });
     assert.ok(doc.getElementById(ssStyles.STYLE_ID), 'Re-enabling sideStage must remount style');
     assert.equal(basket.getOwnerCount(), 1, 'Re-enabling sideStage must re-acquire basket ref');
-    assert.ok(focusScope.querySelector('[data-ag-ss-hole-slot="1"]'), 'sideStageMiniPod: true must activate slot');
+    assert.equal(doc.querySelector('[data-ag-ss-pod="1"]'), null, 'Legacy sideStageMiniPod:true must remain harmless no-op after A1 retirement');
   } finally {
     ctl.destroy();
   }
   assert.equal(basket.getOwnerCount(), 0, 'destroy() must release side-stage basket ref');
-  assert.equal(doc.querySelector('[data-ag-ss-hole-slot="1"]'), null);
+  assert.equal(strip.querySelector('[data-ag-ss-act="annotate"]'), null);
 });
 
 test('3. M6 Native Skin covers all 3 Tier-A native areas via --ag-prism-* tokens with clean lifecycle and 0 style.css bloat', () => {

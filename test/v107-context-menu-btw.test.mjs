@@ -1206,3 +1206,52 @@ test('15. P1-4 regressions: pre-quote duplicate guard never false-blocks <p>/<br
   assert.equal(reactChangeEvents, 2, 'React controlled onChange must fire on each input event');
   ctl.destroy();
 });
+
+test('16. Round 2: getCascadeId ancestor fallback and triggerBtw quote polling when draft queue is not consumed', async () => {
+  const env = createMockEnv({ pathname: '/workspace' });
+  const dispatched = [];
+  const anc = env.makeEl('div', { attrs: { 'data-cascade-id': 'cid-from-ancestor' } });
+  const inner = env.makeEl('p', { text: 'Clicked paragraph' });
+  anc.appendChild(inner);
+  env.rootEl.appendChild(anc);
+
+  env.convView.__reactFiber$k = {
+    memoizedProps: {
+      value: {
+        store: {
+          dispatch(action) {
+            dispatched.push(action);
+            if (action.type === 'sidePanelV2/setContent' && !env.doc.querySelector('[data-testid="side-question-panel"]')) {
+              const panel = env.makeEl('div', { attrs: { 'data-testid': 'side-question-panel' } });
+              const sideEd = env.makeEl('div', { attrs: { contenteditable: 'true', 'data-lexical-editor': 'true' } });
+              panel.appendChild(sideEd);
+              env.rootEl.appendChild(panel);
+            }
+          },
+          getState() { return {}; },
+        },
+      },
+    },
+  };
+
+  let writtenText = '';
+  const fakeDraftDom = {
+    readEditorPlainText: (el) => el.textContent || '',
+    writeEditorPlainText: (_w, _d, el, txt) => { el.textContent = txt; writtenText = txt; return true; },
+  };
+  const ctl = ctxMenuMod.createContextMenuController({
+    doc: env.doc, win: env.win, nav: env.nav, loc: env.loc,
+    stepDelayMs: 5, draftDom: fakeDraftDom,
+  });
+
+  const res = ctl.triggerBtw('Quote line A\nQuote line B', inner);
+  assert.equal(res.ok, true);
+  assert.equal(res.cascadeId, 'cid-from-ancestor');
+  assert.ok(dispatched.some((a) => a.type === 'sideQuestion/enqueueDraftSideQuestionQuote'));
+
+  // Flush initial rAF poll, then wait for 40ms poll tick so side-question-panel editor gets quoted fallback text cleanly
+  env.flushRafs();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.match(writtenText, /^> Quote line A\n> Quote line B\n\n$/);
+  ctl.destroy();
+});

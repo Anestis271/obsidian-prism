@@ -8,8 +8,9 @@
   const STYLE_ID = 'ag-prism-ctx-menu-css';
 
   const CONTEXT_MENU_CSS = [
-    '@keyframes ag-cm-pop{from{opacity:0;transform:scale(.965) translate3d(0,3px,0);}to{opacity:1;transform:scale(1) translate3d(0,0,0);}}',
-    '@keyframes ag-cm-pop-up{from{opacity:0;transform:scale(.965) translate3d(0,5px,0);}to{opacity:1;transform:scale(1) translate3d(0,0,0);}}',
+    '@keyframes ag-cm-pop{from{opacity:0;transform:scale3d(.965,.965,1) translate3d(0,3px,0);}to{opacity:1;transform:scale3d(1,1,1) translate3d(0,0,0);}}',
+    '@keyframes ag-cm-pop-up{from{opacity:0;transform:scale3d(.965,.965,1) translate3d(0,5px,0);}to{opacity:1;transform:scale3d(1,1,1) translate3d(0,0,0);}}',
+    '@keyframes ag-cm-out{from{opacity:1;transform:scale3d(1,1,1);}to{opacity:0;transform:scale3d(.97,.97,1);}}',
     'html[data-ag-cs-style]{',
     '& :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu){',
     'position:fixed;z-index:9993;box-sizing:border-box;min-width:228px;max-width:292px;padding:6px !important;',
@@ -19,8 +20,9 @@
     'box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover) !important;',
     'color:var(--ag-prism-text-primary) !important;font-family:var(--font-sans,system-ui,sans-serif) !important;',
     'font-size:13px !important;line-height:1.35 !important;user-select:none;outline:0;pointer-events:auto;',
-    'display:flex;flex-direction:column;gap:2px;contain:layout style;animation:ag-cm-pop .14s var(--ag-ease-out,ease-out) both;}',
+    'display:flex;flex-direction:column;gap:2px;contain:layout style;will-change:opacity,transform;animation:ag-cm-pop .16s cubic-bezier(.16,1,.3,1) both;}',
     '& .ag-cs-ctx-menu[data-ag-ctx-dir="up"]{animation-name:ag-cm-pop-up;}',
+    '& :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu)[data-closing="1"]{pointer-events:none;animation:ag-cm-out .11s cubic-bezier(.4,0,1,1) forwards;}',
     '& .ag-cs-ctx-submenu{z-index:9994;min-width:196px;max-width:260px;}',
     '& .ag-cs-ctx-rail{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:4px;padding:2px 2px 3px;}',
     '& .ag-cs-ctx-rail-btn{',
@@ -90,19 +92,31 @@
     eye: ['M2 12s3-7 10-7 10 7 10 7-3 7-10 7-10-7-10-7z', 'M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6z'],
     chev: ['M9 18l6-6-6-6'],
     btw: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
+    capture: ['M4 8V5a1 1 0 0 1 1-1h3', 'M16 4h3a1 1 0 0 1 1 1v3', 'M20 16v3a1 1 0 0 1-1 1h-3', 'M8 20H5a1 1 0 0 1-1-1v-3', 'M9 9h6v6H9z'],
     diff: ['M7 16V4m0 0L3 8m4-4l4 4', 'M17 8v12m0 0l4-4m-4 4l-4-4'],
     share: ['M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7', 'M16 6l-4-4-4 4', 'M12 2v13'],
     slash: ['M7 20l10-16'],
     trash: ['M3 6h18', 'M8 6V4h8v2', 'M6 6l1 14h10l1-14'],
   };
 
+  const ICON_RULES = [
+    [/paste/i, 'clipboard'], [/copy/i, 'copy'], [/fork/i, 'git-fork'], [/diff/i, 'diff'], [/quote/i, 'quote'], [/btw/i, 'btw'],
+    [/capture/i, 'capture'], [/source/i, 'togglePreviewSource'], [/external|openlink/i, 'openExternal'], [/toc/i, 'toc'],
+    [/width/i, 'widthToggle'], [/exitfull/i, 'exitFullscreen'], [/export/i, 'exportMd'], [/markdown/i, 'markdown'],
+    [/save/i, 'save'], [/share/i, 'share'], [/lightbox/i, 'eye'], [/link/i, 'link'], [/slash|compact|learn|grill/i, 'slash'],
+    [/plan/i, 'plan'], [/delete|clear|close/i, 'trash'], [/fullscreen|maximize/i, 'maximize'], [/new/i, 'plus'],
+  ];
+  const inferIcon = (id, ex, map) => (ex && map?.[ex] ? ex : ICON_RULES.find(([r]) => r.test(id))?.[1] || 'sparkle');
+
   G.__agPrismContextMenuCss = CONTEXT_MENU_CSS;
   G.__agPrismContextMenuStyleId = STYLE_ID;
   G.__agPrismContextMenuIcons = ICONS;
+  G.__agPrismContextMenuInferIcon = inferIcon;
   if (typeof window !== 'undefined' && window && window !== G) {
     window.__agPrismContextMenuCss = CONTEXT_MENU_CSS;
     window.__agPrismContextMenuStyleId = STYLE_ID;
     window.__agPrismContextMenuIcons = ICONS;
+    window.__agPrismContextMenuInferIcon = inferIcon;
   }
-  if (typeof module === 'object' && module.exports) module.exports = { STYLE_ID, CONTEXT_MENU_CSS, ICONS };
+  if (typeof module === 'object' && module.exports) module.exports = { STYLE_ID, CONTEXT_MENU_CSS, ICONS, inferIcon };
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

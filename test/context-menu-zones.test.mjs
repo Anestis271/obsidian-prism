@@ -497,3 +497,82 @@ test('7. Global 0-duplicate quickActions vs items across all 4 zones & MD aux 4-
   assert.equal(wsSpec.items.some((i) => i.id === 'togglePreviewSource'), true);
   assert.equal(wsSpec.items.some((i) => i.id === 'openExternal'), true);
 });
+
+test('Round 2: aux-image priority, real PNG copy/save/lightbox, zero shareCard on images, and Zero-Guess Icon Rail', async () => {
+  const { doc, root } = makeDoc();
+  doc.createElement = (t) => makeNode(t);
+  let lightboxArgs = null;
+  let clipItems = null;
+  let fetched = 0;
+  let savedImg = 0;
+  const fakeWin = {
+    navigator: {
+      clipboard: {
+        async write(items) { clipItems = items; },
+      },
+    },
+    ClipboardItem: class ClipboardItem { constructor(map) { this.map = map; } },
+    fetch: async () => { fetched++; return { ok: true, blob: async () => ({ type: 'image/png', size: 12 }) }; },
+    __agPrismGalleryLightbox: { openSingle: (args) => { lightboxArgs = args; return true; } },
+    __agPrismComposerDraftsDom: {
+      async findActiveComposerEditor() { return { target: 'floating', editor: makeNode('textarea', { value: '' }), rootEl: root }; },
+      readEditorPlainText: (ed) => ed.value || '',
+      writeEditorPlainText: (_w, _d, ed, txt) => { ed.value = txt; return true; },
+    },
+  };
+  const zones = loadZones();
+
+  // Zone 4 aux-image MUST win over Zone 1 image when inside [data-side-panel-body="1"]
+  const auxBody = makeNode('div', { 'data-side-panel-body': '1' });
+  const auxImg = makeNode('img', { src: 'data:image/png;base64,AAAA', alt: 'Chart' });
+  auxBody.appendChild(auxImg);
+  root.appendChild(auxBody);
+  const auxCtx = zones.detectContextZone(auxImg, '', { doc, win: fakeWin });
+  assert.equal(auxCtx.zone, 'aux');
+  assert.equal(auxCtx.kind, 'aux-image');
+
+  const toasts = [];
+  const fakeShare = {
+    async copyImageToClipboard(_el, src, opts) {
+      await fakeWin.navigator.clipboard.write([new fakeWin.ClipboardItem({ 'image/png': src })]);
+      opts?.onToast?.('Copied PNG', 'ok');
+      return { ok: true };
+    },
+    async saveImageToFile() { savedImg++; return { ok: true, filename: 'chart.png' }; },
+  };
+  const env = { doc, win: fakeWin, share: fakeShare, cfg: { language: 'zh-CN' }, onToast: (m, t) => toasts.push({ m, t }) };
+
+  const auxImgSpec = zones.buildMenuSpec(auxCtx, env);
+  assert.equal(auxImgSpec.items.some((i) => i.id === 'shareCard'), false, 'aux-image must NOT show shareCard');
+  assert.equal(auxImgSpec.items.some((i) => i.id === 'copyImage'), true);
+  assert.equal(auxImgSpec.items.some((i) => i.id === 'saveImage'), true);
+  assert.equal(auxImgSpec.items.some((i) => i.id === 'openImageLightbox'), true);
+
+  // Conversation Zone 1 image also hides shareCard & opens lightbox
+  const conv = makeNode('div', { 'data-testid': 'conversation-view' });
+  const convImg = makeNode('img', { src: 'https://example.com/a.png', alt: 'Diagram' });
+  conv.appendChild(convImg);
+  root.appendChild(conv);
+  const convImgCtx = zones.detectContextZone(convImg, '', { doc, win: fakeWin });
+  assert.equal(convImgCtx.zone, 'conversation');
+  assert.equal(convImgCtx.kind, 'image');
+  const convImgSpec = zones.buildMenuSpec(convImgCtx, env);
+  assert.equal(convImgSpec.items.some((i) => i.id === 'shareCard'), false, 'conversation image must NOT show shareCard');
+
+  await auxImgSpec.items.find((i) => i.id === 'copyImage').run();
+  assert.equal(clipItems.length, 1);
+  await auxImgSpec.items.find((i) => i.id === 'saveImage').run();
+  assert.equal(savedImg, 1);
+  auxImgSpec.items.find((i) => i.id === 'openImageLightbox').run();
+  assert.equal(lightboxArgs?.src, 'data:image/png;base64,AAAA');
+
+  // Zero-Guess Icon Rail: no btw/quote in rail; askBtw uses icon 'btw'; blank MD exposes startCapture
+  const msgSpec = zones.buildMenuSpec({ zone: 'conversation', kind: 'message-bubble', selectedText: 'hello world', target: conv }, env);
+  assert.equal(msgSpec.quickActions.some((q) => q.id === 'btw' || q.id === 'askBtw' || q.id === 'quote' || q.id === 'plan'), false);
+  const btwRow = msgSpec.items.find((i) => i.id === 'askBtw');
+  assert.equal(btwRow?.icon, 'btw');
+  assert.equal(msgSpec.items.some((i) => i.id === 'quote'), true);
+  const mdSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-preview', isWorkbenchMd: true, markdownText: '# Doc', target: auxBody }, env);
+  assert.equal(mdSpec.items.some((i) => i.id === 'startCapture'), true);
+  assert.equal(fetched, 0);
+});

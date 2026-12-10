@@ -447,3 +447,41 @@ test('M5 Hygiene & Law 2 ceilings across all new/edited workbench modules', () =
   const svgSafeLines = fs.readFileSync(path.join(ROOT, 'vendor/omni-viewer/workbench-svg-safe.mjs'), 'utf8').split('\n').length;
   assert.ok(svgSafeLines <= 800, 'workbench-svg-safe.mjs untouched');
 });
+
+test('M6 Round 2: 300Hz GPU TOC/minimap popover transitions and frameless 26x26 wb-icon-btn controls', () => {
+  assert.ok(WORKBENCH_CSS.includes('cubic-bezier(0.16, 1, 0.3, 1) 150ms'), 'TOC/minimap CSS must use 150ms hover intent delay');
+  assert.ok(WORKBENCH_CSS.includes('cubic-bezier(0.16, 1, 0.3, 1)'), 'TOC/minimap CSS must use GPU enter easing');
+  assert.ok(/\.wb-icon-btn\s*\{[^}]*width:\s*26px;\s*min-width:\s*26px;\s*height:\s*26px/.test(WORKBENCH_CSS), 'frameless wb-icon-btn must be 26x26');
+  assert.equal(/\.wb-md-toc-pop[^{]*display\s*:\s*none/i.test(WORKBENCH_CSS), false, 'no display:none hard switch on TOC popover');
+  assert.equal(/\.wb-md-minimap-pop[^{]*display\s*:\s*none/i.test(WORKBENCH_CSS), false, 'no display:none hard switch on minimap popover');
+
+  const doc = createMiniDom();
+  const prevDoc = globalThis.document;
+  globalThis.document = doc;
+  try {
+    const h = makeHelpers(doc);
+    const mdApi = createWorkbenchMdStage(h);
+    const toolsEl = doc.createElement('div');
+    const stageEl = doc.createElement('div');
+    const mdSample = '# Title\n\n## Alpha\n\nBody\n';
+    const cleanup = mdApi.mountMarkdownStage({
+      rawText: mdSample,
+      ext: '.md',
+      state: { meta: { size: mdSample.length }, truncated: false, nextOffset: 0 },
+      toolsEl,
+      stageEl,
+      setMetaPills: h.setMetaPills,
+    });
+    const iconBtns = toolsEl.querySelectorAll('.wb-icon-btn');
+    assert.ok(iconBtns.length >= 2, 'Markdown toolbar must mount frameless 26x26 .wb-icon-btn controls');
+    assert.ok(iconBtns.every((b) => b.querySelector('svg')), 'each wb-icon-btn must render an SVG icon');
+    const tocPop = stageEl.querySelector('.wb-md-toc-pop');
+    assert.ok(tocPop);
+    assert.equal(tocPop.getAttribute('data-open'), '0');
+    toolsEl.querySelector('.wb-md-toc-btn').click();
+    assert.equal(tocPop.getAttribute('data-open'), '1');
+    cleanup.destroy?.();
+  } finally {
+    globalThis.document = prevDoc;
+  }
+});

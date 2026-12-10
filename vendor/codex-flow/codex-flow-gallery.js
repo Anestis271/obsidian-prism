@@ -554,14 +554,57 @@
       try { doc?.querySelectorAll?.('.ag-cf-gallery')?.forEach?.((n) => n.remove()); } catch {}
     }
 
-    return {
+    const apiObj = {
       syncTurns, collectTurnImages, openLightbox, closeLightbox, destroy,
       getStats: () => ({ trackedBlobs: trackedBlobs.size, cachedMedia: mediaCache.size, registeredMedia: registeredIds.size, lightboxOpen: Boolean(lightboxCleanup) }),
     };
+    const openSingleFromInst = (spec = {}) => {
+      const s = isStr(spec) ? { src: spec } : (spec || {});
+      const src = String(s.src || s.node?.currentSrc || s.node?.src || s.node?.getAttribute?.('src') || '').trim();
+      if (!src || dead) return false;
+      ensureFlowCss(doc, win);
+      openLightbox([{ fullUrl: src, thumbUrl: src, displayName: String(s.alt || s.node?.alt || safeBasename(src)), sourceEl: s.node || null }], 0);
+      return true;
+    };
+    activeLightboxOpener = openSingleFromInst;
+    return apiObj;
   }
 
-  const api = { createCodexFlowGallery, safeBasename, isLocalImagePath, MAX_VISIBLE_THUMBS, AUTO_EXPAND_RECENT_TURNS, MAX_THUMB_PIXELS };
+  let activeLightboxOpener = null;
+  function ensureFlowCss(doc, win) {
+    const css = win?.__agPrismCodexFlowCss || G.__agPrismCodexFlowCss;
+    const sid = win?.__agPrismCodexFlowStyleId || G.__agPrismCodexFlowStyleId || 'ag-prism-codex-flow-css';
+    if (!css || !doc?.createElement || doc.getElementById?.(sid)) return;
+    const st = markOwned(doc.createElement('style'));
+    st.id = sid; st.textContent = css;
+    (doc.head || doc.documentElement || doc.body)?.appendChild?.(st);
+  }
+  function openSingle(spec = {}) {
+    const s = isStr(spec) ? { src: spec } : (spec || {});
+    if (isFn(activeLightboxOpener) && activeLightboxOpener(s)) return true;
+    const win = s.win || (typeof window !== 'undefined' ? window : G);
+    const doc = s.doc || win?.document || (typeof document !== 'undefined' ? document : null);
+    const src = String(s.src || s.node?.currentSrc || s.node?.src || s.node?.getAttribute?.('src') || '').trim();
+    if (!doc || !src) return false;
+    ensureFlowCss(doc, win);
+    const inst = createCodexFlowGallery({ win, doc });
+    activeLightboxOpener = (next) => {
+      const n = isStr(next) ? { src: next } : (next || {});
+      const u = String(n.src || n.node?.currentSrc || n.node?.src || n.node?.getAttribute?.('src') || '').trim();
+      if (!u) return false;
+      inst.openLightbox([{ fullUrl: u, thumbUrl: u, displayName: String(n.alt || n.node?.alt || safeBasename(u)), sourceEl: n.node || null }], 0);
+      return true;
+    };
+    return activeLightboxOpener(s);
+  }
+
+  const lightboxApi = { openSingle };
+  const api = { createCodexFlowGallery, openSingle, safeBasename, isLocalImagePath, MAX_VISIBLE_THUMBS, AUTO_EXPAND_RECENT_TURNS, MAX_THUMB_PIXELS };
   G.__agPrismCodexFlowGallery = api;
-  if (typeof window !== 'undefined' && window && window !== G) window.__agPrismCodexFlowGallery = api;
+  G.__agPrismGalleryLightbox = lightboxApi;
+  if (typeof window !== 'undefined' && window && window !== G) {
+    window.__agPrismCodexFlowGallery = api;
+    window.__agPrismGalleryLightbox = lightboxApi;
+  }
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

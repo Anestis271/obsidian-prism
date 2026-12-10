@@ -32,7 +32,12 @@
     if (!el || el.hidden === true || el.isConnected === false) return false;
     var st = el.style;
     if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
-    return !closestSafe(el, '[hidden],.hidden');
+    if (closestSafe(el, '[hidden],.hidden')) return false;
+    if (isFn(el.getBoundingClientRect)) {
+      var rect = el.getBoundingClientRect();
+      if (rect && (rect.width <= 0 || rect.height <= 0)) return false;
+    }
+    return true;
   }
 
   function extractBlockPlainText(rootNode) {
@@ -188,6 +193,64 @@
 
   function findComposer(doc) { return findComposers(doc)[0] || null; }
 
+  var FLOATING_SEL = '[data-testid="aux-pane-floating-composer"]';
+  var FLOATING_TRIG = '[data-testid="aux-pane-floating-composer-trigger"]';
+  var NON_MAIN_EXCL = '[data-testid="side-question-panel"],[data-testid="subagent-tab-conversation"],[role="dialog"],[aria-modal="true"],[data-testid="ag-prism-dock-host"],[data-ag-owned="1"]';
+
+  function pickEditorIn(rootEl) {
+    return rootEl && isFn(rootEl.querySelector) ? rootEl.querySelector(ED_SEL) : null;
+  }
+
+  function findRawMainComposer(doc) {
+    if (!doc || !isFn(doc.querySelectorAll)) return null;
+    var roots = doc.querySelectorAll(ROOT_SEL);
+    for (var i = 0; i < roots.length; i++) {
+      var r = roots[i];
+      if (!r || closestSafe(r, NON_MAIN_EXCL)) continue;
+      var ed = pickEditorIn(r);
+      if (ed && !closestSafe(ed, NON_MAIN_EXCL)) return { rootEl: r, editor: ed };
+    }
+    return null;
+  }
+
+  async function findActiveComposerEditor(doc, win) {
+    if (!doc || !isFn(doc.querySelector)) return null;
+    var isMax = Boolean(doc.querySelector('.agy-sheet[data-side-panel-maximized="true"]'));
+    if (isMax) {
+      var fc = doc.querySelector(FLOATING_SEL);
+      var collapsed = Boolean(fc && fc.getAttribute && fc.getAttribute('data-mode') === 'collapsed');
+      var ed = fc ? pickEditorIn(fc) : null;
+      if (!ed || collapsed || !isVisible(ed)) {
+        var trig = (fc && isFn(fc.querySelector) && fc.querySelector(FLOATING_TRIG)) || doc.querySelector(FLOATING_TRIG);
+        if (trig && isFn(trig.click)) {
+          try { trig.click(); } catch {}
+          var setT = (win && win.setTimeout) || setTimeout;
+          for (var tick = 0; tick < 15; tick++) {
+            await new Promise(function (res) { setT(res, 40); });
+            fc = doc.querySelector(FLOATING_SEL);
+            ed = fc ? pickEditorIn(fc) : null;
+            var stillCollapsed = Boolean(fc && fc.getAttribute && fc.getAttribute('data-mode') === 'collapsed');
+            if (ed && !stillCollapsed && (isVisible(ed) || ed === doc.activeElement)) break;
+          }
+        }
+      }
+      fc = doc.querySelector(FLOATING_SEL);
+      ed = fc ? pickEditorIn(fc) : null;
+      if (ed && (isVisible(ed) || ed === doc.activeElement)) {
+        return { rootEl: fc, editor: ed, target: 'floating' };
+      }
+      var visMain = findComposer(doc);
+      if (visMain) return { rootEl: visMain.rootEl, editor: visMain.editor, target: 'main' };
+      var rawMain = findRawMainComposer(doc);
+      return rawMain ? { rootEl: rawMain.rootEl, editor: rawMain.editor, target: 'main-hidden' } : null;
+    }
+    var main = findComposer(doc);
+    if (main) return { rootEl: main.rootEl, editor: main.editor, target: 'main' };
+    var fbRoot = doc.querySelector('[data-testid="chat-input"],.surface-composer-card');
+    var fbEd = fbRoot && !isExcluded(fbRoot) ? pickEditorIn(fbRoot) : null;
+    return fbEd && !isExcluded(fbEd) ? { rootEl: fbRoot, editor: fbEd, target: 'main' } : null;
+  }
+
   function writeMultilineDom(doc, ed, text) {
     while (ed.firstChild) ed.removeChild(ed.firstChild);
     var lines = text.split('\n');
@@ -240,7 +303,9 @@
               setFocusSel();
               ed.dispatchEvent(pasteEv);
               var norm = normNewlines(text), afterPaste = readEditorPlainText(ed);
-              if (isEmptyText(norm) ? isEmptyText(afterPaste) : (afterPaste === norm || afterPaste.indexOf(norm) >= 0)) ok = true;
+              var consumed = Boolean(pasteEv.defaultPrevented);
+              var nativeLex = Boolean(getAttr(ed, 'data-lexical-editor') === 'true' && (ed.isContentEditable === true || getAttr(ed, 'contenteditable') === 'true'));
+              if (consumed || nativeLex || (isEmptyText(norm) ? isEmptyText(afterPaste) : (afterPaste === norm || afterPaste.indexOf(norm) >= 0))) ok = true;
             }
           } catch {}
           if (!ok && isFn(doc.execCommand)) {
@@ -285,7 +350,8 @@
     readEditorPlainText: readEditorPlainText, writeEditorPlainText: writeEditorPlainText,
     stripForSave: stripForSave, isEmptyText: isEmptyText, sanitizeScopeId: sanitizeScopeId,
     safeLocation: safeLocation, resolveDraftScopeKey: resolveDraftScopeKey,
-    findComposers: findComposers, findComposer: findComposer, isVisible: isVisible, isExcluded: isExcluded,
+    findComposers: findComposers, findComposer: findComposer, findActiveComposerEditor: findActiveComposerEditor,
+    isVisible: isVisible, isExcluded: isExcluded,
   };
   G.__agPrismComposerDraftsDom = domApi;
   if (typeof window !== 'undefined' && window && window !== G) window.__agPrismComposerDraftsDom = domApi;

@@ -218,7 +218,7 @@ function createMiniDom() {
   };
 }
 
-test('M5 Artifact Polish static hygiene: <=780 lines / 39KB, 0 BOM/CRLF, 0 HTML sinks, pure ASCII CSS, 0 :has(, 11 locales (0 CJK in 8 non-CJK)', () => {
+test('M5 Artifact Polish static hygiene: <=780 lines / 39KB, A4 26px frameless icons, 300Hz GPU motion (0 display:none on popovers), 11 locales', () => {
   const filePath = path.join(ROOT, 'vendor', 'omni-viewer', 'omni-artifact-polish.js');
   const buf = fs.readFileSync(filePath);
   const src = buf.toString('utf8');
@@ -239,6 +239,16 @@ test('M5 Artifact Polish static hygiene: <=780 lines / 39KB, 0 BOM/CRLF, 0 HTML 
   assert.ok(css.includes('--ag-prism-border-strong') && css.includes('--ag-prism-status-success'), 'must style high-contrast checkboxes with --ag-prism-* tokens');
   assert.equal(/float:\s*right/i.test(css), false, 'must NOT use legacy float:right flex-broken TOC');
 
+  // A4 pure 26x26 frameless linear micro-icon contract
+  assert.ok(css.includes('width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent'), 'A4 buttons must be 26x26 frameless transparent icons');
+  // 300Hz GPU motion contract: ZERO display:none on TOC popover / minimap flyout / minimap strip
+  assert.equal(/data-open="0"[^}]*display:\s*none/i.test(css), false, 'TOC/flyout must NEVER toggle via display:none');
+  assert.equal(/data-visible="0"[^}]*display:\s*none/i.test(css), false, 'minimap must NEVER toggle via display:none');
+  assert.ok(css.includes('cubic-bezier(.16,1,.3,1)') && css.includes('cubic-bezier(.4,0,1,1)'), 'must use 300Hz ease-out / faster ease-in curves');
+  assert.ok(css.includes('prefers-reduced-motion:reduce') && css.includes('data-ag-cs-motion="off"'), 'must honor reduced-motion and motion=off');
+  assert.equal(artPolish.MM_HOVER_INTENT_MS, 150);
+  assert.equal(artPolish.MM_LEAVE_GRACE_MS, 140);
+
   assert.deepEqual([...artPolish.SUPPORTED_LOCALES], CANONICAL_11_LOCALES);
   assert.equal('yue' in artPolish.LABELS, false);
   const enKeys = Object.keys(artPolish.LABELS.en);
@@ -253,7 +263,7 @@ test('M5 Artifact Polish static hygiene: <=780 lines / 39KB, 0 BOM/CRLF, 0 HTML 
   }
 });
 
-test('M5 A1 + A2 Option 1: real 2.39.0 DOM header TOC (never firstChild), ScrollSpy, width toggle (>960px), and fullscreen outer-edge minimap (>=1280px & gutter>=260px)', () => {
+test('M5 A4 + 300Hz GPU: frameless 26px header icons, ScrollSpy dynamic title, width toggle (>960px), and minimap 150ms Hover Intent / 140ms leave grace', async () => {
   const { win, doc, store, triggerResize } = createMiniDom();
 
   const view = doc.createElement('div');
@@ -298,17 +308,25 @@ test('M5 A1 + A2 Option 1: real 2.39.0 DOM header TOC (never firstChild), Scroll
   assert.ok(controls, 'controls must mount inside artifact-editor-header');
   assert.notEqual(view.children[0].getAttribute('data-ag-artifact-toc'), '1', 'TOC must NEVER be artifact-view firstChild');
 
+  // A4: Pure frameless icon buttons (0 inline text inside button, rich dynamic title)
+  const tocBtn = controls.querySelector('.ag-art-toc-btn');
+  const widthBtn = controls.querySelector('.ag-art-width-btn');
+  assert.equal(tocBtn.textContent, '', 'TOC button must be pure linear micro-icon with zero text capsule');
+  assert.ok(tocBtn.querySelector('svg'), 'TOC button must render linear SVG icon under read-only className trap');
+  assert.equal(widthBtn.textContent, '', 'Width button must be pure linear micro-icon with zero text capsule');
+  assert.ok(widthBtn.querySelector('svg'), 'Width button must render linear SVG icon');
+
   // Window contract exposed cleanly
   assert.ok(win.__agPrismArtifactPolish);
   assert.equal(win.__agPrismArtifactPolish.getWidthMode(), 'centered');
   assert.equal(win.__agPrismArtifactPolish.getTitle(), 'MD Preview Redesign Plan');
 
-  // Narrow dual-pane (720px <= 960px): width toggle hidden & minimap hidden
+  // Narrow dual-pane (720px <= 960px): width toggle hidden (only 1 TOC icon visible) & minimap hidden
   assert.equal(win.__agPrismArtifactPolish.canToggleWidth(), false);
-  assert.equal(controls.querySelector('.ag-art-width-btn').getAttribute('data-hidden'), '1');
+  assert.equal(widthBtn.getAttribute('data-hidden'), '1');
   assert.equal(view.querySelector('.ag-art-minimap').getAttribute('data-visible'), '0');
 
-  // TOC starts collapsed (data-open="0"), SVG icons rendered under read-only SVGElement.className trap
+  // TOC starts collapsed (data-open="0")
   const tocPop = view.querySelector('[data-ag-artifact-toc="1"]');
   assert.equal(tocPop.getAttribute('data-open'), '0');
   assert.equal(tocPop.getAttribute('data-ag-cs-prism-box'), '1');
@@ -321,11 +339,11 @@ test('M5 A1 + A2 Option 1: real 2.39.0 DOM header TOC (never firstChild), Scroll
   doc.dispatchEvent({ type: 'keydown', key: 'Escape' });
   assert.equal(tocPop.getAttribute('data-open'), '0');
 
-  // ScrollSpy on real .jetski-scrollable-element updates active heading & current label
+  // ScrollSpy on real .jetski-scrollable-element updates active heading & dynamic button title
   h1._rect.top = -220; h2._rect.top = 70; h3._rect.top = 420;
   scroller.dispatchEvent({ type: 'scroll' });
   assert.equal(tocPop.querySelectorAll('.ag-art-toc-item')[1].getAttribute('data-active'), '1');
-  assert.equal(controls.querySelector('.ag-art-toc-cur').textContent, '2. TOC Design');
+  assert.ok(tocBtn.getAttribute('title').includes('2. TOC Design'), 'TOC button title must reflect active heading');
 
   // Clicking item jumps smoothly and closes popover
   win.__agPrismArtifactPolish.toggleToc();
@@ -338,12 +356,28 @@ test('M5 A1 + A2 Option 1: real 2.39.0 DOM header TOC (never firstChild), Scroll
   content._rect = { left: 292, top: 44, width: 896, height: 1400, right: 1188, bottom: 1444 };
   triggerResize();
   assert.equal(win.__agPrismArtifactPolish.canToggleWidth(), true);
-  assert.equal(controls.querySelector('.ag-art-width-btn').getAttribute('data-hidden'), '0');
+  assert.equal(widthBtn.getAttribute('data-hidden'), '0');
   const mm = view.querySelector('.ag-art-minimap');
+  const flyout = mm.querySelector('.ag-art-mm-flyout');
   assert.equal(mm.getAttribute('data-visible'), '1');
   assert.equal(mm.querySelectorAll('.ag-art-mm-tick').length, 4);
+
+  // 150ms Hover Intent: quick brush-by MUST NOT open flyout
   mm.dispatchEvent({ type: 'pointerenter' });
-  assert.equal(mm.querySelector('.ag-art-mm-flyout').getAttribute('data-open'), '1');
+  assert.equal(flyout.getAttribute('data-open'), '0', 'flyout must wait 150ms Hover Intent before opening');
+  await new Promise((r) => setTimeout(r, 40));
+  mm.dispatchEvent({ type: 'pointerleave' });
+  await new Promise((r) => setTimeout(r, 150));
+  assert.equal(flyout.getAttribute('data-open'), '0', 'leaving before 150ms must cancel Hover Intent');
+
+  // Sustained hover (>=150ms) opens flyout; leave waits 140ms grace before closing
+  mm.dispatchEvent({ type: 'pointerenter' });
+  await new Promise((r) => setTimeout(r, 180));
+  assert.equal(flyout.getAttribute('data-open'), '1', 'sustained hover past 150ms must open flyout');
+  mm.dispatchEvent({ type: 'pointerleave' });
+  assert.equal(flyout.getAttribute('data-open'), '1', 'leave must hold open during 140ms grace window');
+  await new Promise((r) => setTimeout(r, 175));
+  assert.equal(flyout.getAttribute('data-open'), '0', 'flyout must close cleanly after 140ms grace');
 
   // Toggle to full width -> persists to localStorage & hides minimap immediately
   assert.equal(win.__agPrismArtifactPolish.toggleWidth(), 'full');
@@ -364,7 +398,6 @@ test('M5 A1 + A2 Option 1: real 2.39.0 DOM header TOC (never firstChild), Scroll
 test('M5 strict YAML frontmatter anti-false-positive: never folds body quotes or mid-doc pre blocks; folds valid opening fenced YAML', () => {
   const { win, doc } = createMiniDom();
 
-  // Case 1: Article starts with h1, followed by blockquote & code block containing key: value -> MUST NOT fold
   const v1 = doc.createElement('div');
   v1.setAttribute('data-testid', 'artifact-view');
   const r1 = doc.createElement('div');
@@ -376,7 +409,6 @@ test('M5 strict YAML frontmatter anti-false-positive: never folds body quotes or
   v1.appendChild(r1);
   doc.body.appendChild(v1);
 
-  // Case 2: Article starts with opening blockquote containing key: value -> MUST NOT fold
   const v2 = doc.createElement('div');
   v2.setAttribute('data-testid', 'artifact-view');
   const r2 = doc.createElement('div');
@@ -386,7 +418,6 @@ test('M5 strict YAML frontmatter anti-false-positive: never folds body quotes or
   v2.appendChild(r2);
   doc.body.appendChild(v2);
 
-  // Case 3: Valid opening fenced YAML <pre> as first non-empty child -> MUST fold & restore on destroy
   const v3 = doc.createElement('div');
   v3.setAttribute('data-testid', 'artifact-view');
   const r3 = doc.createElement('div');
@@ -482,21 +513,43 @@ test('M5 extractMarkdown DOM->MD serializer: headings, inline marks, code fences
   ctl.destroy();
 });
 
-test('M5 P1-2: headerless Artifact inserts controls BEFORE native right actions (0 collision with native buttons) and detects ZUb checked SVG/bg-primary', () => {
+test('M5 Round 2 real 2.39.0 manager-mainContent: walks 10 ancestors inside [data-side-panel-body] to insert directly before more-actions-overflow, zero body overlap, cleans up on destroy', () => {
   const { win, doc } = createMiniDom();
+
+  const sideBody = doc.createElement('div');
+  sideBody.setAttribute('data-side-panel-body', '1');
+
+  // Realistic 2.39.0 native header row sitting 10 levels above [data-testid="artifact-view"]
+  const paneRoot = doc.createElement('div');
+  const nativeHeader = doc.createElement('div');
+  nativeHeader.className = 'flex items-center justify-between border-b browser-hole-opaque';
+  const titleNode = doc.createElement('span');
+  titleNode.textContent = 'implementation_plan.md';
+  const actionGroup = doc.createElement('div');
+  actionGroup.className = 'flex items-center gap-1 shrink';
+  const btnMore = doc.createElement('button');
+  btnMore.setAttribute('data-testid', 'more-actions-overflow');
+  const btnRefresh = doc.createElement('button');
+  btnRefresh.setAttribute('data-testid', 'artifact-refresh');
+  const btnSidebar = doc.createElement('button');
+  btnSidebar.setAttribute('data-testid', 'sidebar-toggle');
+  actionGroup.appendChild(btnMore);
+  actionGroup.appendChild(btnRefresh);
+  actionGroup.appendChild(btnSidebar);
+  nativeHeader.appendChild(titleNode);
+  nativeHeader.appendChild(actionGroup);
+  paneRoot.appendChild(nativeHeader);
+
+  // 9 intermediate wrapper divs so paneRoot is 10 hops above artifact-view
+  let host = paneRoot;
+  for (let i = 0; i < 9; i++) {
+    const wrap = doc.createElement('div');
+    host.appendChild(wrap);
+    host = wrap;
+  }
+
   const view = doc.createElement('div');
   view.setAttribute('data-testid', 'artifact-view');
-
-  // Top bar WITHOUT [data-testid="artifact-editor-header"], matching 2.39.0 native title + trailing action group
-  const topBar = doc.createElement('div');
-  topBar._rect = { left: 0, top: 0, width: 700, height: 42, right: 700, bottom: 42 };
-  const titleEl = doc.createElement('span'); titleEl.textContent = 'Walkthrough';
-  const nativeActions = doc.createElement('div');
-  const btnMore = doc.createElement('button'); btnMore.textContent = '...';
-  const btnRefresh = doc.createElement('button'); btnRefresh.textContent = 'R';
-  nativeActions.appendChild(btnMore); nativeActions.appendChild(btnRefresh);
-  topBar.appendChild(titleEl); topBar.appendChild(nativeActions);
-
   const scroller = doc.createElement('div');
   scroller.className = 'jetski-scrollable-element';
   const md = doc.createElement('div');
@@ -514,24 +567,28 @@ test('M5 P1-2: headerless Artifact inserts controls BEFORE native right actions 
   ul.appendChild(li);
   md.appendChild(h1); md.appendChild(h2); md.appendChild(ul);
   scroller.appendChild(md);
-  view.appendChild(topBar);
   view.appendChild(scroller);
-  doc.body.appendChild(view);
+  host.appendChild(view);
+  sideBody.appendChild(paneRoot);
+  doc.body.appendChild(sideBody);
 
   const ctl = artPolish.createArtifactPolishController({ win, doc });
   ctl.sync(doc);
 
-  const controls = topBar.querySelector('.ag-art-controls');
-  assert.ok(controls, 'controls must anchor inside top bar when no artifact-editor-header exists');
-  assert.equal(controls.classList.contains('is-floating'), false);
-  assert.equal(topBar.children.indexOf(controls) < topBar.children.indexOf(nativeActions), true, 'controls must sit BEFORE native trailing action group');
+  const controls = actionGroup.querySelector('.ag-art-controls');
+  assert.ok(controls, 'controls must walk up 10 ancestors and mount inside native right action group');
+  assert.equal(controls.classList.contains('is-inline'), true, 'controls inside native action group must use is-inline');
+  assert.equal(controls.classList.contains('is-floating'), false, 'must NEVER fall back to is-floating over body text');
+  assert.equal(actionGroup.children.indexOf(controls), actionGroup.children.indexOf(btnMore) - 1, 'controls must sit immediately LEFT of more-actions-overflow');
+  assert.equal(win.__agPrismArtifactPolish.getTitle(), 'implementation_plan.md', 'getTitle must read native ancestor header title');
   assert.equal(zubBox.getAttribute('data-ag-task-checked'), '1', 'ZUb checked box must be marked data-ag-task-checked=1');
   assert.ok(win.__agPrismArtifactPolish.extractMarkdown().includes('- [x] ZUb checked item'));
 
-  // Floating fallback CSS reserves right:112px clearance for native top-right buttons
-  assert.ok(artPolish.ARTIFACT_POLISH_CSS.includes('right:112px'), 'is-floating fallback must reserve 112px right clearance');
+  // Disconnecting view & syncing must clean up externally mounted controls with 0 orphan nodes
+  view.remove();
+  ctl.sync(doc);
+  assert.equal(actionGroup.querySelector('.ag-art-controls'), null, 'removing view must clean up ancestor-mounted controls');
 
   ctl.destroy();
-  assert.equal(zubBox.getAttribute('data-ag-task-checked'), null);
+  assert.equal(doc.querySelector('[data-ag-artifact-owned="1"]'), null);
 });
-

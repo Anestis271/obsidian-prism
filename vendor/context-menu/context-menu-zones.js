@@ -176,74 +176,43 @@
       };
     }
 
-    // Zone 1: Conversation stream (deep-first: diff-chip > file-chip > image > code-block > message-bubble)
-    const diffEl = target.closest?.(DIFF_SEL);
-    if (diffEl) {
-      return {
-        zone: 'conversation', kind: 'diff-chip', target, node: diffEl, selectedText,
-        uri: readFileRef(diffEl) || meta.stepMeta?.uri || '',
-        isExpanded: diffEl.getAttribute?.('data-ag-inline-diff-open') === '1',
-        ...meta,
-      };
-    }
-    const fileEl = target.closest?.(FILE_SEL);
-    if (fileEl) {
-      return {
-        zone: 'conversation', kind: 'file-chip', target, node: fileEl, selectedText,
-        uri: readFileRef(fileEl) || meta.stepMeta?.uri || '',
-        label: str(fileEl.textContent), ...meta,
-      };
-    }
-    const thumbEl = target.closest?.('.ag-cf-thumb, .ag-prism-codex-gallery-item, .ag-prism-codex-gallery-card');
-    const imgEl = target.tagName === 'IMG' ? target : thumbEl?.querySelector?.('img') || null;
-    if (imgEl && !imgEl.closest?.('[data-side-panel-strip]')) {
-      return {
-        zone: 'conversation', kind: 'image', target, node: imgEl, thumbNode: thumbEl || null, selectedText,
-        src: str(imgEl.getAttribute?.('src') || imgEl.src || imgEl.currentSrc),
-        alt: str(imgEl.getAttribute?.('alt') || imgEl.alt || thumbEl?.getAttribute?.('aria-label')),
-        mediaId: str(thumbEl?.getAttribute?.('data-ag-cf-media-id')),
-        ...meta,
-      };
-    }
-    const codeEl = target.closest?.('pre code, pre, [data-testid="code-block"]');
-    if (codeEl) {
-      const langCls = String(codeEl.className || '').match(/\blanguage-([a-z0-9_+-]+)/i);
-      const codeText = String(codeEl.textContent || '');
-      return {
-        zone: 'conversation', kind: 'code-block', target, node: codeEl, selectedText,
-        codeText, codeLang: langCls ? langCls[1].toLowerCase() : '', ...meta,
-      };
-    }
-    const msgEl = target.closest?.(MSG_SEL) || (target.closest?.(CONV_BOX) ? target : null);
-    if (msgEl) {
-      return {
-        zone: 'conversation', kind: 'message-bubble', target, node: msgEl, selectedText,
-        messageText: str(msgEl.textContent),
-        turns: collectTurnTurns(msgEl, doc),
-        ...meta,
-      };
-    }
-
-    // Zone 4 (Preview): Right aux main-frame DOM preview / Artifact body
     const auxBody = target.closest?.(AUX_BODY);
-    if (auxBody) {
+    if (auxBody && !target.closest?.(CONV_BOX)) {
       const isArtifact = Boolean(auxBody.closest?.('[data-testid="artifact-view"]') || auxBody.querySelector?.('[data-testid="artifact-view"]'));
-      const linkEl = target.closest?.('a[href]');
-      const href = str(linkEl?.getAttribute?.('href'));
+      const linkEl = target.closest?.('a[href]'), href = str(linkEl?.getAttribute?.('href'));
+      const imgEl = !linkEl ? (target.tagName === 'IMG' ? target : target.closest?.('img')) : null;
+      if (imgEl && !imgEl.closest?.(AUX_STRIP)) {
+        return { zone: 'aux', kind: 'aux-image', target, node: imgEl, bodyEl: auxBody, isArtifact, src: str(imgEl.getAttribute?.('src') || imgEl.src || imgEl.currentSrc), alt: str(imgEl.getAttribute?.('alt') || imgEl.alt), selectedText, ...meta };
+      }
       const codeEl = !linkEl ? target.closest?.('pre code, pre, [data-testid="code-block"]') : null;
       const langCls = codeEl ? String(codeEl.className || '').match(/\blanguage-([a-z0-9_+-]+)/i) : null;
       const codeText = codeEl ? String(codeEl.textContent || '') : '';
       const filePath = readFileRef(target) || readFileRef(auxBody);
       return {
-        zone: 'aux',
-        kind: href ? 'aux-link' : codeEl ? 'aux-code' : 'aux-preview',
-        target, bodyEl: auxBody,
-        isArtifact,
-        isWorkspaceFile: Boolean(filePath && !isArtifact),
+        zone: 'aux', kind: href ? 'aux-link' : codeEl ? 'aux-code' : 'aux-preview',
+        target, bodyEl: auxBody, isArtifact, isWorkspaceFile: Boolean(filePath && !isArtifact),
         filePath, href, codeText, codeLang: langCls ? langCls[1].toLowerCase() : '',
         previewText: str(selectedText || auxBody.textContent), selectedText, ...meta,
       };
     }
+
+    // Zone 1: Conversation stream (deep-first: diff-chip > file-chip > image > code-block > message-bubble)
+    const diffEl = target.closest?.(DIFF_SEL);
+    if (diffEl) return { zone: 'conversation', kind: 'diff-chip', target, node: diffEl, selectedText, uri: readFileRef(diffEl) || meta.stepMeta?.uri || '', isExpanded: diffEl.getAttribute?.('data-ag-inline-diff-open') === '1', ...meta };
+    const fileEl = target.closest?.(FILE_SEL);
+    if (fileEl) return { zone: 'conversation', kind: 'file-chip', target, node: fileEl, selectedText, uri: readFileRef(fileEl) || meta.stepMeta?.uri || '', label: str(fileEl.textContent), ...meta };
+    const thumbEl = target.closest?.('.ag-cf-thumb, .ag-prism-codex-gallery-item, .ag-prism-codex-gallery-card');
+    const imgEl = target.tagName === 'IMG' ? target : thumbEl?.querySelector?.('img') || null;
+    if (imgEl && !imgEl.closest?.('[data-side-panel-strip]')) {
+      return { zone: 'conversation', kind: 'image', target, node: imgEl, thumbNode: thumbEl || null, selectedText, src: str(imgEl.getAttribute?.('src') || imgEl.src || imgEl.currentSrc), alt: str(imgEl.getAttribute?.('alt') || imgEl.alt || thumbEl?.getAttribute?.('aria-label')), mediaId: str(thumbEl?.getAttribute?.('data-ag-cf-media-id')), ...meta };
+    }
+    const codeEl = target.closest?.('pre code, pre, [data-testid="code-block"]');
+    if (codeEl) {
+      const langCls = String(codeEl.className || '').match(/\blanguage-([a-z0-9_+-]+)/i);
+      return { zone: 'conversation', kind: 'code-block', target, node: codeEl, selectedText, codeText: String(codeEl.textContent || ''), codeLang: langCls ? langCls[1].toLowerCase() : '', ...meta };
+    }
+    const msgEl = target.closest?.(MSG_SEL) || (target.closest?.(CONV_BOX) ? target : null);
+    if (msgEl) return { zone: 'conversation', kind: 'message-bubble', target, node: msgEl, selectedText, messageText: str(msgEl.textContent), turns: collectTurnTurns(msgEl, doc), ...meta };
     return null;
   }
 
@@ -309,6 +278,9 @@
     const strict = getStrictFocus(win, env);
     const draftDom = getDraftDom(win, env);
     try { strict?.allowReturnFocus?.(doc, editor, 280); } catch {}
+    if (typeof editor.focus === 'function') {
+      try { editor.focus({ preventScroll: true }); } catch { try { editor.focus(); } catch {} }
+    }
     if (typeof draftDom?.writeEditorPlainText === 'function') {
       const cur = draftDom.readEditorPlainText ? draftDom.readEditorPlainText(editor) : '';
       const next = cur && text ? cur + text : String(text || '');
@@ -338,11 +310,38 @@
     return doc?.querySelector?.('[data-testid="agent-input-box"] [contenteditable], [data-testid="agent-input-box"] textarea, .surface-composer-card [contenteditable]') || null;
   }
 
+  async function quoteToActiveComposer(text, env, doc, win, rawOverride) {
+    const payload = rawOverride != null ? String(rawOverride) : String(text || '').trim().split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
+    const dd = getDraftDom(win, env);
+    let targetInfo = null;
+    if (typeof dd?.findActiveComposerEditor === 'function') {
+      targetInfo = await dd.findActiveComposerEditor(doc, win);
+    }
+    const ed = targetInfo?.editor || findEditorForQuote(doc);
+    if (!ed) return false;
+    const ok = pastePlainIntoComposer(ed, payload, env);
+    if (ok && targetInfo?.target === 'main-hidden') {
+      const lang = resolveLang(doc, win, env);
+      env?.onToast?.(txt(lang, 'writtenMainHidden', null, env, win), 'info');
+    }
+    return ok;
+  }
+
   function quoteToComposer(text, env, doc) {
+    const win = getWin(doc, env);
+    const dd = getDraftDom(win, env);
+    if (typeof dd?.findActiveComposerEditor === 'function') return quoteToActiveComposer(text, env, doc, win);
     const ed = findEditorForQuote(doc);
     if (!ed) return false;
     const quote = String(text || '').trim().split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
     return pastePlainIntoComposer(ed, quote, env);
+  }
+
+  function openImageInLightbox(ctx, doc, win, share, portal, lang) {
+    if (ctx.thumbNode) { ctx.thumbNode.click?.(); return true; }
+    const lb = win?.__agPrismGalleryLightbox || G.__agPrismGalleryLightbox;
+    if (typeof lb?.openSingle === 'function' && lb.openSingle({ src: ctx.src, alt: ctx.alt, node: ctx.node, doc, win })) return true;
+    return Boolean(share?.openImageLightboxFallback?.({ src: ctx.src, alt: ctx.alt, doc, win, portal, lang }));
   }
 
   async function writeClipboard(win, text) {
@@ -410,34 +409,35 @@
     const items = [];
 
     if (ctx.zone === 'conversation') {
-      qa.push({ id: 'copy', icon: 'copy', label: t('railCopy'), run: () => writeClipboard(win, copyPayload) });
-      if (ctx.uri && ctx.kind === 'file-chip') qa.push({ id: 'copyPath', icon: 'link', label: t('railCopyPath'), run: () => writeClipboard(win, ctx.uri) });
-      else if (share?.exportTurnsToMarkdown && ctx.turns?.length) {
-        qa.push({ id: 'copyMd', icon: 'markdown', label: t('railCopyMd'), run: () => writeClipboard(win, share.exportTurnsToMarkdown(ctx.turns, { lang })) });
+      if (ctx.kind !== 'image') {
+        qa.push({ id: 'copy', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, copyPayload, env, t('copied'), t('copyFailedToast')) });
       }
-      qa.push({ id: 'quote', icon: 'quote', label: t('railQuote'), run: () => quoteToComposer(copyPayload, env, doc) });
-      qa.push({ id: 'askBtw', icon: 'sparkle', label: t('railAskBtw'), run: () => btwTrigger(copyPayload) });
-
       if (ctx.kind === 'diff-chip') {
         items.push(
           { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) },
           { id: 'toggleDiff', label: ctx.isExpanded ? t('collapseDiff') : t('expandDiff'), run: () => ctx.node?.click?.() },
-          { id: 'copyFilePath', label: t('copyFilePath'), run: () => writeClipboard(win, ctx.uri) },
+          { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
+          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
           forkItem
         );
       } else if (ctx.kind === 'file-chip') {
         items.push(
           { id: 'openInSidebar', label: t('openInSidebar'), run: () => ctx.node?.click?.() },
+          { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
+          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
+          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) },
           forkItem
         );
       } else if (ctx.kind === 'image') {
         items.push(
-          { id: 'copyImage', label: t('copyImage'), run: () => writeClipboard(win, ctx.src) },
-          { id: 'openImageLightbox', label: t('openImageLightbox'), run: () => (ctx.thumbNode || ctx.node)?.click?.() },
-          { id: 'shareCard', label: t('shareCard'), run: () => share?.openShareCardModal?.({ doc, win, portal, turns: ctx.turns || [], lang, onToast: env.onToast }) }
+          { id: 'copyImage', icon: 'copy', label: t('copyImage'), run: () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang, onToast: env.onToast }) },
+          { id: 'saveImage', icon: 'save', label: t('saveImage'), run: () => share?.saveImageToFile?.(ctx.node, ctx.src, ctx.alt, { doc, win, lang, onToast: env.onToast }) },
+          { id: 'openImageLightbox', icon: 'eye', label: t('openImageLightbox'), run: () => openImageInLightbox(ctx, doc, win, share, portal, lang) }
         );
       } else if (ctx.kind === 'code-block') {
         items.push(
+          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.codeText, env, doc) },
+          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText || ctx.codeText, ctx.target) },
           { id: 'saveCodeBlock', label: t('saveCodeBlock'), run: () => share?.saveCodeBlockToFile?.(ctx.codeText, { lang: ctx.codeLang, doc, win }) },
           {
             id: 'diffWithClipboard', label: t('diffWithClipboard'),
@@ -451,16 +451,20 @@
         );
       } else {
         items.push(
-          { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) },
-          {
+          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
+          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) },
+          { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) }
+        );
+        if (ctx.turns?.length) {
+          items.push({
             id: 'shareCard', label: t('shareCard'),
             submenu: [
-              { id: 'openShareCard', label: t('shareCard'), run: () => share?.openShareCardModal?.({ doc, win, portal, turns: ctx.turns || [], lang, onToast: env.onToast }) },
-              { id: 'exportMarkdown', label: t('exportMarkdown'), run: () => writeClipboard(win, share?.exportTurnsToMarkdown?.(ctx.turns || [], { lang }) || copyPayload) },
+              { id: 'openShareCard', label: t('shareCard'), run: () => share?.openShareCardModal?.({ doc, win, portal, turns: ctx.turns, lang, onToast: env.onToast }) },
+              { id: 'exportMarkdown', label: t('exportMarkdown'), run: () => copyWithToast(win, share?.exportTurnsToMarkdown?.(ctx.turns, { lang }) || copyPayload, env, t('exportedMdToast'), t('copyFailedToast')) },
             ],
-          },
-          forkItem
-        );
+          });
+        }
+        items.push(forkItem);
       }
     } else if (ctx.zone === 'sidebar') {
       qa.push(
@@ -518,6 +522,7 @@
       const canWidth = ctx.isWorkbenchMd ? Boolean(ctx.canToggleWidth) : Boolean(artApi?.canToggleWidth?.());
       const widthMode = ctx.isWorkbenchMd ? (ctx.widthMode || 'centered') : (artApi?.getWidthMode?.() || 'centered');
 
+      const runCapture = () => (win?.__agPrismSideStage || G.__agPrismSideStage)?.startCapture?.();
       if (ctx.kind === 'aux-tab' || ctx.kind === 'aux-strip') {
         qa.push(
           { id: 'copy', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.tabTitle || copyPayload, env, t('copied'), t('copyFailedToast')) },
@@ -528,19 +533,28 @@
           { id: 'closeOtherTabs', label: t('closeOtherTabs'), run: () => auxAct?.('close-others', ctx) },
           { id: 'closeRightTabs', label: t('closeRightTabs'), run: () => auxAct?.('close-right', ctx) }
         );
+      } else if (ctx.kind === 'aux-image') {
+        qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+        items.push(
+          { id: 'copyImage', icon: 'copy', label: t('copyImage'), run: () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang, onToast: env.onToast }) },
+          { id: 'saveImage', icon: 'save', label: t('saveImage'), run: () => share?.saveImageToFile?.(ctx.node, ctx.src, ctx.alt, { doc, win, lang, onToast: env.onToast }) },
+          { id: 'openImageLightbox', icon: 'eye', label: t('openImageLightbox'), run: () => openImageInLightbox(ctx, doc, win, share, portal, lang) },
+          { id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }
+        );
       } else if (ctx.kind === 'aux-link' && ctx.href) {
         qa.push(
-          { id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => (auxAct ? auxAct('open-link', ctx) : win?.open?.(ctx.href, '_blank', 'noopener,noreferrer')) },
-          { id: 'copyLink', icon: 'link', label: t('copyLink'), run: () => copyWithToast(win, ctx.href, env, t('copied'), t('copyFailedToast')) }
+          { id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyWithToast(win, ctx.href, env, t('copied'), t('copyFailedToast')) },
+          { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen }
         );
-        items.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+        items.push({ id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => (auxAct ? auxAct('open-link', ctx) : win?.open?.(ctx.href, '_blank', 'noopener,noreferrer')) });
       } else if (ctx.kind === 'aux-code' && ctx.codeText) {
         qa.push(
           { id: 'copyCode', icon: 'copy', label: t('copyCode'), run: () => copyWithToast(win, ctx.codeText, env, t('copied'), t('copyFailedToast')) },
-          { id: 'quoteReply', icon: 'quote', label: t('railQuote'), run: () => quoteToComposer(ctx.codeText, env, doc) },
-          { id: 'askBtw', icon: 'sparkle', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText || ctx.codeText) }
+          { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen }
         );
         items.push(
+          { id: 'quoteReply', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.codeText, env, doc) },
+          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText || ctx.codeText, ctx.target) },
           { id: 'saveCodeBlock', icon: 'save', label: t('saveCodeBlock'), run: () => share?.saveCodeBlockToFile?.(ctx.codeText, { lang: ctx.codeLang, doc, win }) },
           {
             id: 'diffWithClipboard', icon: 'diff', label: t('diffWithClipboard'),
@@ -552,19 +566,20 @@
           }
         );
       } else if (ctx.selectedText) {
-        qa.push(
-          { id: 'copySelection', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) },
-          { id: 'quoteReply', icon: 'quote', label: t('railQuote'), run: () => quoteToComposer(ctx.selectedText, env, doc) },
-          { id: 'askBtw', icon: 'sparkle', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText) },
-          { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen }
-        );
+        qa.push({ id: 'copySelection', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) });
+        if (canWidth) {
+          qa.push({ id: 'widthToggle', icon: 'widthToggle', label: widthMode === 'full' ? t('narrowPreview') : t('widenPreview'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()) });
+        }
+        qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
         items.push(
+          { id: 'quoteReply', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.selectedText, env, doc) },
+          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText, ctx.target) },
           { id: 'copyMarkdown', icon: 'markdown', label: t('railCopyMd'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) },
-          { id: 'planSel', icon: 'plan', label: t('planSel'), run: () => { const ed = findEditorForQuote(doc); return ed ? pastePlainIntoComposer(ed, '/plan ' + ctx.selectedText, env) : btwTrigger('/plan ' + ctx.selectedText); } }
+          { id: 'planSel', icon: 'plan', label: t('planSel'), run: () => (env.triggerSlash ? env.triggerSlash('/plan', ctx.selectedText) : quoteToActiveComposer(ctx.selectedText, env, doc, win, '/plan ' + ctx.selectedText)) }
         );
       } else {
         qa.push({
-          id: 'copyFullMarkdown', icon: 'markdown', label: t('copyFullMarkdown'),
+          id: 'copyFullMarkdown', icon: 'copy', label: t('copyFullMarkdown'),
           run: () => copyWithToast(win, resolveAuxMarkdown(ctx, artApi), env, t('exportedMdToast'), t('copyFailedToast')),
         });
         if (canWidth) {
@@ -577,12 +592,12 @@
         qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
         items.push(
           { id: 'exportMarkdown', icon: 'exportMd', label: t('exportMdFile'), run: () => exportAuxMarkdownFile(ctx, env, doc, win, t, share, artApi) },
-          { id: 'openToc', icon: 'toc', label: t('openToc'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-toc', ctx) : artApi?.toggleToc?.()) }
+          { id: 'openToc', icon: 'toc', label: t('openToc'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-toc', ctx) : artApi?.toggleToc?.()) },
+          { id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }
         );
         if (wbHasPath) {
           items.push(
             { id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) },
-            { id: 'openInEditor', icon: 'code', label: t('openInEditor'), run: () => auxAct?.('open-editor', ctx) },
             { id: 'openExternal', icon: 'openExternal', label: t('openExternal'), run: () => auxAct?.('open-external', ctx) }
           );
         }

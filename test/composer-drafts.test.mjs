@@ -966,7 +966,7 @@ test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origi
   assert.equal(pastedPayload, multiline, 'Lexical restore must pass exact multiline+blank text via ClipboardEvent paste');
   assert.equal(lex1.blurCount, 1, 'P2-8: must blur temporary editor focus when pre-restore activeElement was body');
 
-  // 2) P2-8: if synthetic paste calls preventDefault() WITHOUT mutating editor text, MUST fall back to execCommand insertText + insertLineBreak
+  // 2) P2-8: if synthetic paste calls preventDefault() WITHOUT mutating DOM synchronously, Lexical consumes paste asynchronously — MUST NOT double-write via execCommand
   const lexSilent = mkLexicalEd((ev) => { ev.preventDefault(); });
   const fallbackCalls1 = [];
   const fallbackDoc1 = {
@@ -978,7 +978,7 @@ test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origi
     execCommand: (cmd, _ui, val) => { fallbackCalls1.push([cmd, val ?? '']); return true; },
   };
   assert.equal(client.writeEditorPlainText(fakeWin, fallbackDoc1, lexSilent, 'a\nb'), true);
-  assert.deepEqual(fallbackCalls1, [['insertText', 'a'], ['insertLineBreak', ''], ['insertText', 'b']], 'P2-8: preventDefault without landed text must trigger line-by-line fallback');
+  assert.deepEqual(fallbackCalls1, [], 'P2-8: preventDefault on Lexical paste must not trigger synchronous execCommand double-write');
 
   // 3) Fallback when ClipboardEvent/DataTransfer is unavailable -> line-by-line insertText + insertLineBreak
   const lex2 = mkLexicalEd(null);
@@ -2234,4 +2234,130 @@ test('30. B8-4 regression: clearAsync drains before shutdown disposes, and shutd
   assert.equal((await store3.waitForPersist()).ok, false, 'disposed waitForPersist must not re-arm timer or resurrect');
   assert.equal(store3._flushTimer, null);
   assert.equal(new ComposerDraftsStore({ filePath: file2 }).load('c:third').text, 'v3');
+});
+
+test('34. Round 2: isVisible rect guard, findActiveComposerEditor (floating expand & main-hidden), and annotation-basket z-index 9998', async () => {
+  const domMod = require(path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js'));
+  const mkEl = (tag, attrs = {}) => {
+    const kids = [];
+    const cls = new Set(String(attrs.class || '').split(/\s+/).filter(Boolean));
+    const el = {
+      tagName: tag.toUpperCase(),
+      nodeType: 1,
+      style: {},
+      children: kids,
+      parentElement: null,
+      attributes: new Map(Object.entries(attrs)),
+      _rect: { width: 200, height: 40 },
+      _listeners: new Map(),
+      classList: { contains: (c) => cls.has(c), add: (c) => cls.add(c), remove: (c) => cls.delete(c) },
+      getAttribute: (k) => (k === 'class' ? Array.from(cls).join(' ') : (el.attributes.get(k) ?? null)),
+      setAttribute: (k, v) => { el.attributes.set(k, String(v)); if (k === 'class') { cls.clear(); String(v).split(/\s+/).filter(Boolean).forEach((c) => cls.add(c)); } },
+      removeAttribute: (k) => el.attributes.delete(k),
+      hasAttribute: (k) => el.attributes.has(k),
+      getBoundingClientRect: () => el._rect,
+      appendChild: (c) => { c.parentElement = el; kids.push(c); return c; },
+      remove: () => { if (el.parentElement) { const i = el.parentElement.children.indexOf(el); if (i >= 0) el.parentElement.children.splice(i, 1); el.parentElement = null; } },
+      addEventListener: (t, fn) => { if (!el._listeners.has(t)) el._listeners.set(t, []); el._listeners.get(t).push(fn); },
+      removeEventListener: (t, fn) => { const a = el._listeners.get(t); if (a) { const i = a.indexOf(fn); if (i >= 0) a.splice(i, 1); } },
+      dispatchEvent: (ev) => { for (const fn of (el._listeners.get(ev.type) || [])) fn(ev); return !ev.defaultPrevented; },
+      closest: (sel) => {
+        let cur = el;
+        while (cur) {
+          if (sel.split(',').some((p) => {
+            const m = p.trim().match(/^\[([^=\]]+)(?:="([^"]*)")?\]$/);
+            return m && (m[2] !== undefined ? cur.getAttribute(m[1]) === m[2] : cur.hasAttribute(m[1]));
+          })) return cur;
+          cur = cur.parentElement;
+        }
+        return null;
+      },
+      querySelector: (sel) => el.querySelectorAll(sel)[0] || null,
+      querySelectorAll: (sel) => {
+        const out = [];
+        const parts = sel.split(',').map((s) => s.trim());
+        const matchOne = (node, p) => {
+          const segs = p.split(/\s+/);
+          const tail = segs[segs.length - 1];
+          const okTail = (() => {
+            if (tail === 'textarea') return node.tagName === 'TEXTAREA';
+            let tRest = tail;
+            const clsM = tRest.match(/^\.([a-zA-Z0-9_-]+)/);
+            if (clsM) {
+              if (!node.classList.contains(clsM[1])) return false;
+              tRest = tRest.slice(clsM[0].length);
+            }
+            const attrMatch = tRest.match(/^\[([^=\]]+)(?:="([^"]*)")?\](?:\[([^=\]]+)(?:="([^"]*)")?\])?$/);
+            if (!attrMatch) return false;
+            const a1 = attrMatch[2] !== undefined ? node.getAttribute(attrMatch[1]) === attrMatch[2] : node.hasAttribute(attrMatch[1]);
+            if (!a1) return false;
+            if (!attrMatch[3]) return true;
+            return attrMatch[4] !== undefined ? node.getAttribute(attrMatch[3]) === attrMatch[4] : node.hasAttribute(attrMatch[3]);
+          })();
+          if (!okTail) return false;
+          if (segs.length === 1) return true;
+          let anc = node.parentElement;
+          while (anc) {
+            if (matchOne(anc, segs.slice(0, -1).join(' '))) return true;
+            anc = anc.parentElement;
+          }
+          return false;
+        };
+        const walk = (n) => { for (const c of n.children) { if (parts.some((p) => matchOne(c, p))) out.push(c); walk(c); } };
+        walk(el);
+        return out;
+      },
+    };
+    return el;
+  };
+
+  const doc = mkEl('body');
+  doc.body = doc;
+  doc.documentElement = mkEl('html');
+  doc.createElement = (t) => mkEl(t);
+  doc.getElementById = (id) => {
+    const walk = (n) => { if (n.getAttribute('id') === id) return n; for (const c of n.children) { const h = walk(c); if (h) return h; } return null; };
+    return walk(doc);
+  };
+  const win = {
+    getComputedStyle: (el) => ({ display: el.style.display || 'block', visibility: el.style.visibility || 'visible', opacity: el.style.opacity || '1' }),
+    setTimeout: (fn) => { fn(); return 1; },
+  };
+
+  // 1) isVisible rejects zero-sized rect (collapsed/hidden main composer)
+  const zeroEd = mkEl('div', { 'data-lexical-editor': 'true', contenteditable: 'true' });
+  zeroEd._rect = { width: 0, height: 0 };
+  assert.equal(domMod.isVisible(zeroEd), false);
+
+  // 2) Maximized side sheet + collapsed floating composer -> expands & returns floating editor
+  const sheet = mkEl('div', { class: 'agy-sheet', 'data-side-panel-maximized': 'true' });
+  const floating = mkEl('div', { 'data-testid': 'aux-pane-floating-composer', 'data-mode': 'collapsed' });
+  const toggleBtn = mkEl('button', { 'data-testid': 'aux-pane-floating-composer-trigger' });
+  toggleBtn.click = () => {
+    floating.setAttribute('data-mode', 'expanded');
+    const fe = mkEl('div', { 'data-lexical-editor': 'true', contenteditable: 'true', textContent: '' });
+    fe.textContent = '';
+    floating.appendChild(fe);
+  };
+  floating.appendChild(toggleBtn);
+  sheet.appendChild(floating);
+  const mainBox = mkEl('div', { 'data-testid': 'agent-input-box' });
+  mainBox.appendChild(zeroEd);
+  doc.appendChild(sheet);
+  doc.appendChild(mainBox);
+
+  const hit = await domMod.findActiveComposerEditor(doc, win);
+  assert.equal(hit?.target, 'floating');
+  assert.equal(hit?.rootEl, floating);
+
+  // 3) No floating composer while maximized & main hidden -> main-hidden fallback
+  floating.remove();
+  const hiddenHit = await domMod.findActiveComposerEditor(doc, win);
+  assert.equal(hiddenHit?.target, 'main-hidden');
+  assert.equal(hiddenHit?.editor, zeroEd);
+
+  // 4) Annotation basket stylesheet z-index 9998 + toast on main-hidden
+  const abSrc = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'), 'utf8');
+  assert.ok(abSrc.includes('z-index:9998'), 'annotation-basket dock must use z-index:9998');
+  assert.ok(abSrc.includes('writtenMainHidden'), 'annotation-basket must guard main-hidden dispatch with toast');
 });

@@ -35,9 +35,10 @@
   });
 
   const ANTIFRUSTRATION_CSS = [
+    '@keyframes ag-af-dot-pulse{0%,100%{opacity:.78;transform:scale(1);}50%{opacity:1;transform:scale(1.18);}}',
     'html[data-ag-cs-style]{',
-    '& .ag-af-new-out-pill{position:fixed;right:26px;bottom:92px;z-index:9940;display:inline-flex;align-items:center;gap:6px;padding:6px 12px;border-radius:999px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);color:var(--ag-prism-text-primary);font:500 12px/1.2 var(--font-sans,system-ui,sans-serif);cursor:pointer;transition:transform .14s ease,border-color .14s ease,background-color .14s ease;&:hover{background:var(--ag-prism-bg-hover);border-color:var(--ag-prism-accent-border);transform:translateY(-1px);}}',
-    '& .ag-af-new-out-pill[data-visible="0"]{display:none !important;}',
+    '& .ag-af-new-out-dot{position:absolute;top:-2px;right:-2px;width:6px;height:6px;border-radius:999px;background:var(--ag-prism-accent);box-shadow:0 0 0 1.5px var(--ag-prism-bg-popover);pointer-events:none;will-change:opacity,transform;animation:ag-af-dot-pulse 1.8s ease-in-out infinite;}',
+    '&[data-ag-cs-motion="off"] .ag-af-new-out-dot{animation:none !important;}',
     '& .ag-af-recall-btn{appearance:none;width:22px;height:22px;padding:0;margin-right:4px;border:1px solid transparent;border-radius:6px;background:transparent;color:var(--ag-prism-text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;flex:0 0 auto;transition:background-color .12s ease,color .12s ease,border-color .12s ease;&:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);border-color:var(--ag-prism-border-subtle);}}',
     '& .ag-af-perm-folded{max-height:54px !important;overflow:hidden !important;position:relative;}',
     '& .ag-af-perm-item-hidden{display:none !important;}',
@@ -182,7 +183,7 @@
     const tr = (k, v) => t(getLang(), k, v);
 
     const foldedNodes = new Set();
-    let dead = false, styleEl = null, pillEl = null;
+    let dead = false, styleEl = null, dotEl = null;
     // #267 state
     const lru = new Map();
     let curVp = null, curCid = '', locked = false, lockedTop = 0, lastTop = 0, lastScrollH = 0;
@@ -215,38 +216,26 @@
 
     const distFromBottom = (vp) => Math.max(0, (Number(vp?.scrollHeight) || 0) - (Number(vp?.scrollTop) || 0) - (Number(vp?.clientHeight) || 0));
 
-    function updatePill() {
-      if (dead || !doc?.body) return;
+    function updateNewOutputDot() {
+      if (dead || !doc) return;
       const show = Boolean(locked && hasNewOutput && curVp);
-      if (!show) {
-        if (pillEl) pillEl.setAttribute('data-visible', '0');
+      const scrollBtn = show ? doc.querySelector?.('.agy-scroll-bottom,[data-testid="scroll-to-bottom-button"]') : null;
+      if (!show || !scrollBtn) {
+        try { dotEl?.remove?.(); } catch {}
+        dotEl = null;
         return;
       }
-      if (!pillEl || pillEl.isConnected === false) {
-        pillEl = markOwned(doc.createElement('button'));
-        pillEl.type = 'button';
-        pillEl.className = 'ag-af-new-out-pill';
-        pillEl.setAttribute('data-ag-cs-prism-box', '1');
-        pillEl.setAttribute('data-ag-cs-prism-reflect', 'bottom');
-        pillEl.addEventListener('click', (e) => {
-          e?.preventDefault?.(); e?.stopPropagation?.();
-          if (!curVp) return;
-          locked = false; hasNewOutput = false; userScrollDownTs = nowFn();
-          const targetBottom = Math.max(0, (curVp.scrollHeight || 0) - (curVp.clientHeight || 0));
-          if (isFn(curVp.scrollTo)) try { curVp.scrollTo({ top: targetBottom, behavior: 'smooth' }); } catch { curVp.scrollTop = targetBottom; }
-          else curVp.scrollTop = targetBottom;
-          lastTop = curVp.scrollTop;
-          lruSet(curCid, { scrollTop: curVp.scrollTop, locked: false });
-          updatePill();
-        });
-        doc.body.appendChild(pillEl);
+      if (!dotEl || dotEl.isConnected === false || dotEl.parentNode !== scrollBtn) {
+        try { dotEl?.remove?.(); } catch {}
+        dotEl = markOwned(doc.createElement('span'));
+        dotEl.className = 'ag-af-new-out-dot';
+        dotEl.setAttribute('aria-hidden', 'true');
+        if (scrollBtn.style && (!scrollBtn.style.position || scrollBtn.style.position === 'static')) {
+          try { if (win?.getComputedStyle?.(scrollBtn)?.position === 'static') scrollBtn.style.position = 'relative'; } catch {}
+        }
+        scrollBtn.appendChild(dotEl);
       }
-      const lbl = tr('newOutput');
-      pillEl.setAttribute('aria-label', lbl);
-      pillEl.setAttribute('data-visible', '1');
-      while (pillEl.firstChild) pillEl.removeChild(pillEl.firstChild);
-      pillEl.appendChild(mkSvg(doc, ['M12 5v14', 'M6 13l6 6 6-6'], 'ag-af-pill-ico', 13));
-      const sp = doc.createElement('span'); sp.textContent = lbl; pillEl.appendChild(sp);
+      dotEl.setAttribute('title', tr('newOutput'));
     }
 
     function unbindViewport() {
@@ -275,13 +264,13 @@
           restoringScroll = true;
           try { curVp.scrollTop = lockedTop; } finally { restoringScroll = false; }
           hasNewOutput = true;
-          updatePill();
+          updateNewOutputDot();
           return;
         }
         if (dist <= SCROLL_UNLOCK_DIST_PX) {
           locked = false; hasNewOutput = false; lastTop = top;
           lruSet(curCid, { scrollTop: top, locked: false });
-          updatePill();
+          updateNewOutputDot();
           return;
         }
         lockedTop = top; lastTop = top;
@@ -300,7 +289,7 @@
     function syncScrollGuard() {
       if (dead || !doc) return;
       const vp = doc.querySelector?.('[data-testid="autoscroll-viewport"]');
-      if (!vp) { unbindViewport(); hasNewOutput = false; updatePill(); return; }
+      if (!vp) { unbindViewport(); hasNewOutput = false; updateNewOutputDot(); return; }
       const cid = resolveCascadeId(win, doc);
       const switchedCid = cid !== curCid;
       if (curVp !== vp) {
@@ -332,18 +321,18 @@
             locked = Boolean(saved.locked && distFromBottom(curVp) > SCROLL_LOCK_DIST_PX);
             lockedTop = curVp.scrollTop;
             hasNewOutput = false;
-            updatePill();
+            updateNewOutputDot();
           };
           if (restoreRaf) { try { win?.cancelAnimationFrame?.(restoreRaf); } catch {} restoreRaf = 0; }
           if (isFn(win?.requestAnimationFrame)) restoreRaf = win.requestAnimationFrame(applySaved);
           else applySaved();
         } else {
           locked = false; hasNewOutput = false; lockedTop = Number(vp.scrollTop) || 0; lastTop = lockedTop;
-          updatePill();
+          updateNewOutputDot();
         }
       } else {
         const sh = Number(vp.scrollHeight) || 0;
-        if (locked && sh > lastScrollH + 8) { hasNewOutput = true; updatePill(); }
+        if (locked && sh > lastScrollH + 8) { hasNewOutput = true; updateNewOutputDot(); }
         lastScrollH = sh;
       }
     }
@@ -615,9 +604,9 @@
         for (let i = 0; i < kids.length; i++) kids[i].classList?.remove?.('ag-af-perm-item-hidden');
       }
       foldedNodes.clear();
-      try { pillEl?.remove?.(); } catch {}
-      pillEl = null;
-      try { doc?.querySelectorAll?.('.ag-af-new-out-pill,.ag-af-recall-btn,.ag-af-perm-toggle,.ag-af-side-bar,.ag-af-subagent-badge')?.forEach?.((n) => n.remove()); } catch {}
+      try { dotEl?.remove?.(); } catch {}
+      dotEl = null;
+      try { doc?.querySelectorAll?.('.ag-af-new-out-dot,.ag-af-recall-btn,.ag-af-perm-toggle,.ag-af-side-bar,.ag-af-subagent-badge')?.forEach?.((n) => n.remove()); } catch {}
       try { (isFn(doc?.getElementById) ? doc.getElementById(STYLE_ID) : styleEl)?.remove?.(); } catch {}
       styleEl = null;
     }
