@@ -463,7 +463,7 @@ export class PromptEnhancerService {
         if (parsedStreamUrl) {
           const sHost = parsedStreamUrl.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
           const sPort = parsedStreamUrl.port ? Number(parsedStreamUrl.port) : parsedStreamUrl.protocol === 'https:' ? 443 : 80;
-          if (!BLOCKED_AI_PORTS.has(sPort) && !isBlockedSsrfHost(sHost) && isRemoteInsecureHttpWithCredentials(parsedStreamUrl, r.profile?.apiKey, streamReq.headers)) {
+          if (!BLOCKED_AI_PORTS.has(sPort) && !isBlockedSsrfHost(sHost) && isRemoteInsecureHttpWithCredentials(parsedStreamUrl, r.profile?.apiKey, streamReq.headers, Boolean(r.profile?.allowInsecureHttp))) {
             return {
               ok: false,
               blocked: true,
@@ -499,7 +499,7 @@ export class PromptEnhancerService {
           validateUrlFn: (u, o) => validateOutboundProfileUrl(u, o),
           signal: ctl.signal,
           firstByteTimeoutMs: clampMs(payload?.firstByteTimeoutMs ?? prep.timeoutMs, prep.timeoutMs),
-          totalTimeoutMs: clampMs(payload?.totalTimeoutMs ?? prep.timeoutMs, prep.timeoutMs),
+          totalTimeoutMs: clampMs(payload?.totalTimeoutMs ?? (this._requestTimeoutMs !== null ? this._requestTimeoutMs : (prep.timeoutMs >= 5000 ? Math.max(55000, prep.timeoutMs) : prep.timeoutMs)), prep.timeoutMs),
           maxChars: MAX_ENHANCED_CHARS,
           secrets: r.secrets,
           transport,

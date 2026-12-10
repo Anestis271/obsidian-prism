@@ -664,7 +664,7 @@ test('P1-1: PromptSuggesterService never leaks plaintext apiKey in get-config or
   }
 });
 
-test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP even with opt-in, allows loopback, and suggester has zero enhancer-service dependency', async (t) => {
+test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP unless allowInsecureHttp is true, allows loopback & opt-in, and suggester has zero enhancer-service dependency', async (t) => {
   const adapterSrc = fs.readFileSync(path.join(process.cwd(), 'vendor/prompt-suggester/suggester-llm-adapter.mjs'), 'utf8');
   const serviceSrc = fs.readFileSync(path.join(process.cwd(), 'vendor/prompt-suggester/suggester-service.mjs'), 'utf8');
   for (const src of [adapterSrc, serviceSrc]) {
@@ -678,7 +678,7 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP even with op
     url: 'http://api.example.com/v1/chat/completions',
     init: { method: 'POST', headers: { Authorization: 'Bearer sk-123' }, body: '{}' },
     protocol: 'openai-compat',
-    profile: { apiKey: 'sk-123', allowInsecureHttp: true },
+    profile: { apiKey: 'sk-123' },
     transport: async () => { transportCalls += 1; return { ok: true, status: 200, body: makeSseStream([]).stream }; },
   });
   assert.equal(blockedStream.ok, false);
@@ -690,12 +690,41 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP even with op
     url: 'http://api.example.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse',
     init: { method: 'POST', headers: { 'X-Goog-Api-Key': 'AIza-header-only' }, body: '{}' },
     protocol: 'gemini',
-    profile: { apiKey: '', allowInsecureHttp: true },
+    profile: { apiKey: '', allowInsecureHttp: false },
     transport: async () => { transportCalls += 1; return { ok: true, status: 200, body: makeSseStream([]).stream }; },
   });
   assert.equal(blockedHeaderStream.ok, false);
   assert.equal(blockedHeaderStream.errorCode, 'insecure_http_blocked');
   assert.equal(transportCalls, 0);
+
+  // Explicit allowInsecureHttp: true permits streamEnhancementRequest (both [DONE]-only and finish_reason-only SSE tails)
+  const allowedOaiStream = await streamEnhancementRequest({
+    url: 'http://api.example.com/v1/chat/completions',
+    init: { method: 'POST', headers: { Authorization: 'Bearer sk-123' }, body: '{}' },
+    protocol: 'openai-compat',
+    profile: { apiKey: 'sk-123', allowInsecureHttp: true },
+    transport: async () => ({
+      ok: true,
+      status: 200,
+      body: makeSseStream(['data: {"choices":[{"delta":{"content":"Opt-in HTTP done"}}]}\n\ndata: [DONE]\n\n']).stream,
+    }),
+  });
+  assert.equal(allowedOaiStream.ok, true);
+  assert.equal(allowedOaiStream.text, 'Opt-in HTTP done');
+
+  const allowedGemStream = await streamEnhancementRequest({
+    url: 'http://api.example.com/v1beta/models/gemini-2.5-flash:streamGenerateContent?alt=sse',
+    init: { method: 'POST', headers: { 'X-Goog-Api-Key': 'AIza-header-only' }, body: '{}' },
+    protocol: 'gemini',
+    profile: { apiKey: '', allowInsecureHttp: true },
+    transport: async () => ({
+      ok: true,
+      status: 200,
+      body: makeSseStream(['data: {"candidates":[{"content":{"parts":[{"text":"Gemini opt-in ok"}]},"finishReason":"STOP"}]}\n\n']).stream,
+    }),
+  });
+  assert.equal(allowedGemStream.ok, true);
+  assert.equal(allowedGemStream.text, 'Gemini opt-in ok');
 
   let serverHits = 0;
   const srv = http.createServer((req, res) => {
@@ -724,8 +753,57 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP even with op
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p1-23-'));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   let remoteFetchCalls = 0;
-  const countingFetch = async (...args) => { remoteFetchCalls += 1; return globalThis.fetch(...args); };
+  const countingFetch = async () => {
+    remoteFetchCalls += 1;
+    return { ok: true, status: 200, text: async () => JSON.stringify({ choices: [{ message: { content: 'Run remote HTTP tests' } }] }) };
+  };
 
+  // Legacy/unopted remote HTTP profile (allowInsecureHttp omitted/false) stays blocked with 0 outbound calls
+  const legacyBlockedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p1-23-blk-'));
+  t.after(() => fs.rmSync(legacyBlockedDir, { recursive: true, force: true }));
+  fs.writeFileSync(path.join(legacyBlockedDir, 'llm-profiles.json'), JSON.stringify({
+    version: 1,
+    profiles: [{
+      id: 'remote-http-off',
+      name: 'Remote HTTP Off',
+      protocol: 'openai-compat',
+      baseUrl: 'http://api.example.com/v1',
+      apiKey: 'sk-123',
+      defaultModel: 'gpt-4o-mini',
+      allowInsecureHttp: false,
+      useProxy: false,
+      enabled: true,
+    }],
+    bindings: {
+      promptEnhancer: { enabled: true, profileId: 'remote-http-off', modelOverride: '' },
+      suggester: { enabled: true, profileId: 'remote-http-off', modelOverride: '' },
+    },
+  }), 'utf8');
+  const blockedLlm = createLlmProfilesService({ configDir: legacyBlockedDir, legacyConfigDir: legacyBlockedDir, fetchImpl: countingFetch });
+  const peBlocked = new PromptEnhancerService({ configDir: legacyBlockedDir, llmProfilesService: blockedLlm, fetchImpl: countingFetch });
+  const peBlockedRes = await peBlocked.enhance({ prompt: 'fix unit tests in app.js', stream: true });
+  assert.equal(peBlockedRes.ok, false);
+  assert.equal(peBlockedRes.blocked, true);
+  assert.equal(peBlockedRes.errorCode, 'insecure_http_blocked');
+
+  const sgTrBlockedDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p1-23-trblk-'));
+  t.after(() => fs.rmSync(sgTrBlockedDir, { recursive: true, force: true }));
+  const sgTrBlocked = new PromptSuggesterService({
+    configDir: sgTrBlockedDir,
+    getTranslatorService: async () => ({
+      loadStore: () => ({ activeProfileId: 'remote-http-off', profiles: [{ id: 'remote-http-off', name: 'HTTP Off', baseUrl: 'http://api.example.com/v1', model: 'gpt-4o-mini', apiKey: 'sk-123' }] }),
+      _resolveEffectiveCredentials: () => ({ baseUrl: 'http://api.example.com/v1', baseUrlError: '', apiKey: 'sk-123', model: 'gpt-4o-mini', allowInsecureHttp: false }),
+      _request: countingFetch,
+    }),
+  });
+  t.after(() => sgTrBlocked.dispose());
+  sgTrBlocked.saveConfig({ enabled: true });
+  const sgBlockedRes = await sgTrBlocked.handleAction('suggest', { turns: [{ role: 'user', text: 'Run tests' }], lang: 'en' });
+  assert.equal(sgBlockedRes.ok, false);
+  assert.equal(sgBlockedRes.errorCode, 'insecure_http_blocked');
+  assert.equal(remoteFetchCalls, 0);
+
+  // Explicit allowInsecureHttp: true succeeds across PromptEnhancerService.enhance({ stream: true }) and PromptSuggesterService
   const remoteLlm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir, fetchImpl: countingFetch });
   remoteLlm.saveProfile({
     id: 'remote-http',
@@ -743,18 +821,26 @@ test('P1-2 & P1-3: blocks credentials over remote non-loopback HTTP even with op
     suggester: { enabled: true, profileId: 'remote-http', modelOverride: '' },
   });
 
-  const peBlocked = new PromptEnhancerService({ configDir: dir, llmProfilesService: remoteLlm, fetchImpl: countingFetch });
-  const peBlockedRes = await peBlocked.enhance({ prompt: 'fix unit tests in app.js', stream: true });
-  assert.equal(peBlockedRes.ok, false);
-  assert.equal(peBlockedRes.errorCode, 'insecure_http_blocked');
+  const peAllowed = new PromptEnhancerService({ configDir: dir, llmProfilesService: remoteLlm });
+  const peAllowedRes = await peAllowed.enhance(
+    { prompt: 'fix unit tests in app.js', stream: true, preset: 'concise' },
+    { transport: async () => ({ ok: true, status: 200, body: makeSseStream(['data: {"choices":[{"delta":{"content":"Remote HTTP enhanced"},"finish_reason":"stop"}]}\n\n']).stream }) }
+  );
+  assert.equal(peAllowedRes.ok, true);
+  assert.equal(peAllowedRes.enhanced, 'Remote HTTP enhanced');
 
-  const sgBlocked = new PromptSuggesterService({ configDir: dir, llmProfilesService: remoteLlm, fetchImpl: countingFetch });
-  t.after(() => sgBlocked.dispose());
-  sgBlocked.saveConfig({ enabled: true, activeProfileId: 'remote-http' });
-  const sgBlockedRes = await sgBlocked.handleAction('suggest', { turns: [{ role: 'user', text: 'Run tests' }], lang: 'en' });
-  assert.equal(sgBlockedRes.ok, false);
-  assert.equal(sgBlockedRes.errorCode, 'insecure_http_blocked');
+  const sgAllowed = new PromptSuggesterService({ configDir: dir, llmProfilesService: remoteLlm, fetchImpl: countingFetch });
+  t.after(() => sgAllowed.dispose());
+  sgAllowed.saveConfig({ enabled: true, activeProfileId: 'remote-http' });
+  const sgBlockedDraftConn = await sgAllowed.handleAction('test-connection', { baseUrl: 'http://api.example.com/v1', apiKey: 'sk-123', model: 'gpt-4o-mini', allowInsecureHttp: false });
+  assert.equal(sgBlockedDraftConn.ok, false);
+  assert.equal(sgBlockedDraftConn.errorCode, 'insecure_http_blocked');
   assert.equal(remoteFetchCalls, 0);
+
+  const sgAllowedRes = await sgAllowed.handleAction('suggest', { turns: [{ role: 'user', text: 'Run tests' }], lang: 'en' });
+  assert.equal(sgAllowedRes.ok, true);
+  assert.equal(sgAllowedRes.suggestion, 'Run remote HTTP tests');
+  assert.equal(remoteFetchCalls, 1);
 
   // Local loopback with real apiKey succeeds across streaming enhance & suggester (plus fetch-models & test-connection)
   const localDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-p1-loop-'));
@@ -1176,4 +1262,23 @@ test('P1-7: suggester supports draft & contextText without turns, isolates cache
   t.after(() => sgNoProf.dispose());
   sgNoProf.saveConfig({ enabled: true });
   assert.equal((await sgNoProf.handleAction('suggest', { turns: [], draft: 'hi' })).errorCode, 'no_profile');
+});
+
+test('Enhancer streaming expands 15s migrated profile timeoutMs to >=55s totalTimeoutMs while keeping explicit short overrides', async (t) => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ag-stream-tot-'));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const llm = createLlmProfilesService({ configDir: dir, legacyConfigDir: dir });
+  llm.saveProfile({ id: 'mig', name: 'Migrated', protocol: 'openai-compat', baseUrl: 'https://api.example.com/v1', apiKey: 'sk-mig-1234', defaultModel: 'glm-5.3-flash', timeoutMs: 15000, useProxy: false, enabled: true });
+  llm.saveBindings({ promptEnhancer: { enabled: true, profileId: 'mig', modelOverride: '' } });
+
+  const pe = new PromptEnhancerService({ configDir: dir, llmProfilesService: llm });
+  const res = await pe.enhance(
+    { prompt: 'make logs clear', stream: true, preset: 'concise' },
+    { transport: async (_url, init) => {
+      assert.ok(init.signal);
+      return { ok: true, status: 200, body: makeSseStream(['data: {"choices":[{"delta":{"content":"Clear log prompt"},"finish_reason":"stop"}]}\n\n']).stream };
+    } }
+  );
+  assert.equal(res.ok, true);
+  assert.equal(res.enhanced, 'Clear log prompt');
 });

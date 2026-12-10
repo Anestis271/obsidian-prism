@@ -32,7 +32,8 @@ export function hasAuthCredentials(apiKey = '', headers = null) {
   return entries.some(([k, v]) => CREDENTIAL_HEADERS.has(String(k || '').trim().toLowerCase()) && Boolean(String(v || '').trim()));
 }
 
-export function isRemoteInsecureHttpWithCredentials(rawUrl, apiKey = '', headers = null) {
+export function isRemoteInsecureHttpWithCredentials(rawUrl, apiKey = '', headers = null, allowInsecureHttp = false) {
+  if (allowInsecureHttp === true) return false;
   try {
     const u = rawUrl instanceof URL ? rawUrl : new URL(String(rawUrl || ''));
     const host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
@@ -154,7 +155,7 @@ export async function streamEnhancementRequest(options = {}) {
     host = u.hostname.toLowerCase().replace(/^\[|\]$/g, '').replace(/\.$/, '');
     const port = u.port ? Number(u.port) : u.protocol === 'https:' ? 443 : 80;
     if (BLOCKED_AI_PORTS.has(port) || isBlockedSsrfHost(host)) throw new Error('Blocked endpoint (SSRF protection)');
-    if (isRemoteInsecureHttpWithCredentials(u, profile?.apiKey, init?.headers)) {
+    if (isRemoteInsecureHttpWithCredentials(u, profile?.apiKey, init?.headers, allowInsecureHttp)) {
       return failBlocked('insecure_http_blocked', 'Refused to send credentials over remote non-loopback HTTP', 'insecure_http_blocked', { fields: { reason: 'insecure_http_blocked' } });
     }
     await validator(u.toString(), { skipDnsLookup: true, allowInsecureHttp });

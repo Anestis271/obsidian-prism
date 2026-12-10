@@ -4,7 +4,7 @@
  'use strict';
  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
  if (!G) return;
- const MAX_REQUEST_CHARS = 10000, UNDO_STORAGE_KEY = 'agPrism.promptEnhancer.undo.v1', SIDE_STORAGE_KEY = 'agPrism.promptSuite.side.v1';
+ const MAX_REQUEST_CHARS = 10000, UNDO_STORAGE_KEY = 'agPrism.promptEnhancer.undo.v1';
  const MAX_UNDO_ENTRIES = 24, HTML_ATTR = 'data-ag-prism-prompt-enhancer';
  // @host-compat composerEditor / composerFooter / conversationView (src/compat/host-selectors.cjs)
  const T = (fn) => { try { return fn(); } catch {} }, isFn = (v) => typeof v === 'function', isStr = (v) => typeof v === 'string';
@@ -85,13 +85,12 @@
   const storeOf = (k) => env[k] || T(() => win?.[k]) || null;
   const isFresh = (at, now) => Number.isFinite(at) && now - at <= 9e5 && at - now <= 60000;
   let destroyed = false, active = false, initialized = false, reqSeq = 0;
-  let activeReq = null, domBusUnsub = null, activeListeners = 0, suite = null, undoTimer = 0, copyTimer = 0, coldNotesTimer = 0;
+  let activeReq = null, domBusUnsub = null, activeListeners = 0, suite = null, undoTimer = 0, copyTimer = 0, coldNotesTimer = 0, frostTimer = 0;
   let uiState = 'collapsed', uiTab = 'notes', uiView = 'diff', uiPreset = 'concise';
-  let uiSide = T(() => storeOf('localStorage')?.getItem?.(SIDE_STORAGE_KEY)) === 'left' ? 'left' : 'right';
   let uiHistory = [], uiHistoryIdx = 0, uiStream = '', uiNotes = [], uiQuery = '', uiEditorOpen = false, uiHint = false;
   let uiNotice = '', uiTone = '', uiErrorCode = '', uiToast = '', uiUndo = null, uiUnsub = null, uiSuggestFault = false;
   let uiSessionKey = '', notesVersion = 0, initialRefreshDone = false, notesLoaded = false, lastHasDraft = false, resizeObs = null;
-  const obsEls = [null, null], uiScroll = { notes: 0, enhance: 0 };
+  const obsEls = [null, null, null], uiScroll = { notes: 0, enhance: 0 };
   let sugOn = false, sugStatus = 'idle', sugItems = [], sugErr = '';
   let cfgEnabled = false, cfgLang = 'auto', cfgUseCtx = false, cfgCtxCount = 1, cfgProfile = '', cfgModel = '';
   const applyNormalizedCfg = (next) => {
@@ -202,7 +201,7 @@
    }
    lastHasDraft = hasDraft(e);
    suite.render({
-    labels: getLabels(), state: uiState, tab: uiTab, view: uiView, preset: uiPreset, side: uiSide, hasDraft: lastHasDraft,
+    labels: getLabels(), state: uiState, tab: uiTab, view: uiView, preset: uiPreset, hasDraft: lastHasDraft,
     ctxOn: cfgUseCtx, canRest: Boolean(e && getUndo(cid)),
     notice: uiNotice, tone: uiTone, errCode: uiErrorCode, errText: uiErrorCode ? errorText(uiErrorCode) : '',
     notes: uiNotes, query: uiQuery, edOpen: uiEditorOpen, hint: uiHint, toast: uiToast,
@@ -211,32 +210,32 @@
    });
   }
   const setUiState = (next) => { if (!destroyed) { uiState = next; renderSuite(); } };
-  const scheduleLayout = () => suite?.schedulePosition(anchorEl(), uiSide);
+  const scheduleLayout = () => suite?.schedulePosition(anchorEl());
   function syncResizeObserver() {
    const RO = globalOf('ResizeObserver'), e = activeEntry();
    if (!isFn(RO)) return;
-   const next = [e?.root || null, e?.editor && e.editor !== e.root ? e.editor : null];
-   if (!resizeObs && (next[0] || next[1])) resizeObs = T(() => new RO(scheduleLayout)) || null;
-   if (resizeObs) for (let i = 0; i < 2; i++) if (obsEls[i] !== next[i]) { if (obsEls[i]) T(() => resizeObs.unobserve?.(obsEls[i])); if (next[i]) T(() => resizeObs.observe?.(next[i])); obsEls[i] = next[i]; }
+   const next = [e?.root || null, e?.editor && e.editor !== e.root ? e.editor : null, panel.findFrostBtn?.(e?.root) || null];
+   if (!resizeObs && next.some(Boolean)) resizeObs = T(() => new RO(scheduleLayout)) || null;
+   if (resizeObs) next.forEach((el, i) => { if (obsEls[i] !== el) { if (obsEls[i]) T(() => resizeObs.unobserve?.(obsEls[i])); if (el) T(() => resizeObs.observe?.(el)); obsEls[i] = el; } });
   }
   function mountSuite() {
    if (destroyed || suite || !cfgEnabled || !isFn(panel.createSuite)) return;
    suite = panel.createSuite({ doc, win, trackListener, cleanups, onAction: (act, arg) => { if (!destroyed && suite) actions[act]?.(arg); } });
    if (!suite) return;
-   suite.mount(anchorEl(), uiTab, uiSide); renderSuite();
+   suite.mount(anchorEl(), uiTab); renderSuite();
    for (const e of entries.values()) syncEntryBtn(e);
   }
   const unmountSuite = () => {
-   clearTimeout(undoTimer); undoTimer = 0; clearTimeout(copyTimer); copyTimer = 0; clearTimeout(coldNotesTimer); coldNotesTimer = 0;
+   [undoTimer, copyTimer, coldNotesTimer, frostTimer].forEach(clearTimeout); undoTimer = copyTimer = coldNotesTimer = frostTimer = 0;
    if (resizeObs) { T(() => resizeObs.disconnect?.()); resizeObs = null; }
-   obsEls[0] = obsEls[1] = null;
+   obsEls.fill(null);
    if (uiUnsub) { const u = uiUnsub; uiUnsub = null; T(u); }
    T(() => suite?.unmount()); suite = null; uiUndo = null; uiToast = ''; uiState = 'collapsed';
   };
   const saveScroll = () => { uiScroll[uiTab] = suite.els.panel.scrollTop || 0; };
   const collapseSuite = (refocus) => {
    if (destroyed || !suite) return;
-   saveScroll(); suite.setPanelOpen(false); setUiState('collapsed'); suite.positionTo(anchorEl(), uiSide);
+   saveScroll(); suite.setPanelOpen(false); setUiState('collapsed'); suite.positionTo(anchorEl());
    if (refocus) { const ed = activeEntry()?.editor; allowFocus(ed); T(() => ed?.focus?.()); }
   };
   const syncTabEffects = () => {
@@ -247,7 +246,7 @@
   const openSuite = (tabId, nextState) => {
    if (destroyed || !suite || !cfgEnabled) return;
    uiTab = tabId ? (tabId === 'enhance' ? 'enhance' : 'notes') : (hasDraft(activeEntry()) ? 'enhance' : 'notes');
-   suite.setPanelOpen(true); setUiState(nextState || (uiHistory.length ? 'open-review' : 'open-idle')); suite.positionTo(anchorEl(), uiSide);
+   suite.setPanelOpen(true); setUiState(nextState || (uiHistory.length ? 'open-review' : 'open-idle')); suite.positionTo(anchorEl());
    syncTabEffects();
   };
   const setTab = (id) => {
@@ -314,15 +313,9 @@
    const res = await notesCall('notes-restore', { note: pending.note, index: pending.index });
    if (!destroyed && !res?.ok) { const copy = uiNotes.slice(); copy.splice(pending.index, 0, pending.note); applyNotes(copy); }
   };
-  const commitComposerWrite = (e, text) => {
-   const ed = e.editor;
-   allowFocus(ed);
-   if (writeEditor(doc, win, ed, text)) return true;
-   showNotice(getLabels().failed, 'error');
-   return false;
-  };
   const commitDraftWrite = (e, cid, orig, nextText, isApply, msgOk) => {
-   if (!commitComposerWrite(e, nextText)) return false;
+   allowFocus(e.editor);
+   if (!writeEditor(doc, win, e.editor, nextText)) { showNotice(getLabels().failed, 'error'); return false; }
    writeUndo(cid, isApply ? orig : null, isApply ? nextText : null); setRestoreVis(e, isApply);
    if (msgOk) showNotice(msgOk, 'ok');
    return true;
@@ -383,7 +376,6 @@
   const actions = {
    toggle: () => (isOpen() ? collapseSuite(true) : openSuite()),
    close: () => collapseSuite(true),
-   sideToggle: () => { uiSide = uiSide === 'left' ? 'right' : 'left'; T(() => storeOf('localStorage')?.setItem?.(SIDE_STORAGE_KEY, uiSide)); renderSuite(); suite?.positionTo(anchorEl(), uiSide); },
    tab: setTab,
    restore: () => { restoreDraft(); collapseSuite(true); },
    refresh: () => void refreshSuggestions(true),
@@ -446,7 +438,7 @@
    syncResizeObserver();
    if (suite) {
     if (cidOf(activeEntry()) !== uiSessionKey) renderSuite();
-    suite.positionTo(anchorEl(), uiSide);
+    suite.positionTo(anchorEl());
    }
   };
   const getDomBus = () => globalOf('__agPrismDomBus') || win?.__agDomBus || null;
@@ -470,10 +462,18 @@
    const host = suite.els.host, path = isFn(ev?.composedPath) ? ev.composedPath() : null;
    if (!(path?.length ? path.some((n) => n === host || n === suite.els.mount) : Boolean(ev?.target && host.contains?.(ev.target)))) collapseSuite(false);
   };
+  const onFrostClick = (ev) => {
+   const fBtn = panel.findFrostBtn?.(anchorEl());
+   if (!fBtn || !ev?.target || (ev.target !== fBtn && !fBtn.contains?.(ev.target))) return;
+   scheduleLayout();
+   clearTimeout(frostTimer);
+   frostTimer = armTimer(() => { frostTimer = 0; if (!destroyed) { syncResizeObserver(); scheduleLayout(); } }, 80);
+  };
   function activate() {
    if (destroyed || active) return;
    active = true; doc.documentElement?.setAttribute?.(HTML_ATTR, 'on');
    trackListener(doc, 'keydown', onGlobalKeyDown, true); trackListener(doc, 'pointerdown', onGlobalPointerDown, true);
+   trackListener(doc, 'click', onFrostClick, true);
    trackListener(win, 'resize', scheduleLayout, true); trackListener(win, 'scroll', scheduleLayout, { capture: true, passive: true });
    subscribeDom(); reconcile(); mountSuite();
    if (!initialRefreshDone) defer(() => { if (!destroyed && active && !initialRefreshDone) { initialRefreshDone = true; void refresh(); } });
@@ -533,7 +533,8 @@
    activeReq = null; syncEntryBtn(e); uiStream = '';
    if (!res?.ok) {
     const msg = res?.reason === 'bridge-offline' ? l.bridgeOffline : res?.error || l.failed;
-    const code = isStr(res?.errorCode) && getI18n()?.ERROR_CODES?.includes?.(res.errorCode) ? res.errorCode : (res?.reason === 'rpc-timeout' ? 'timeout' : 'provider_error');
+    const errs = getI18n()?.ERROR_CODES, pickErr = (c) => (isStr(c) && errs?.includes?.(c) ? c : '');
+    const code = pickErr(res?.errorCode) || pickErr(res?.reason) || (res?.reason === 'rpc-timeout' ? 'timeout' : 'provider_error');
     if (suite) { uiErrorCode = code; uiNotice = ''; reveal('open-error'); } else showNotice(msg, 'error');
     return fail(res?.reason || 'enhance-failed', { error: msg, errorCode: code });
    }
@@ -578,8 +579,7 @@
    const res = await callBridge('get-config', {}, 6000);
    if (destroyed) return fail('destroyed');
    if (res?.ok) {
-    if (res.config && typeof res.config === 'object') { applyNormalizedCfg(res.config); if (typeof res.enabled === 'boolean') cfgEnabled = res.enabled; applyConfig(); }
-    else applyConfig(res);
+    applyConfig(res.config && typeof res.config === 'object' ? (typeof res.enabled === 'boolean' ? { ...res.config, enabled: res.enabled } : res.config) : res);
     if (cfgEnabled && !notesLoaded && !coldNotesTimer) coldNotesTimer = armTimer(() => { coldNotesTimer = 0; if (!destroyed && active && cfgEnabled && !notesLoaded) void loadNotes(); }, 0);
    } else if (cfgEnabled) sync();
    return res;
@@ -587,7 +587,7 @@
   const getDebugState = () => ({
    destroyed, active, loading: Boolean(activeReq), enabled: Boolean(cfgEnabled),
    initialized, domBusSubscribed: Boolean(domBusUnsub), entryCount: entries.size, activeListeners,
-   psState: uiState, psTab: uiTab, psSide: uiSide, psTheme: suite?.theme || 'dark', suiteMounted: Boolean(suite),
+   psState: uiState, psTab: uiTab, psTheme: suite?.theme || 'dark', suiteMounted: Boolean(suite),
    historyCount: uiHistory.length, notesCount: uiNotes.length, includeRecentContext: Boolean(cfgUseCtx),
   });
   const destroy = (opts) => { if (!destroyed) { destroyed = true; deactivate(opts); ownedBridge?.dispose(); } };

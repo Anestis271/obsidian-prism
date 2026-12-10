@@ -51,7 +51,8 @@ export function classifySuggesterError({ status = 0, error = null, aborted = fal
   return (rsn === 'network_error' || NET_RE.test(`${code} ${msg}`)) ? 'network_error' : 'provider_error';
 }
 
-function checkRemoteInsecureHttp(rawUrl, apiKey = '', headers = null) {
+function checkRemoteInsecureHttp(rawUrl, apiKey = '', headers = null, allowInsecureHttp = false) {
+  if (allowInsecureHttp === true) return null;
   try {
     const url = new URL(normUrl(rawUrl)), host = hostOfUrl(url.href);
     if (url.protocol !== 'http:' || !host || isExplicitLoopbackHost(host)) return null;
@@ -135,7 +136,7 @@ async function sendSuggesterOutbound(svc, targetUrl, init, profile, opts = {}) {
   const fetchFn = typeof _fetchImpl === 'function' ? _fetchImpl : null, blockRes = (code, error, errorCode = 'provider_error', extra = {}) => ({ ok: false, blocked: true, code, errorCode, error, latencyMs: 0, ...extra });
   let proxy = null;
   try {
-    const cleanUrl = normUrl(targetUrl), insecure = checkRemoteInsecureHttp(cleanUrl, profile?.apiKey, init?.headers);
+    const cleanUrl = normUrl(targetUrl), insecure = checkRemoteInsecureHttp(cleanUrl, profile?.apiKey, init?.headers, allowHttp);
     if (insecure) return insecure;
     const host = hostOfUrl(cleanUrl), useProxy = profile?.useProxy !== false, proxOpts = { configDir, legacyConfigDir, dnsLookup, signal: ctl.signal, maxResponseBytes: MAX_BYTES };
     proxy = !fetchFn && useProxy ? await resolveConfiguredProxy(cleanUrl, proxOpts) : null;
@@ -174,11 +175,12 @@ async function sendSuggesterChat(svc, params, profile, opts = {}) {
 
 async function prepareTarget(svc, payload = {}) {
   const ai = await svc._inspectAiBackend(), pid = cleanProfileInput(payload?.copyKeyFromId || payload?.activeProfileId || payload?.profileId || ai.selectedProfileId || '');
-  const deps = { fetchImpl: svc._fetchImpl, dnsLookup: svc._dnsLookup }, trOpts = { profileId: pid, baseUrl: payload?.baseUrl, apiKey: payload?.apiKey, protocol: payload?.protocol };
+  const deps = { fetchImpl: svc._fetchImpl, dnsLookup: svc._dnsLookup }, trOpts = { profileId: pid, baseUrl: payload?.baseUrl, apiKey: payload?.apiKey, protocol: payload?.protocol, ...(typeof payload?.allowInsecureHttp === 'boolean' && { allowInsecureHttp: payload.allowInsecureHttp }) };
   let ctx;
   if (ai.source === 'translator' && ai.tr) {
     const creds = ai.tr._resolveEffectiveCredentials?.(trOpts) || ai;
-    ctx = { ai, pid, trOpts, target: { ...creds, baseUrl: payload?.baseUrl ?? creds.baseUrl, apiKey: payload?.apiKey ?? creds.apiKey }, deps };
+    const allowHttp = typeof payload?.allowInsecureHttp === 'boolean' ? payload.allowInsecureHttp : Boolean(creds.allowInsecureHttp);
+    ctx = { ai, pid, trOpts, target: { ...creds, baseUrl: payload?.baseUrl ?? creds.baseUrl, apiKey: payload?.apiKey ?? creds.apiKey, allowInsecureHttp: allowHttp }, deps };
   } else {
     const llmSvc = ai.llmSvc || svc._ensureLlmProfilesService(createLlmProfilesService);
     const draft = ai.source === 'legacy-file' ? { baseUrl: ai.baseUrl, apiKey: ai.apiKey, protocol: ai.protocol, allowInsecureHttp: ai.allowInsecureHttp, useProxy: ai.useProxy, ...payload } : { ...(pid && { profileId: pid }), ...payload };
@@ -186,7 +188,7 @@ async function prepareTarget(svc, payload = {}) {
     if (resolved.error) return { fail: { ok: false, code: resolved.code, errorCode: resolved.code === 'profile_not_found' ? 'no_profile' : 'provider_error', error: resolved.error, latencyMs: 0 } };
     ctx = { ai, llmSvc, draft, pid, trOpts, target: resolved.target, deps };
   }
-  const insecure = checkRemoteInsecureHttp(ctx.target.baseUrl, ctx.target.apiKey);
+  const insecure = checkRemoteInsecureHttp(ctx.target.baseUrl, ctx.target.apiKey, null, Boolean(ctx.target.allowInsecureHttp));
   return insecure ? { fail: insecure } : ctx;
 }
 
@@ -218,16 +220,16 @@ export async function testSuggesterConnection(svc, payload = {}) {
 
 export async function requestSuggesterCompletion(svc, ai, { chatMessages, temp, lowEffort, signal, secretKeys }) {
   const { baseUrl, apiKey, protocol: proto, model, useProxy, timeoutMs, tr } = ai;
-  const insecure = checkRemoteInsecureHttp(baseUrl, apiKey);
+  const insecure = checkRemoteInsecureHttp(baseUrl, apiKey, null, Boolean(ai.allowInsecureHttp));
   if (insecure) return insecure;
   const reqArgs = { baseUrl, apiKey, protocol: proto, model, messages: chatMessages, temperature: temp, maxTokens: 400, extraBody: lowEffort };
   const mapFail = (res, fb) => ({ ok: false, cancelled: res.cancelled, ...(res.blocked && { blocked: true, code: res.code }), errorCode: res.errorCode || classifySuggesterError(res), reason: res.reason, error: redactAll(res.error || fb, secretKeys) });
   if (tr?.requestChatCompletion) {
-    const comp = await tr.requestChatCompletion({ ...reqArgs, signal, timeoutMs: 0, maxResponseBytes: MAX_BYTES, proxyOverride: useProxy === false ? { proxyMode: 'direct' } : null });
+    const comp = await tr.requestChatCompletion({ ...reqArgs, signal, timeoutMs: 0, maxResponseBytes: MAX_BYTES, proxyOverride: useProxy === false ? { proxyMode: 'direct' } : null, ...(ai.allowInsecureHttp === true && { allowInsecureHttp: true }) });
     return comp.ok ? { ok: true, text: comp.text || '' } : mapFail(comp, `HTTP ${comp.status || 0}`);
   }
   const hostSvc = tr?._request ? { ...svc, _fetchImpl: tr._request.bind(tr) } : svc;
-  const { res, protocol } = await sendSuggesterChat(hostSvc, reqArgs, tr?._request ? { ...ai, allowInsecureHttp: Boolean(ai.allowInsecureHttp || !insecure) } : ai, { secrets: secretKeys, signal, timeoutMs });
+  const { res, protocol } = await sendSuggesterChat(hostSvc, reqArgs, tr?._request ? { ...ai, allowInsecureHttp: Boolean(ai.allowInsecureHttp) } : ai, { secrets: secretKeys, signal, timeoutMs });
   if (!res.ok) return mapFail(res, 'Suggestion request failed');
   try { return { ok: true, text: extractAssistantResult(JSON.parse(res.text), protocol).text || '' }; } catch { return { ok: false, errorCode: 'provider_error', error: 'Invalid JSON response' }; }
 }

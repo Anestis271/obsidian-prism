@@ -289,7 +289,7 @@ test('4. notes CRUD RPCs, trim, empty-save hint, pin sort, undo, applyNotes', as
  eq(DIALOG_RE.test(fs.readFileSync(path.join(ROOT, 'vendor/prompt-enhancer/prompt-enhancer-client.js'), 'utf8')), false);
  rt.destroy();
 });
-test('5. 8 error codes render title + cause + actions, 0 stack leak', async () => {
+test('5. 9 error codes render title + cause + actions, eHttp across 9 locales, 0 stack leak', async () => {
  const dom = createSuiteDom({ initialText: 'error probe draft' }), { rt, calls } = createRuntime(dom);
  hotkey(dom); const h = hostOf(dom);
  for (const code of peI18n.ERROR_CODES) {
@@ -305,7 +305,17 @@ test('5. 8 error codes render title + cause + actions, 0 stack leak', async () =
   eq(/TypeError|ReferenceError|\bat \w+ \(/.test(text), false); eq(text.includes('raw backend detail'), false);
   eq(act(h, 'retry').getAttribute('data-ps-act'), 'retry');
  }
- eq(peI18n.ERROR_CODES.length, 8);
+ eq(peI18n.ERROR_CODES.length, 9);
+ ok(peI18n.ERROR_CODES.includes('insecure_http_blocked'));
+ eq(peI18n.errorText('zh-CN', 'insecure_http_blocked', dom.doc), '远端 HTTP 被拦截。|改用 HTTPS 或开启允许 HTTP。');
+ for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  const txt = peI18n.errorText(loc, 'insecure_http_blocked', dom.doc);
+  const parts = txt.split('|');
+  eq(parts.length, 2, `${loc} eHttp format`);
+  ok(parts[0].length > 0 && parts[1].length > 0, `${loc} eHttp non-empty`);
+  neq(txt, peI18n.CLIENT_TEXT[loc].failed);
+  if (['en', 'es', 'fr', 'de', 'tr'].includes(loc)) eq(/[一-鿿]/.test(txt), false, `${loc} eHttp 0 Han`);
+ }
  await runEnhance(dom, h, calls, 'concise', { ok: false, errorCode: 'not_a_real_code', error: 'x' });
  eq(tid(h, 'notice').children[0].getAttribute('data-ps-error'), 'provider_error');
  await runEnhance(dom, h, calls, 'concise', { ok: false, reason: 'rpc-timeout' });
@@ -527,30 +537,43 @@ test('14. P1-6 copy disabled on open-error with no output', async () => {
  eq(tid(h2, 'copy').disabled, false);
  rt2.destroy();
 });
-test('15. Step1 mount firstChild/.surface-composer z:1, claimRelPos, sideToggle + localStorage + ResizeObserver + narrow top dock', async () => {
+test('15. Step1 mount firstChild/.surface-composer z:1, frost dismiss avoidance pill + top-dock panel + ResizeObserver', async () => {
  const ROList = [], dom = createSuiteDom({ initialText: '', shadow: true });
  dom.win.ResizeObserver = class {
   constructor(cb) { this.cb = cb; this.els = new Set(); ROList.push(this); }
   observe(el) { this.els.add(el); } unobserve(el) { this.els.delete(el); } disconnect() { this.els.clear(); this.disconnected = true; }
  };
  const surf = dom.makeEl('div'); surf.className = 'surface-composer';
+ surf._rect = { left: 386, width: 768, height: 80, top: 890, right: 1154 };
  const snow = dom.makeEl('div'); snow.className = 'holiday-snow-overlay';
- dom.editor.remove(); surf.appendChild(snow); surf.appendChild(dom.editor); dom.rootBox.appendChild(surf);
+ const dismissBtn = dom.makeEl('button');
+ dismissBtn.setAttribute('data-testid', 'holiday-frost-dismiss-button');
+ dismissBtn.style.opacity = '0';
+ dismissBtn._rect = { left: 394, right: 486, width: 92, height: 24 };
+ dom.editor.remove(); surf.appendChild(snow); surf.appendChild(dismissBtn); surf.appendChild(dom.editor); dom.rootBox.appendChild(surf);
  eq(/:host,\.ag-ps-root\{[^}]*z-index:1\b/.test(pePanel.SUITE_CSS), true);
- const { rt } = createRuntime(dom), host = hostOf(dom), sr = host.shadowRoot;
+ eq(/\.ag-ps-tab\{[^}]*height:24px[^}]*border-radius:999px[^}]*writing-mode:horizontal-tb/.test(pePanel.SUITE_CSS), true);
+ eq(pePanel.SUITE_CSS.includes('vertical-rl'), false);
+ const { rt } = createRuntime(dom), host = hostOf(dom), sr = host.shadowRoot, tabBtn = tid(sr, 'btn');
  eq(host.parentNode, surf); eq(surf.firstChild, host); eq(surf.style.position, 'relative');
- eq(dbg(rt).psSide, 'right'); hotkey(dom);
- eq(host.getAttribute('data-ps-side'), 'right'); eq(host.getAttribute('data-ps-dock-mode'), 'side');
- act(sr, 'sideToggle').click();
- eq(dbg(rt).psSide, 'left'); eq(dom.win.localStorage.getItem('agPrism.promptSuite.side.v1'), 'left');
- rt.destroy(); eq(surf.style.position, ''); eq(ROList[0].disconnected, true);
- const { rt: rt2 } = createRuntime(dom);
- eq(dbg(rt2).psSide, 'left'); hotkey(dom);
- dom.win.innerWidth = 500; surf._rect = { width: 460, height: 80, top: 300, left: 20, right: 480 };
- ROList[1].cb(); await tick();
- eq(hostOf(dom).getAttribute('data-ps-dock-mode'), 'top');
- eq(tid(hostOf(dom).shadowRoot, 'panel').style.bottom, 'calc(100% + 8px)');
- rt2.destroy();
+ eq(host.getAttribute('data-ps-dock-mode'), 'top'); eq(host.hasAttribute('data-ps-side'), false);
+ eq(tid(sr, 'side'), null); eq(act(sr, 'sideToggle'), undefined);
+ eq(ROList[0].els.has(dismissBtn), true);
+ eq(tabBtn.style.left, '108px'); eq(tabBtn.style.bottom, 'calc(100% + 6px)');
+ hotkey(dom);
+ const panel = tid(sr, 'panel');
+ eq(panel.style.left, '0px'); eq(panel.style.bottom, 'calc(100% + 14px)');
+ ok(parseInt(panel.style.width, 10) <= Math.min(768, 440)); eq(panel.style.width, '440px');
+ dismissBtn.hidden = true; dismissBtn.click(); await tick();
+ eq(tabBtn.style.left, '10px');
+ dismissBtn.hidden = false; rt.sync(); eq(tabBtn.style.left, '108px');
+ dismissBtn.remove(); rt.sync(); eq(tabBtn.style.left, '10px');
+ dom.win.innerWidth = 500; surf._rect = { width: 360, height: 80, top: 400, left: 20, right: 380 };
+ ROList[0].cb(); await tick();
+ eq(host.getAttribute('data-ps-dock-mode'), 'top');
+ eq(panel.style.left, '0px'); eq(panel.style.bottom, 'calc(100% + 14px)');
+ ok(parseInt(panel.style.width, 10) <= Math.min(360, 440)); eq(panel.style.width, '360px');
+ rt.destroy(); eq(surf.style.position, ''); eq(ROList[0].disconnected, true); eq(dom.win.listenerBalance, 0);
 });
 test('16. Step1 allowReturnFocus 5 paths, openDockAiTab, live Start Enhance state, cold-start refresh', async () => {
  const focusCalls = [], shuttleCalls = [], dockCalls = [], dom = createSuiteDom({ initialText: '', shadow: true });
