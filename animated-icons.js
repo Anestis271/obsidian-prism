@@ -323,7 +323,8 @@
     const detectHostIconTarget = (btn) => {
       if (!btn || clHas(btn, 'ag-prism-thought-raw-toggle') || cl(btn, '.ag-prism-thought-overlay') || getTpGuard()?.isForeignPluginNode?.(btn) || qs(btn, '[data-ag-icon-fallback]')) return '';
       const tid = lcw(tidOf(btn));
-      if (/^(?:model-selector-trigger|app-icon-new-conversation-button|input-cancel-button|stop-button|sidebar-add-project-button|toggle-overview-panel)$/.test(tid)) return '';
+      if (/^(?:model-selector-trigger|app-icon-new-conversation-button|app-logo-menu-trigger|input-cancel-button|stop-button|sidebar-add-project-button|toggle-overview-panel)$/.test(tid)) return '';
+      if (cl(btn, '[data-testid="app-logo-menu-trigger"]')) return '';
       if (cl(btn, `${ignDlgSel},.ag-cs-home-panel,${oebSel},.ag-cs-crab,${EXT_ZH_UI_SEL}`)) return '';
       if (qs(btn, '.ag-spark-orbit-svg,.ag-cs-thinking-spark')) return '';
       if (ha(btn, 'data-ag-cs-filter-btn')) return 'search';

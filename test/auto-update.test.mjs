@@ -1393,3 +1393,147 @@ test('Hot-upgrade daemon auto-restart: frontend-only pull skips restart; core/si
     fs.rmSync(workDir, { recursive: true, force: true });
   }
 });
+
+test('#398: _failedAutoTags uses cooldown recovery, scheduled check logs errors, and apply-update RPC timeout >= 120000ms', async () => {
+  const vm = await import('node:vm');
+  const tmpRoot = makeTempDir('prism-upd-398-');
+  try {
+    let now = 10_000;
+    let shouldFailDownload = true;
+    const validPayload = Buffer.from('MZ-recovered-installer');
+    const validHash = crypto.createHash('sha256').update(validPayload).digest('hex');
+    let spawnCount = 0;
+
+    const svc = new UpdateService({
+      platform: 'win32',
+      currentVersion: '1.0.8',
+      tmpRoot,
+      nowFn: () => now,
+      failedAutoTagCooldownMs: 30 * 60 * 1000,
+      spawnFn: () => {
+        spawnCount += 1;
+        return { unref: () => {} };
+      },
+      fetchFn: async (url) => {
+        if (url.endsWith('/releases/latest')) {
+          return {
+            ok: true,
+            status: 200,
+            json: async () => ({
+              tag_name: 'v1.0.9',
+              draft: false,
+              prerelease: false,
+              html_url: 'https://github.com/RMvdesi/obsidian-prism/releases/tag/v1.0.9',
+              assets: [{
+                name: 'obsidian-prism-installer.exe',
+                digest: `sha256:${validHash}`,
+                browser_download_url: 'https://github.com/RMvdesi/obsidian-prism/releases/download/v1.0.9/obsidian-prism-installer.exe',
+              }],
+            }),
+          };
+        }
+        if (shouldFailDownload) {
+          return { ok: false, status: 503, body: { cancel: async () => {} } };
+        }
+        return {
+          ok: true,
+          status: 200,
+          headers: new Map([['content-length', String(validPayload.length)]]),
+          arrayBuffer: async () => validPayload,
+        };
+      },
+    });
+
+    assert.equal(svc._failedAutoTags instanceof Map, true, '_failedAutoTags must be a cooldown Map');
+
+    const fail1 = await svc.applyReleaseUpdate({ confirm: true, auto: true });
+    assert.equal(fail1.ok, false);
+    assert.equal(fail1.error, 'download_http_503');
+    assert.equal(spawnCount, 0);
+
+    // Immediate retry within cooldown is blocked
+    now += 5 * 60 * 1000;
+    const blocked = await svc.applyReleaseUpdate({ confirm: true, auto: true });
+    assert.equal(blocked.ok, false);
+    assert.equal(blocked.skippedFailedTag, true);
+
+    // After 30m cooldown expires, retry succeeds
+    now += 26 * 60 * 1000;
+    shouldFailDownload = false;
+    const recovered = await svc.applyReleaseUpdate({ confirm: true, auto: true });
+    assert.equal(recovered.ok, true);
+    assert.equal(recovered.applied, true);
+    assert.equal(spawnCount, 1);
+    assert.equal(svc._failedAutoTags.has('v1.0.9'), false);
+  } finally {
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+
+  // Verify Ch1 __agPrismRepoBridge and dock-bridges.js cR give apply-update >= 120000ms and check-update >= 45000ms
+  const recordedTimeouts = [];
+  const noopTimers = {
+    setTimeout(_fn, ms) { recordedTimeouts.push(ms); return recordedTimeouts.length; },
+    clearTimeout() {},
+  };
+  const expr = cdp.buildInjectExpression(cdp.DEFAULT_CONFIG);
+  const ch1Doc = {
+    readyState: 'complete',
+    title: 'Antigravity',
+    documentElement: { hasAttribute: () => false, setAttribute() {}, removeAttribute() {}, getAttribute: () => null },
+    head: { children: [], appendChild() {}, insertBefore() {} },
+    body: { classList: { contains: () => true } },
+    addEventListener() {},
+    removeEventListener() {},
+    getElementById: () => null,
+    querySelector: () => ({}),
+    querySelectorAll: () => [],
+    createElement: () => ({ style: {}, setAttribute() {}, getAttribute: () => null, hasAttribute: () => false, removeAttribute() {} }),
+  };
+  const ch1Sb = {
+    window: null,
+    globalThis: null,
+    document: ch1Doc,
+    location: { href: 'https://127.0.0.1:36913/' },
+    setTimeout: noopTimers.setTimeout,
+    clearTimeout: noopTimers.clearTimeout,
+    __agPrismRepoCall: () => {},
+    console,
+  };
+  ch1Sb.window = ch1Sb;
+  ch1Sb.globalThis = ch1Sb;
+  vm.runInNewContext(expr, ch1Sb);
+
+  recordedTimeouts.length = 0;
+  void ch1Sb.__agPrismRepoBridge({ action: 'apply-update', confirm: true });
+  void ch1Sb.__agPrismRepoBridge({ action: 'check-update' });
+  void ch1Sb.__agPrismRepoBridge({ action: 'status' });
+  assert.ok(recordedTimeouts[0] >= 120000, `Ch1 __agPrismRepoBridge apply-update timeout must be >= 120000ms (got ${recordedTimeouts[0]})`);
+  assert.ok(recordedTimeouts[1] >= 45000, `Ch1 __agPrismRepoBridge check-update timeout must be >= 45000ms (got ${recordedTimeouts[1]})`);
+  assert.equal(recordedTimeouts[2], 16000);
+
+  // Verify dock-bridges.js standalone mkRpc path
+  const dockBridgeSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-bridges.js'), 'utf8');
+  const dockSb = {
+    window: null,
+    globalThis: null,
+    document: { documentElement: { getAttribute: () => null } },
+    setTimeout: noopTimers.setTimeout,
+    clearTimeout: noopTimers.clearTimeout,
+    __agPrismRepoCall: () => {},
+  };
+  dockSb.window = dockSb;
+  dockSb.globalThis = dockSb;
+  vm.runInNewContext(dockBridgeSrc, dockSb);
+
+  recordedTimeouts.length = 0;
+  void dockSb.__agPrismDockBridges.callRepo('apply-update', { confirm: true }, dockSb);
+  void dockSb.__agPrismDockBridges.callRepo('check-update', {}, dockSb);
+  void dockSb.__agPrismDockBridges.callRepo('status', {}, dockSb);
+  assert.ok(recordedTimeouts[0] >= 120000, `dock-bridges apply-update timeout must be >= 120000ms (got ${recordedTimeouts[0]})`);
+  assert.ok(recordedTimeouts[1] >= 45000, `dock-bridges check-update timeout must be >= 45000ms (got ${recordedTimeouts[1]})`);
+  assert.equal(recordedTimeouts[2], 15000);
+
+  // Verify update-storage-subsystem.mjs logs scheduled auto-update failures
+  const subSrc = fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'update-storage-subsystem.mjs'), 'utf8');
+  assert.ok(subSrc.includes('Scheduled auto-update check failed:'), 'Scheduled auto-update errors must be logged');
+});

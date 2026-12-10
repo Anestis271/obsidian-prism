@@ -63,7 +63,7 @@ function mkRpc(gR,rK,bK,w,tM=15000){
   const call=(a,p)=>{
     const fn=gR();if(!Fn(fn))return Promise.resolve({ok:false,offline:true,action:a,error:'bridge_offline'});
     const rT=Number(p?.timeoutMs??p?.profile?.timeoutMs??p?.draft?.timeoutMs),lm=a==='llm-fetch-models'||a==='llm-validate-and-save'||a==='llm-test-profile';
-    const id=sq++,ms=NF(rT)&&rT>0?Math.min(135000,lm?Math.max(tM,rT+5000):Math.max(1000,rT)):(lm?30000:tM);
+    const id=sq++,ms=NF(rT)&&rT>0?Math.min(135000,lm?Math.max(tM,rT+5000):Math.max(1000,rT)):(lm?30000:a==='apply-update'?125000:a==='check-update'?45000:tM);
     return new Promise((res)=>{
       const t=setTimeout(()=>{if(pd.delete(id))res({ok:false,timeout:true,action:a,error:'rpc_timeout'});},ms);
       pd.set(id,{r:res,t});

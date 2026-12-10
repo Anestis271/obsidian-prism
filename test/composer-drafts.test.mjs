@@ -911,7 +911,7 @@ test('13. Issue #260 (2) & Codex P1-4: deletion probes delete within same scope/
   runtime.destroy();
 });
 
-test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origin temporary focus, and fallback insertText + insertLineBreak', () => {
+test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origin temporary focus, and fallback insertText + insertLineBreak', async () => {
   const mkLexicalEd = (onPaste) => ({
     tagName: 'DIV',
     __lexicalTextContent: '',
@@ -978,7 +978,9 @@ test('14. Issue #260 (3) & Codex P2-8: verify landed paste text, blur body-origi
     execCommand: (cmd, _ui, val) => { fallbackCalls1.push([cmd, val ?? '']); return true; },
   };
   assert.equal(client.writeEditorPlainText(fakeWin, fallbackDoc1, lexSilent, 'a\nb'), true);
-  assert.deepEqual(fallbackCalls1, [['insertText', 'a'], ['insertLineBreak', ''], ['insertText', 'b']], 'P2-8: preventDefault without landed text must trigger line-by-line fallback');
+  assert.deepEqual(fallbackCalls1, [], 'defaultPrevented paste must defer fallback check to microtask');
+  await flushMicrotasks();
+  assert.deepEqual(fallbackCalls1, [['insertText', 'a'], ['insertLineBreak', ''], ['insertText', 'b']], 'P2-8: preventDefault without landed text must trigger line-by-line fallback on microtask');
 
   // 3) Fallback when ClipboardEvent/DataTransfer is unavailable -> line-by-line insertText + insertLineBreak
   const lex2 = mkLexicalEd(null);
@@ -2234,4 +2236,214 @@ test('30. B8-4 regression: clearAsync drains before shutdown disposes, and shutd
   assert.equal((await store3.waitForPersist()).ok, false, 'disposed waitForPersist must not re-arm timer or resurrect');
   assert.equal(store3._flushTimer, null);
   assert.equal(new ComposerDraftsStore({ filePath: file2 }).load('c:third').text, 'v3');
+});
+
+test('31. #394: Lexical async microtask paste prevents double-paste, deferred empty fallback runs once, and Home submit + unmount -> /c/<uuid> clears home draft while sidebar click preserves it', async () => {
+  // (a) Lexical pasteEv.defaultPrevented === true with async microtask commit -> pasted once, 0 execCommand
+  class FakeDT {
+    constructor() { this.map = new Map(); }
+    setData(t, v) { this.map.set(t, v); }
+    getData(t) { return this.map.get(t) || ''; }
+  }
+  class FakeClipEv {
+    constructor(type, init) {
+      this.type = type;
+      this.bubbles = Boolean(init?.bubbles);
+      this.cancelable = Boolean(init?.cancelable);
+      this.clipboardData = init?.clipboardData || null;
+      this.defaultPrevented = false;
+    }
+    preventDefault() { this.defaultPrevented = true; }
+  }
+  const fakeBody = { tagName: 'BODY' };
+  const fakeWin = { DataTransfer: FakeDT, ClipboardEvent: FakeClipEv };
+
+  let lexCommits = 0;
+  let execCallsA = 0;
+  const lexAsync = {
+    tagName: 'DIV',
+    isConnected: true,
+    __lexicalTextContent: '',
+    childNodes: [],
+    firstChild: null,
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    blur() {},
+    dispatchEvent(ev) {
+      if (ev.type === 'paste') {
+        const txt = ev.clipboardData.getData('text/plain');
+        ev.preventDefault();
+        Promise.resolve().then(() => {
+          lexCommits += 1;
+          lexAsync.__lexicalTextContent += txt;
+        });
+      }
+      return !ev.defaultPrevented;
+    },
+  };
+  const docA = {
+    activeElement: lexAsync,
+    body: fakeBody,
+    documentElement: {},
+    createRange: () => ({ selectNodeContents() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+    execCommand: () => { execCallsA += 1; return true; },
+  };
+  assert.equal(client.writeEditorPlainText(fakeWin, docA, lexAsync, 'async draft'), true);
+  assert.equal(execCallsA, 0, 'accepted async Lexical paste must not run sync execCommand');
+  await flushMicrotasks();
+  assert.equal(lexCommits, 1);
+  assert.equal(lexAsync.__lexicalTextContent, 'async draft', 'async Lexical commit must land text exactly once');
+  assert.equal(execCallsA, 0, 'microtask check must skip execCommand when Lexical already committed');
+
+  // (b) pasteEv.defaultPrevented === true with still-empty editor on microtask -> single execCommand fallback
+  const execCallsB = [];
+  const lexStillEmpty = {
+    tagName: 'DIV',
+    isConnected: true,
+    __lexicalTextContent: '',
+    childNodes: [],
+    firstChild: null,
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    blur() {},
+    dispatchEvent(ev) {
+      if (ev.type === 'paste') ev.preventDefault();
+      return !ev.defaultPrevented;
+    },
+  };
+  const docB = {
+    activeElement: lexStillEmpty,
+    body: fakeBody,
+    documentElement: {},
+    createRange: () => ({ selectNodeContents() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+    execCommand: (cmd, _ui, val) => { execCallsB.push([cmd, val ?? '']); return true; },
+  };
+  assert.equal(client.writeEditorPlainText(fakeWin, docB, lexStillEmpty, 'line 1\nline 2'), true);
+  assert.equal(execCallsB.length, 0);
+  await flushMicrotasks();
+  assert.deepEqual(execCallsB, [['insertText', 'line 1'], ['insertLineBreak', ''], ['insertText', 'line 2']]);
+
+  // (c) Home submit followed by Home editor unmount & /c/<uuid> navigation clears home:... draft;
+  //     manual sidebar switch preserves home:... draft (even without submit or after sidebar click).
+  const env = createFakeEnv({ pathname: '/home', search: '?project=ws-394' });
+  const docListeners = new Map();
+  let homeMounted = true;
+  let convEd = null;
+  const patchedDoc = {
+    ...env.doc,
+    addEventListener(type, fn, cap) {
+      env.doc.addEventListener(type, fn, cap);
+      if (cap) (docListeners.get(type) || docListeners.set(type, []).get(type)).push(fn);
+    },
+    querySelectorAll: (sel) => {
+      if (String(sel).includes('agent-input-box')) {
+        return homeMounted ? [env.root] : (convEd ? [convEd.root] : []);
+      }
+      return [];
+    },
+  };
+  const rt = client.createRuntime({ window: env.win, document: patchedDoc, call: env.call, config: { composerDrafts: 'on' } });
+  await flushMicrotasks();
+  env.takeLoad('home:ws-394')?.resolve({ ok: true, text: '', found: false });
+  await flushMicrotasks();
+
+  env.typeInto('launch from home and unmount');
+  env.editor.dispatchEvent(fakeEvent('keydown', { key: 'Enter', target: env.editor }));
+
+  // Unmount Home editor immediately (while text inside detached node was NOT cleared synchronously!)
+  homeMounted = false;
+  env.editor.isConnected = false;
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  // Navigate to /c/<uuid> with a newly mounted conversation editor
+  const convEdNode = {
+    ...env.editor,
+    value: '',
+    isConnected: true,
+  };
+  convEd = {
+    root: {
+      ...env.root,
+      querySelectorAll: () => [convEdNode],
+      contains: (n) => n === convEdNode,
+    },
+  };
+  env.win.location.pathname = '/c/11111111-2222-4333-8444-555555555555';
+  env.win.location.search = '';
+  env.win.history.pushState({}, '', env.win.location.pathname);
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  const homeDeletes = env.actions.filter((a) => a.action === 'drafts-delete' && a.payload.scopeKey === 'home:ws-394');
+  assert.equal(homeDeletes.length, 1, 'Home submit followed by Home editor unmount + /c/<uuid> navigation must clear home:ws-394 draft');
+
+  // Manual sidebar switch without submit preserves home:... draft
+  homeMounted = true;
+  convEd = null;
+  env.editor.isConnected = true;
+  env.editor.value = '';
+  env.win.location.pathname = '/home';
+  env.win.location.search = '?project=ws-394-keep';
+  rt.refreshTarget();
+  await flushMicrotasks();
+  env.takeLoad('home:ws-394-keep')?.resolve({ ok: true, text: '', found: false });
+  await flushMicrotasks();
+
+  env.typeInto('keep via sidebar switch');
+  const sidebarRow = { closest: (sel) => (String(sel).includes('conversation-list-sidebar') ? {} : null) };
+  for (const fn of docListeners.get('click') || []) fn(fakeEvent('click', { target: sidebarRow }));
+  homeMounted = false;
+  env.editor.isConnected = false;
+  env.win.location.pathname = '/c/22222222-3333-4444-8555-666666666666';
+  env.win.location.search = '';
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-upsert' && a.payload.scopeKey === 'home:ws-394-keep' && a.payload.text === 'keep via sidebar switch'),
+    true,
+    'manual sidebar switch without submit must flush and preserve home draft'
+  );
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-delete' && a.payload.scopeKey === 'home:ws-394-keep'),
+    false,
+    'manual sidebar switch must never delete home draft'
+  );
+
+  // Also test: failed/rejected Enter submit followed by clicking sidebar before unmount must clear lastHomeSubmitIntent
+  homeMounted = true;
+  convEd = null;
+  env.editor.isConnected = true;
+  env.editor.value = '';
+  env.win.location.pathname = '/home';
+  env.win.location.search = '?project=ws-394-keep2';
+  rt.refreshTarget();
+  await flushMicrotasks();
+  env.takeLoad('home:ws-394-keep2')?.resolve({ ok: true, text: '', found: false });
+  await flushMicrotasks();
+
+  env.typeInto('rejected enter then sidebar click');
+  env.editor.dispatchEvent(fakeEvent('keydown', { key: 'Enter', target: env.editor }));
+  for (const fn of docListeners.get('click') || []) fn(fakeEvent('click', { target: sidebarRow }));
+  homeMounted = false;
+  env.editor.isConnected = false;
+  env.win.location.pathname = '/c/33333333-4444-4555-8666-777777777777';
+  env.win.location.search = '';
+  rt.refreshTarget();
+  await flushMicrotasks();
+
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-upsert' && a.payload.scopeKey === 'home:ws-394-keep2' && a.payload.text === 'rejected enter then sidebar click'),
+    true,
+    'sidebar click after rejected Enter must clear lastHomeSubmitIntent and flush home draft'
+  );
+  assert.equal(
+    env.actions.some((a) => a.action === 'drafts-delete' && a.payload.scopeKey === 'home:ws-394-keep2'),
+    false,
+    'sidebar click after rejected Enter must prevent false home draft deletion on unmount'
+  );
+  rt.destroy();
 });

@@ -97,6 +97,80 @@ test('S109-2: canonicalModelBase & zero-false-positive detectRouteMismatch acros
   // Generic selected "Gemini 4" allows concrete routed tier, but specific "Gemini 4 Neon" downgraded to stripped "gemini-4" is flagged
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4', routedModel: 'gemini-4-neon' }), false);
   assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon (High)', routedModel: 'gemini-4' }), true);
+
+  // Secondary-account switch guard: GetUserStatus lacks higher-tier Gemini enum, but request/response confirm matching non-gray Gemini model -> NO false-positive
+  const lowerAccountEnums = new Map([['1026', 'MODEL_GEMINI_3_8_FLASH_HIGH']]);
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: 'Gemini 4 Neon (High)',
+      routedModel: 'gemini-4-neon',
+      modelEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+      knownModelEnums: lowerAccountEnums,
+      requestedEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+    }),
+    false
+  );
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: 'Gemini 4 Neon (High)',
+      routedModel: 'gemini-4-neon',
+      modelEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+      knownModelEnums: lowerAccountEnums,
+    }),
+    false
+  );
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: null,
+      routedModel: 'gemini-4-neon',
+      modelEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+      knownModelEnums: lowerAccountEnums,
+      apiProvider: 'API_PROVIDER_GOOGLE_GEMINI',
+      requestedEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+    }),
+    false
+  );
+  // Unknown non-Gemini enum, gray suffix on enum/routed/selected, or cross-family mismatch MUST still flag true
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: 'Gemini 4 Neon (High)',
+      routedModel: 'gemini-4-neon-exp',
+      modelEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+      knownModelEnums: lowerAccountEnums,
+      requestedEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+    }),
+    true
+  );
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: 'Gemini 4 Neon (High)',
+      routedModel: 'gemini-4-neon',
+      modelEnum: 'MODEL_GEMINI_4_NEON_CANARY',
+      knownModelEnums: lowerAccountEnums,
+      requestedEnum: 'MODEL_GEMINI_4_NEON_CANARY',
+    }),
+    true
+  );
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: 'Claude Sonnet 4.6',
+      routedModel: 'gemini-4-neon',
+      modelEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+      knownModelEnums: lowerAccountEnums,
+      requestedEnum: 'MODEL_GEMINI_4_NEON_HIGH',
+    }),
+    true
+  );
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: 'Gemini 4 Neon (High)',
+      routedModel: 'claude-sonnet-4-6',
+      modelEnum: 'MODEL_PLACEHOLDER_M530',
+      knownModelEnums: lowerAccountEnums,
+      requestedEnum: 'MODEL_PLACEHOLDER_M530',
+    }),
+    true
+  );
 });
 
 test('S109-2: TrajectoryJson, RPC adapter, normalizers, MetricsStore, metrics-delta & usage ledger dual-track passthrough', async (t) => {
@@ -529,4 +603,59 @@ test('#352: post-compaction Path 3 falls back to lastActiveAt when createdAt is 
     },
   });
   assert.equal(postThenFailRes.context.usedTokens, 28500, 'Post-compaction failure must keep 28.5k API baseline instead of pre-compaction 450k cw');
+});
+
+test('Secondary-account switch via trajectoryMetrics: missing higher-tier Gemini enum with matching chat.model does not flag routeMismatch, while gray suffix flags true', () => {
+  const lowerEnums = new Map([['1026', 'MODEL_GEMINI_3_8_FLASH_HIGH']]);
+  const lowerLabels = new Map([['1026', 'Gemini 3.8 Flash (High)']]);
+  const baseSteps = [
+    { type: 'CORTEX_STEP_TYPE_USER_INPUT', status: 'CORTEX_STEP_STATUS_DONE', metadata: { createdAt: '2026-12-09T10:00:00.000Z' } },
+    { type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', status: 'CORTEX_STEP_STATUS_DONE', metadata: { createdAt: '2026-12-09T10:00:01.000Z', completedAt: '2026-12-09T10:00:03.000Z' } },
+  ];
+
+  const validRes = trajectoryMetrics(
+    {
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      numTotalSteps: 2,
+      trajectory: {
+        cascadeId: CID,
+        steps: baseSteps,
+        generatorMetadata: [{
+          stepIndices: [1],
+          chatModel: {
+            model: 'MODEL_GEMINI_4_NEON_HIGH',
+            selectedModel: 'Gemini 4 Neon (High)',
+            responseModelFull: 'gemini-4-neon',
+            customMetadata: { model_enum: 'MODEL_GEMINI_4_NEON_HIGH' },
+            usage: { inputTokens: '1200', outputTokens: '200', cacheReadTokens: '800', apiProvider: 24, responseId: 'sec-1' },
+          },
+        }],
+      },
+    },
+    { knownModelEnums: lowerEnums, knownModelLabels: lowerLabels }
+  );
+  assert.equal(validRes.routeMismatch, false, 'secondary account missing higher-tier Gemini enum must not trigger false routeMismatch');
+
+  const grayRes = trajectoryMetrics(
+    {
+      status: 'CASCADE_RUN_STATUS_IDLE',
+      numTotalSteps: 2,
+      trajectory: {
+        cascadeId: CID,
+        steps: baseSteps,
+        generatorMetadata: [{
+          stepIndices: [1],
+          chatModel: {
+            model: 'MODEL_GEMINI_4_NEON_EXP',
+            selectedModel: 'Gemini 4 Neon (High)',
+            responseModelFull: 'gemini-4-neon-exp',
+            customMetadata: { model_enum: 'MODEL_GEMINI_4_NEON_EXP' },
+            usage: { inputTokens: '1200', outputTokens: '200', cacheReadTokens: '800', apiProvider: 24, responseId: 'sec-2' },
+          },
+        }],
+      },
+    },
+    { knownModelEnums: lowerEnums, knownModelLabels: lowerLabels }
+  );
+  assert.equal(grayRes.routeMismatch, true, 'gray suffix must still flag routeMismatch even on secondary account');
 });

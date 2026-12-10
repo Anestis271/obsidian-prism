@@ -272,3 +272,27 @@ test('Fix 5 (PR #246 + L6 2.37.0): running indicator accent sync, custom win-con
   );
   assert.ok(rawCss.split('\n').length <= 856, 'style.css must stay <= 856 lines');
 });
+
+test('#392: style.css logoInk & sidebar spark target app-logo-menu-trigger>svg:first-of-type only, and animated-icons.js excludes app-logo-menu-trigger', () => {
+  const accentRule = flatCss.match(/html\[data-ag-cs-style\]\[data-ag-cs-logo-ink="accent"\][^{]*\{[^}]+\}/)?.[0] || '';
+  assert.ok(
+    accentRule.includes('[data-testid="app-logo-menu-trigger"]>svg:first-of-type'),
+    'logoInk="accent" must include [data-testid="app-logo-menu-trigger"]>svg:first-of-type'
+  );
+  const fgRule = flatCss.match(/html\[data-ag-cs-style\]\[data-ag-cs-logo-ink="foreground"\][^{]*\{[^}]+\}/)?.[0] || '';
+  assert.ok(
+    fgRule.includes('[data-testid="app-logo-menu-trigger"]>svg:first-of-type'),
+    'logoInk="foreground" must include [data-testid="app-logo-menu-trigger"]>svg:first-of-type'
+  );
+  const sparkRule = flatCss.match(/html\[data-ag-cs-style\]\[data-ag-cs-sidebar="on"\][^{]*\[data-testid="app-logo-menu-trigger"\]>svg:first-of-type[^{]*\{[^}]+\}/)?.[0] || '';
+  assert.ok(sparkRule.includes('-webkit-mask:'), 'sidebar="on" must apply spark mask strictly to >svg:first-of-type');
+  assert.equal(
+    /\[data-testid="app-logo-menu-trigger"\](?!>svg:first-of-type)/.test(rawCss),
+    false,
+    'style.css must never apply logoInk/spark rules to app-logo-menu-trigger button or chevron SVG'
+  );
+
+  const animSrc = fs.readFileSync(path.join(ROOT, 'animated-icons.js'), 'utf8');
+  assert.ok(animSrc.includes('|app-logo-menu-trigger|'), 'animated-icons.js tid regex must exclude app-logo-menu-trigger');
+  assert.ok(animSrc.includes("if (cl(btn, '[data-testid=\"app-logo-menu-trigger\"]')) return '';"), 'animated-icons.js must guard ancestor app-logo-menu-trigger');
+});

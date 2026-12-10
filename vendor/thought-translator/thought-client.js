@@ -24,7 +24,7 @@
 
   const SEL_TRIGGER = 'button[data-testid="thinking-collapsible-trigger"]', SEL_OVERLAY = '.ag-prism-thought-overlay[data-op-thought="1"]';
   const SEL_TOOL_TRIGGERS = '[data-testid="tool-group-collapsible"], [data-testid="worked-for-collapsible"]', SEL_TOOL_ROWS = '[data-testid="tool-call-row"], [data-ag-tool-row="1"]';
-  const SEL_TITLE_CONTAINERS = '[data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid="breadcrumb-segment"], [data-ag-vtabs-label]';
+  const SEL_TITLE_CONTAINERS = '[data-testid="conversation-row-sidebar"], [data-testid="conversation-row-history"], [data-testid="breadcrumb-segment"], [data-ag-vtabs-label], .ag-prism-part-conv-title';
   const A_EXP = 'aria-expanded', A_RDY = 'data-op-zh-ready', A_PND = 'data-op-zh-pending', A_FLD = 'data-op-zh-failed', A_FBK = 'data-op-zh-fallback';
   const A_SIG = 'data-op-zh-sig', A_SRW = 'data-op-show-raw', A_MRW = 'data-op-manual-raw', A_BIL = 'data-op-bilingual', A_PNL = 'data-op-thought-panel';
   const C_OV = 'ag-prism-thought-overlay', C_BD = 'ag-prism-thought-body', C_FB = 'ag-prism-thought-fallback-badge', C_RB = 'ag-prism-thought-retranslate-btn';
@@ -2485,7 +2485,7 @@ trackedWaitPanels.delete(panel);
  }, delayMs);
  titleScanTimer?.unref?.();
  }
- const isTitleContainerEl = (el) => Boolean(el && el.nodeType === 1 && (TITLE_CONTAINER_TIDS.has(ga(el, 'data-testid') || '') || hasAttr(el, 'data-ag-vtabs-label')));
+ const isTitleContainerEl = (el) => Boolean(el && el.nodeType === 1 && (TITLE_CONTAINER_TIDS.has(ga(el, 'data-testid') || '') || hasAttr(el, 'data-ag-vtabs-label') || el.classList?.contains?.('ag-prism-part-conv-title')));
  function findTitleContainerAncestor(n) {
  let c = n && n.nodeType === 1 ? n : parEl(n);
  while (c && c.nodeType === 1) { if (isTitleContainerEl(c)) return c; c = parEl(c); }

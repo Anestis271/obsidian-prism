@@ -601,14 +601,14 @@ export class UpdateStorageSubsystem {
       this._updateInitialTimer = setTimeout(() => {
         this._updateInitialTimer = null;
         if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
+          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch((err) => { this.log(`[!] Scheduled auto-update check failed: ${err?.message || err}`); });
         }
       }, this._updateCheckInitialDelayMs);
       this._updateInitialTimer?.unref?.();
 
       this._updateIntervalTimer = setInterval(() => {
         if (this.isRunning() && this.getAutoUpdateSetting() === 'on') {
-          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch(() => {});
+          void this.runUpdateCheck({ force: false, manual: false, allowAutoApply: true }).catch((err) => { this.log(`[!] Scheduled auto-update check failed: ${err?.message || err}`); });
         }
       }, this._updateCheckIntervalMs);
       this._updateIntervalTimer?.unref?.();

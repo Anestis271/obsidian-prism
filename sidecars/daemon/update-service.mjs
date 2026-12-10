@@ -228,6 +228,7 @@ export class UpdateService {
     maxAssetBytes = MAX_ASSET_BYTES,
     lstatSyncFn = fs.lstatSync,
     nowFn = Date.now,
+    failedAutoTagCooldownMs = 30 * 60 * 1000,
     config = null,
     getConfig = null,
     proxyOptions = null,
@@ -246,6 +247,8 @@ export class UpdateService {
     this.maxAssetBytes = Math.max(1024, Number(maxAssetBytes) || MAX_ASSET_BYTES);
     this.lstatSyncFn = typeof lstatSyncFn === 'function' ? lstatSyncFn : fs.lstatSync;
     this.nowFn = typeof nowFn === 'function' ? nowFn : Date.now;
+    const rawFailedCd = Number(failedAutoTagCooldownMs);
+    this.failedAutoTagCooldownMs = Number.isFinite(rawFailedCd) && rawFailedCd >= 0 ? rawFailedCd : 30 * 60 * 1000;
 
     this._lastCheckAt = 0;
     this._lastManualCheckAt = 0;
@@ -254,7 +257,7 @@ export class UpdateService {
     this._checkInFlight = null;
     this._inFlightChannel = null;
     this._applyInFlight = null;
-    this._failedAutoTags = new Set();
+    this._failedAutoTags = new Map();
     this._lastError = null;
     this.applying = false;
   }
@@ -579,7 +582,8 @@ export class UpdateService {
           lastError: null,
         };
         if (this.channel === targetChannel) {
-          this._lastError = null;
+          if (latestTag) this._failedAutoTags.delete(latestTag);
+        this._lastError = null;
           this._lastRelease = rel;
           this._lastCheckAt = checkedAt;
           if (manual) this._lastManualCheckAt = checkedAt;
@@ -670,16 +674,20 @@ export class UpdateService {
 
         latestTag = status.latestTag;
         if (auto && latestTag && this._failedAutoTags.has(latestTag)) {
-          return {
-            ok: false,
-            channel: this.channel,
-            isPrerelease: Boolean(status.isPrerelease),
-            applied: false,
-            skippedFailedTag: true,
-            targetVersion: status.latestVersion,
-            latestTag,
-            error: 'auto_update_previously_failed_for_tag',
-          };
+          const failedAt = this._failedAutoTags.get(latestTag);
+          if (this.nowFn() - failedAt < this.failedAutoTagCooldownMs) {
+            return {
+              ok: false,
+              channel: this.channel,
+              isPrerelease: Boolean(status.isPrerelease),
+              applied: false,
+              skippedFailedTag: true,
+              targetVersion: status.latestVersion,
+              latestTag,
+              error: 'auto_update_previously_failed_for_tag',
+            };
+          }
+          this._failedAutoTags.delete(latestTag);
         }
 
         if (this.platform !== 'win32') {
@@ -765,6 +773,7 @@ export class UpdateService {
         child?.on?.('error', () => {});
         child?.unref?.();
 
+        if (latestTag) this._failedAutoTags.delete(latestTag);
         this._lastError = null;
         return {
           ok: true,
@@ -785,7 +794,7 @@ export class UpdateService {
         const msg = redactProxySecrets(String(err?.message || err || 'apply_failed'));
         this._lastError = msg;
         if (auto && latestTag) {
-          this._failedAutoTags.add(latestTag);
+          this._failedAutoTags.set(latestTag, this.nowFn());
         }
         return {
           ok: false,

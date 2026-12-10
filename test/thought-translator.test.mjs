@@ -5578,3 +5578,68 @@ test('Issue #347: custom relay baseUrl preserves bare origin and custom routes w
     'https://relay.example.com/v1/models',
   ]);
 });
+
+test('#393: thought-client translates conversation titles inside .ag-prism-part-conv-title project partitions and losslessly restores on destroy()', async () => {
+  const clientSrc = fs.readFileSync(path.join(ROOT_DIR, 'vendor', 'thought-translator', 'thought-client.js'), 'utf8');
+  const translatedCalls = [];
+  const dict = {
+    'Refactor Async Routing': '重构异步路由',
+    'Fix Drawer Overflow': '修复抽屉溢出',
+  };
+
+  const { doc, rootBody, sandbox } = createMockDomEnv({
+    performance: { now: () => Date.now() },
+    __agPrismThoughtBridge: {
+      call: async (req) => (req?.action === 'get-cache' ? { ok: true, entries: {}, translateTitles: true } : { ok: true }),
+      translateStream: async (req) => {
+        const payload = JSON.parse(req.text);
+        translatedCalls.push(payload.items);
+        return { ok: true, items: payload.items.map((s) => dict[s] || s) };
+      },
+    },
+  });
+
+  // Partition root carries data-ag-no-i18n (markOwned) just like partitions-ui.js, while row title span uses .ag-prism-part-conv-title
+  const partRoot = doc.createElement('div');
+  partRoot.className = 'ag-prism-partitions-root';
+  partRoot.setAttribute('data-ag-no-i18n', '1');
+
+  const mkPartitionRow = (titleStr, metaStr) => {
+    const row = doc.createElement('div');
+    row.className = 'ag-prism-part-conv-row';
+    const titleSpan = doc.createElement('span');
+    titleSpan.className = 'ag-prism-part-conv-title truncate';
+    const titleTn = doc.createTextNode(titleStr);
+    titleSpan.appendChild(titleTn);
+    const metaSpan = doc.createElement('span');
+    metaSpan.className = 'ag-prism-part-conv-time badge';
+    metaSpan.appendChild(doc.createTextNode(metaStr));
+    row.appendChild(titleSpan);
+    row.appendChild(metaSpan);
+    partRoot.appendChild(row);
+    return { titleSpan, titleTn, metaSpan };
+  };
+
+  const r1 = mkPartitionRow('Refactor Async Routing', '2m ago');
+  const r2 = mkPartitionRow('Fix Drawer Overflow', '1h ago');
+  rootBody.appendChild(partRoot);
+
+  vm.runInNewContext(`${THOUGHT_DEPS_SRC};\n${clientSrc}`, sandbox);
+  const api = sandbox.__agPrismThought;
+  assert.ok(api, 'thought-client must register __agPrismThought');
+
+  api.sync({ thoughtTranslate: 'machine', language: 'zh-CN', translateTitles: true });
+  api.scanImmediate();
+  await waitUntil(() => r1.titleTn.nodeValue === '重构异步路由' && r2.titleTn.nodeValue === '修复抽屉溢出', 1500);
+
+  assert.equal(r1.titleTn.nodeValue, '重构异步路由', 'first .ag-prism-part-conv-title must translate');
+  assert.equal(r2.titleTn.nodeValue, '修复抽屉溢出', 'second .ag-prism-part-conv-title must translate');
+  assert.equal(r1.titleSpan.getAttribute('data-op-title-tr'), '1');
+  assert.equal(r1.metaSpan.textContent, '2m ago', 'sibling timestamp must not be translated');
+  assert.ok(translatedCalls.flat().includes('Refactor Async Routing'));
+
+  api.destroy();
+  assert.equal(r1.titleTn.nodeValue, 'Refactor Async Routing', 'destroy() must losslessly restore first partition title');
+  assert.equal(r2.titleTn.nodeValue, 'Fix Drawer Overflow', 'destroy() must losslessly restore second partition title');
+  assert.equal(r1.titleSpan.getAttribute('data-op-title-tr'), null, 'destroy() must clean data-op-title-tr');
+});
