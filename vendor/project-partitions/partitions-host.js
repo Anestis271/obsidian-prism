@@ -5,6 +5,7 @@
   if (!G) return;
 
   const CHANGE_THROTTLE_MS = 160;
+  const SIDEBAR_SEL = '[data-testid="conversation-list-sidebar"]';
   const safe = (fn) => { try { return fn(); } catch { return undefined; } };
   const cssEsc = (s) => (typeof CSS !== 'undefined' && typeof CSS.escape === 'function' ? CSS.escape(s) : String(s).replace(/["\\]/g, '\\$&'));
   const isFn = (v) => typeof v === 'function';
@@ -13,6 +14,7 @@
   const isArr = Array.isArray;
   const qs = (n, s) => n?.querySelector?.(s) || null;
   const ga = (n, k) => n?.getAttribute?.(k);
+  const readSummaries = (st) => st?.trajectorySummaries?.summaries || st?.conversation?.summaries || null;
   const findFiber = (node, prefix = '__reactFiber$') => {
     if (!node) return null;
     const fk = Object.keys(node).find((k) => k.startsWith(prefix) || (prefix === '__reactContainer$' && k.startsWith('__reactFiber$')));
@@ -41,7 +43,7 @@
   }
 
   function parseTsMs(raw) {
-    if (raw === null || raw === undefined || raw === '') return 0;
+    if (raw == null || raw === '') return 0;
     if (typeof raw === 'bigint' || typeof raw === 'number') {
       const n = Number(raw);
       return !Number.isFinite(n) || n <= 0 ? 0 : n < 1e11 ? Math.floor(n * 1000) : Math.floor(n);
@@ -65,7 +67,8 @@
 
   function isVisibleConversation(s) {
     if (!isObj(s)) return false;
-    if (s.killed || s.archived || s.annotations?.archived || s.annotations?.hidden || s.forkParentConversationId) return false;
+    const ann = s.annotations;
+    if (s.killed || s.archived || ann?.archived || ann?.hidden || s.forkParentConversationId) return false;
     const meta = s.trajectoryMetadata || {};
     if (meta.parentConversationId || meta.isBattleModeFork || meta.sourceMetadata?.hideFromConversationList) return false;
     const tt = s.trajectoryType;
@@ -149,7 +152,7 @@
 
     function readSnapshotRefs() {
       const st = safe(() => store?.getState?.());
-      const summariesRef = st?.trajectorySummaries?.summaries || st?.conversation?.summaries || null;
+      const summariesRef = readSummaries(st);
       const projectsRef = safe(() => services?.core?.projectManagementService?.projectsStateProvider?.getState?.()) || null;
       const pathname = String(win?.location?.pathname || '');
       return { summariesRef, projectsRef, pathname };
@@ -248,7 +251,7 @@
 
     function readNativeProjectOrder() {
       const order = new Map();
-      let f = findFiber(qs(doc, '[data-testid="conversation-list-sidebar"]'));
+      let f = findFiber(qs(doc, SIDEBAR_SEL));
       for (let d = 0; d < 10 && f; d++, f = f.return) {
         const items = f.memoizedProps?.items;
         if (isArr(items) && 'onToggleCollapseSection' in f.memoizedProps) {
@@ -310,10 +313,11 @@
         }
       }
       const st = safe(() => store?.getState?.());
-      const summaries = st?.trajectorySummaries?.summaries || st?.conversation?.summaries || {};
+      const summaries = readSummaries(st) || {};
       for (const [cid, s] of Object.entries(summaries)) {
         if (!cid || !isVisibleConversation(s)) continue;
-        const matched = new Set(), directPid = s.projectId || s.workspaceId || '';
+        const matched = new Set(), tm = s.trajectoryMetadata, ann = s.annotations;
+        const directPid = s.projectId || s.workspaceId || tm?.projectId || tm?.workspaceId || '';
         if (directPid && map.has(directPid)) matched.add(directPid);
         for (const ws of isArr(s.workspaces) ? s.workspaces : []) {
           const uris = isStr(ws) ? [ws] : [ws?.workspaceFolderAbsoluteUri, ws?.gitRootAbsoluteUri, ws?.uri, ws?.path].filter(Boolean);
@@ -325,11 +329,11 @@
         if (matched.size === 0) continue;
         const item = {
           cascadeId: cid,
-          title: String(s.annotations?.title || s.summary || s.title || '').trim() || untitledLabel,
+          title: String(ann?.title || s.summary || s.title || '').trim() || untitledLabel,
           updatedAt: parseTsMs(s.lastModifiedTime) || parseTsMs(s.updatedAt) || parseTsMs(s.createdTime) || 0,
-          pinned: Boolean(s.annotations?.pinned),
-          unread: Boolean(s.annotations?.markedAsUnread),
-          conversationGroupId: String(s.annotations?.conversationGroupId || ''),
+          pinned: Boolean(ann?.pinned),
+          unread: Boolean(ann?.markedAsUnread),
+          conversationGroupId: String(ann?.conversationGroupId || ''),
           running: isRunningConversation(s),
         };
         for (const pid of matched) map.get(pid).push(item);
@@ -366,7 +370,7 @@
     }
 
     function captureAllNativeProjectCallbacks() {
-      const list = qs(doc, '[data-testid="conversation-list-sidebar"]');
+      const list = qs(doc, SIDEBAR_SEL);
       if (!list) return;
       for (const r of list.querySelectorAll('[data-sidebar-section-drop-id]')) {
         const pid = ga(r, 'data-sidebar-section-drop-id');
@@ -376,7 +380,7 @@
     }
 
     function getNativeProjectCallbacks(projectId) {
-      const row = qs(doc, `[data-testid="conversation-list-sidebar"] [data-sidebar-section-drop-id="${cssEsc(projectId)}"]`);
+      const row = qs(doc, `${SIDEBAR_SEL} [data-sidebar-section-drop-id="${cssEsc(projectId)}"]`);
       return (row ? captureCallbacksFromRow(projectId, row) : null) || nativeCallbacksByProject.get(projectId) || null;
     }
 
