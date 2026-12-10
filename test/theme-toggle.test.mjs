@@ -690,9 +690,10 @@ test('Prism Theme Token semantic contract layer, Ad Astra/host pass-through, Ch1
   assert.ok(mergedCss.startsWith(minTokensCss), 'Ch1 readCss() must prepend minified prism-theme-tokens.css before style.css');
   assert.ok(mergedCss.length > minTokensCss.length + 1000, 'Ch1 readCss() must include full style.css after token contract layer');
 
-  for (const language of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']) {
+  for (const language of ['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
     const expr = cdp.buildInjectExpression({ ...DEFAULT_CONFIG, language });
-    assert.ok(expr.length <= 442756, `Ch1 ${language} bytes (${expr.length}) exceeded <= 442756 baseline`);
+    const bytes = Buffer.byteLength(expr, 'utf8');
+    assert.ok(bytes < 450000, `Ch1 ${language} bytes (${bytes}) exceeded < 450000 ADR-008 limit`);
   }
 
   const cacheIo = createBundleCacheIo({ rootDir: ROOT, pluginVersion: '1.0.9', templates: {} });

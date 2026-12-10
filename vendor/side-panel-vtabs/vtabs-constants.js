@@ -136,6 +136,8 @@
       fr: { collapse: 'Replier les onglets verticaux', expand: 'Déplier les onglets verticaux', hoverAutoExpand: 'Déplier automatiquement au survol' },
       de: { collapse: 'Vertikale Tabs einklappen', expand: 'Vertikale Tabs ausklappen', hoverAutoExpand: 'Bei Mauszeiger automatisch ausklappen' },
       tr: { collapse: 'Dikey sekmeleri daralt', expand: 'Dikey sekmeleri genişlet', hoverAutoExpand: 'Üzerine gelince otomatik genişlet' },
+      vi: { collapse: 'Thu gọn tab dọc', expand: 'Mở rộng tab dọc', hoverAutoExpand: 'Tự mở rộng khi di chuột' },
+      'pt-BR': { collapse: 'Recolher abas verticais', expand: 'Expandir abas verticais', hoverAutoExpand: 'Expandir automaticamente ao passar o cursor' },
     };
 
     const safe = (fn) => { try { return fn(); } catch { return undefined; } };
@@ -228,6 +230,8 @@
       if (low === 'fr' || low.startsWith('fr-') || low === 'french') return 'fr';
       if (low === 'de' || low.startsWith('de-') || low === 'german') return 'de';
       if (low === 'tr' || low.startsWith('tr-') || low === 'turkish' || low === 'turkce' || low === 'türkçe') return 'tr';
+      if (low === 'vi' || low.startsWith('vi-') || low === 'vietnamese' || low === 'tiếng việt' || low === 'tieng viet') return 'vi';
+      if (low === 'pt' || low.startsWith('pt-') || low === 'portuguese' || low === 'português' || low === 'portugues') return 'pt-BR';
       return 'en';
     }
 

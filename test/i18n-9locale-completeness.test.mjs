@@ -17,8 +17,8 @@ const __dirname = path.dirname(__filename);
 const ROOT = path.resolve(__dirname, '..');
 const require = createRequire(import.meta.url);
 
-const LOCALES_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_6 = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+const LOCALES_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_6 = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const BANNED_RE = /八方旅人|octopath/i;
 
@@ -374,10 +374,12 @@ test('P0-1: host-i18n-runtime.js injects 0 Chinese into tr locale while preservi
 });
 
 // ── P0-2: Dock v2 i18n storage workbench & Ch9 Settings bridge 9 语完备（含 tr）──
-test('P0-2: Dock v2 storage workbench i18n and settings-panel.js bridge cover all 9 locales with 0 CJK in non-CJK locales', () => {
+test('P0-2: Dock v2 storage workbench i18n and settings-panel.js bridge cover all 11 locales with 0 CJK in non-CJK locales', () => {
   const ctx = {};
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-cjk.js'), 'utf8'), ctx);
   vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-latin.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-vi.js'), 'utf8'), ctx);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'vendor', 'prism-dock', 'dock-i18n-v2-pt-br.js'), 'utf8'), ctx);
   const packs = ctx.__agPrismDockI18n?.packs || {};
   const wbKeys = [
     'sysHealthTitle', 'sysHealthProbe', 'sysHealthSum', 'sysLsMem', 'sysRefresh',
@@ -714,8 +716,8 @@ test('Hot-switch language cfgSig convergence, disk/mem cache isolation, and keyb
     sbSigs.add(sSig);
     ppSigs.add(pSig);
   }
-  assert.equal(sbSigs.size, 10, 'sidebar.cfgSig must distinguish all 9 locales + auto');
-  assert.equal(ppSigs.size, 10, 'periodicPicker.cfgSig (keyboard3d) must distinguish all 9 locales + auto');
+  assert.equal(sbSigs.size, 12, 'sidebar.cfgSig must distinguish all 11 locales + auto');
+  assert.equal(ppSigs.size, 12, 'periodicPicker.cfgSig (keyboard3d) must distinguish all 11 locales + auto');
 
   // 2) 同盘缓存路径 + 内存缓存跨语言连续编译绝不串语
   const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-i18n-cache-'));

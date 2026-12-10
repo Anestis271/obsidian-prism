@@ -633,14 +633,14 @@ test('5. Mini preset menu: contextmenu toggle on single ear, localStorage preset
   rt2.destroy();
 });
 
-test('6. 9 locales (0 Han in non-CJK) + all 10 error codes (incl. insecure_http_blocked & truncated) + Retry / Dock / Close', async () => {
+test('6. 11 locales (0 Han in non-CJK) + all 10 error codes (incl. insecure_http_blocked & truncated) + Retry / Dock / Close', async () => {
   eq(peI18n.ERROR_CODES.length, 10);
   for (const required of ['insecure_http_blocked', 'truncated', 'no_profile', 'auth_failed', 'rate_limited', 'network_error', 'timeout', 'empty_prompt', 'prompt_too_long', 'provider_error']) {
     ok(peI18n.ERROR_CODES.includes(required), `missing ${required}`);
   }
-  const ALL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
-  for (const loc of ALL_9) {
+  const ALL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  for (const loc of ALL_11) {
     for (const [k, v] of Object.entries(peI18n.CLIENT_TEXT[loc])) {
       ok(typeof v === 'string' && v.length > 0, `${loc}.${k} empty`);
       if (NON_CJK.includes(loc)) eq(CJK_RE.test(v), false, `CJK leaked in ${loc}.${k}`);

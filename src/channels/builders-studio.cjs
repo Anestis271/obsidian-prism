@@ -18,7 +18,8 @@ const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs
 const { minifyCss } = require('../compiler/css-pack.cjs');
 const { tokenizeJs } = require('../compiler/js-tokenizer.cjs');
 const { mangleSafeLocals } = require('../compiler/js-mangler.cjs');
-const { minifyEmbeddedCssTemplate } = require('../compiler/js-serializer.cjs');
+const { minifyEmbeddedCssTemplate, decodeSimpleJsString } = require('../compiler/js-serializer.cjs');
+const { desugarInterpolatedTemplateTokens } = require('../compiler/part-preprocess.cjs');
 const {
   minifyJs,
   minifySingleSource,
@@ -27,7 +28,7 @@ const {
 } = require('../compiler/js-string-pool.cjs');
 const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
 const { CHANNEL_MAIN_FRAME_HOST_GUARD } = require('./host-guard.cjs');
-const { tagChannelExpressionHash } = require('./channel-spec.cjs');
+const { tagChannelExpressionHash, normalizeChannelLocale } = require('./channel-spec.cjs');
 const {
   PERIODIC_PICKER_MODULE_FILES,
   PERIODIC_PICKER_2D_MODULE_FILES,
@@ -141,28 +142,6 @@ function resolveVerifiedPeriodic3dDir(opts) {
   return readVerifiedPeriodic3d(opts)?.dir ?? null;
 }
 
-function normalizeChannelLocale9(raw, detectSystemUiLocale) {
-  const s0 = String(raw || 'auto').trim().toLowerCase().replace(/_/g, '-');
-  const eff =
-    !s0 || s0 === 'auto'
-      ? String((typeof detectSystemUiLocale === 'function' ? detectSystemUiLocale() : '') || '')
-          .trim()
-          .split(/[.@]/)[0]
-          .toLowerCase()
-          .replace(/_/g, '-')
-      : s0;
-  if (eff === 'yue' || eff.startsWith('yue-') || eff === 'zh-yue' || eff.includes('cantonese')) return 'zh-CN';
-  if (/^zh-(?:tw|hant|hk|mo)/.test(eff)) return 'zh-TW';
-  if (/^zh(?:$|-)/.test(eff)) return 'zh-CN';
-  if (/^(?:ja|jp)(?:$|-)/.test(eff)) return 'ja';
-  if (/^(?:ko|kr)(?:$|-)/.test(eff)) return 'ko';
-  if (/^es(?:$|-)/.test(eff)) return 'es';
-  if (/^fr(?:$|-)/.test(eff)) return 'fr';
-  if (/^de(?:$|-)/.test(eff)) return 'de';
-  if (/^tr(?:$|-)/.test(eff) || eff === 'turkish' || eff === 'türkçe' || eff === 'turkce') return 'tr';
-  return 'en';
-}
-
 function createStudioChannelBuilders({ rootDir, readConfig, detectSystemUiLocale, bundleCache }) {
   const wallpaperBuilders = createWallpaperChannelBuilders({ rootDir, readConfig, bundleCache });
 
@@ -268,7 +247,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   function readCompiledPeriodicPickerAssets(opts, periodic3d, targetLang) {
     const is3d = Boolean(periodic3d);
     const resolvedMode = is3d ? 'keyboard3d' : 'standard';
-    const resolvedLang = is3d ? normalizeChannelLocale9(targetLang, detectSystemUiLocale) : '';
+    const resolvedLang = is3d ? normalizeChannelLocale(targetLang, detectSystemUiLocale) : '';
     const moduleList = is3d ? PERIODIC_PICKER_MODULE_FILES : PERIODIC_PICKER_2D_MODULE_FILES;
     const entryFile = is3d ? 'periodic-picker.js' : 'periodic-2d-picker.js';
     const cacheChannelName = is3d ? 'periodicPicker' : 'periodicPicker2d';
@@ -511,6 +490,30 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
   })()`, codeHash);
   }
 
+  let _hsLocalesCache = { sig: '', mod: null };
+  const CH12_UI_KEYS = [
+    'cacheRead', 'cacheShort', 'fiveHourLabel', 'kpiCacheHit', 'kpiCalls', 'kpiDays', 'kpiFavModel', 'kpiSessions', 'kpiTokens',
+    'noModelUsage', 'quotaEmptyHint', 'quotaLoading', 'quotaPoolsTitle', 'refreshBtnTitle', 'sessionsUnit',
+    'tabModels', 'tabOverview', 'tabQuotas', 'weeklyLabel', 'workspaceAll', 'workspaceFilterAria',
+    'homeLocalOnlyTag', 'homeLocalScopeNote', 'homeScopeActive', 'homeScopeActiveCount', 'homeScopeAll', 'homeScopeArchivedCount',
+  ];
+  const CH12_ALL_UI_KEYS = [...CH12_UI_KEYS, 'swarmSplitFmt', 'showMoreFmt'];
+
+  // Ch12 Home Studio does not call telemetry conversation helpers (durSec/tsSec/chooseQuotaGroup/groupQuotaPace/fmtSec/fmtResetTime);
+  // strip them only inside Ch12 and Object.assign onto any pre-existing __agCsUsageCore so telemetry shares cleanly.
+  function stripTelemetryOnlyUsageCoreForCh12(ucSrc) {
+    return ucSrc
+      .replace(/\r?\n\s*const L8_T = `[\s\S]*?`\.split\('\\n'\)\.map\(\(s\) => s\.split\('\|'\)\);/, (m) => {
+        const inner = m.slice(m.indexOf('`') + 1, m.lastIndexOf('`')).split('\n');
+        const kept = inner.map((line, i) => (i === 0 || i === 3 || i === 4 ? line : ''));
+        return `\n  const L8_T = \`${kept.join('\n')}\`.split('\\n').map((s) => s.split('|'));`;
+      })
+      .replace(/\r?\n\s*const durSec = [^\n]+\r?\n\s*const tsSec = [^\n]+\r?\n\s*const Q_IDX = [^\n]+;/, '')
+      .replace(/, durSec, tsSec,/g, ',')
+      .replace(/\r?\n\s*chooseQuotaGroup:\s*\([\s\S]*?\r?\n\s*groupQuotaPace:\s*\([\s\S]*?return \{ status, label:[^\n]+\r?\n\s*\},/, '')
+      .replace(/\r?\n\s*fmtSec:[^\n]+\r?\n\s*fmtResetTime:[^\n]+,/, '');
+  }
+
   function shouldEnableHomeStudio(config = null) {
     const cfg = config && typeof config === 'object' ? reconcileConfigAliases(config) : readConfig();
     return (cfg.homeLayout || cfg.homeMode || 'studio') === 'studio';
@@ -553,7 +556,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       channelName: 'homeStudio',
       sig,
       fileEntries,
-      extraTag: 'hs-v4',
+      extraTag: 'hs-v5',
       opts,
       compileFn: () => {
         const stripNodeCjs = (src) =>
@@ -564,13 +567,15 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
         const parts = [];
         if (hasUsage) {
           parts.push(
-            fs
-              .readFileSync(usagePath, 'utf8')
-              .replace(
-                /\(function \(root, factory\) \{\r?\n  if \(typeof module === 'object' && module\.exports\) module\.exports = factory\(\);\r?\n  else root\.__agCsUsageCore = factory\(\);\r?\n\}\)\(typeof globalThis < 'u' \? globalThis : window,/,
-                'G.__agCsUsageCore = ('
-              )
-              .replace(/\);\s*$/, ')();')
+            stripTelemetryOnlyUsageCoreForCh12(
+              fs
+                .readFileSync(usagePath, 'utf8')
+                .replace(
+                  /\(function \(root, factory\) \{\r?\n  if \(typeof module === 'object' && module\.exports\) module\.exports = factory\(\);\r?\n  else root\.__agCsUsageCore = factory\(\);\r?\n\}\)\(typeof globalThis < 'u' \? globalThis : window,/,
+                  'G.__agCsUsageCore = Object.assign(G.__agCsUsageCore || {}, ('
+                )
+                .replace(/\);\s*$/, ')());')
+            )
           );
         }
         if (hasStorage) parts.push(stripNodeCjs(fs.readFileSync(storagePath, 'utf8')));
@@ -582,33 +587,6 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
           );
         parts.push(studioSrc);
         const combinedParts = parts.join('\n;\n').replace(/(?:^|[;\n])\s*(['"])use strict\1\s*;?/g, '\n');
-        let packedParts = '';
-        try {
-          const tokens = mangleSafeLocals(tokenizeJs(combinedParts));
-          const occurrences = scanModulePoolCandidates(tokens, true);
-          const selected = [];
-          for (const [strVal, list] of occurrences.entries()) {
-            const valBytes = Buffer.byteLength(strVal, 'utf8');
-            const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
-            const hasStrLit = list.some((x) => x.kind === 'str');
-            if ((list.length >= 2 && totalOrig > valBytes * 0.35 + 4 + list.length * 2) || (hasStrLit && valBytes >= 8)) {
-              selected.push({ strVal, list, totalOrig });
-            }
-          }
-          if (selected.length > 0) {
-            selected.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
-            const candidate = applyModulePoolReplacements(tokens, selected, (activeItems, bodyCode) => {
-              const varNames = activeItems.map((x) => x.varName);
-              const joined = activeItems.map((x) => x.strVal).join('\x7f');
-              const poolExpr = packDeflateBase91Expr(joined, { lzThreshold: 760, sharedGlobal: true });
-              return `{const[${varNames.join(',')}]=${poolExpr}.split("\\x7f");${bodyCode}}`;
-            });
-            if (candidate) {
-              new vm.Script(candidate, { filename: 'home-studio-bundle.js' });
-              packedParts = candidate;
-            }
-          }
-        } catch {}
         const wrapRaw = (body) => `'use strict';return (() => {
           const R = (ok, status, x) => ({ ok, status, ...x });
           const W = window, G = globalThis, D = document, T = (f) => { try { f(); } catch {} }, K = '__agPrismHomeStudioPanel', L = '__agHomeStudioPanel';
@@ -621,14 +599,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
             T(() => { const p = '.ag-cs-home-'; a?.detachHomeStudio?.(); D.getElementById?.('ag-prism-studio-v101-css')?.remove?.(); D.querySelectorAll?.(p + 'panel-seat,' + p + 'panel')?.forEach?.((n) => n.remove()); D.documentElement?.removeAttribute?.('data-ag-prism-scope'); for (const o of [W, G]) { delete o[K]; delete o[L]; delete o.__agPrismHomeStorage; delete o.__agPrismHomeExpand; delete o.__agPrismHomeI18n; } });
             return R(!0, 'off', { skippedByLiveCfg: !0 });
           }
-          if (typeof targetI18n < 'u' && targetI18n) {
-            let hm = targetI18n;
-            if (Array.isArray(hm)) {
-              const [ks, vs] = hm; hm = {};
-              for (const l in vs) { const m = hm[l] = {}; for (let i = 0; i < ks.length; i++) if (vs[l][i]) m[ks[i]] = vs[l][i]; }
-            }
-            W.__agPrismHomeI18n = G.__agPrismHomeI18n = hm;
-          }
+          if (typeof targetI18n < 'u' && targetI18n) W.__agPrismHomeI18n = G.__agPrismHomeI18n = targetI18n;
           if (M()?.__prismCodeHash === targetHash) { S(); return { ok: !0, reused: !0, codeHash: targetHash }; }
           T(() => a?.detachHomeStudio?.());
           ${body};
@@ -636,8 +607,35 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
           S(1);
           return R(!0, 'mounted', { codeHash: targetHash });
         })()`;
-        const baseline = minifySingleSource(wrapRaw(combinedParts));
-        const pooledMin = packedParts ? minifyJs(wrapRaw(packedParts)) : '';
+        const rawWrapped = wrapRaw(combinedParts);
+        const baseline = minifySingleSource(rawWrapped);
+        let pooledMin = '';
+        try {
+          const tokens = mangleSafeLocals(desugarInterpolatedTemplateTokens(tokenizeJs(rawWrapped)));
+          const occurrences = scanModulePoolCandidates(tokens, true);
+          const selected = [];
+          for (const [strVal, list] of occurrences.entries()) {
+            const valBytes = Buffer.byteLength(strVal, 'utf8');
+            const totalOrig = list.reduce((s, x) => s + x.origBytes, 0);
+            const hasStrLit = list.some((x) => x.kind === 'str');
+            if ((list.length >= 2 && totalOrig > valBytes * 0.6 + 6 + list.length * 2) || (hasStrLit && valBytes >= 17)) {
+              selected.push({ strVal, list, totalOrig });
+            }
+          }
+          if (selected.length > 0) {
+            selected.sort((a, b) => b.list.length - a.list.length || b.totalOrig - a.totalOrig);
+            const candidate = applyModulePoolReplacements(tokens, selected, (activeItems, bodyCode) => {
+              const varNames = activeItems.map((x) => x.varName);
+              const joined = activeItems.map((x) => x.strVal).join('\x7f');
+              const poolExpr = packDeflateBase91Expr(joined, { lzThreshold: 760, sharedGlobal: true });
+              return `{const[${varNames.join(',')}]=${poolExpr}.split("\\x7f");${bodyCode}}`;
+            });
+            if (candidate) {
+              new vm.Script(`(()=>{'use strict';${candidate}})()`, { filename: 'home-studio-bundle.js' });
+              pooledMin = candidate;
+            }
+          }
+        } catch {}
         const minRuntime = pooledMin && Buffer.byteLength(pooledMin, 'utf8') + 20 < Buffer.byteLength(baseline, 'utf8') ? pooledMin : baseline;
         const codeHash = computeHash(minRuntime);
         return { minRuntime, codeHash };
@@ -656,13 +654,6 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
     });
   }
 
-  let _hsLocalesCache = { sig: '', mod: null };
-  const CH12_UI_KEYS = [
-    'cacheRead', 'cacheShort', 'fiveHourLabel', 'kpiCacheHit', 'kpiCalls', 'kpiDays', 'kpiFavModel', 'kpiSessions', 'kpiTokens',
-    'noModelUsage', 'quotaEmptyHint', 'quotaLoading', 'quotaPoolsTitle', 'refreshBtnTitle', 'sessionsUnit',
-    'tabModels', 'tabOverview', 'tabQuotas', 'weeklyLabel', 'workspaceAll', 'workspaceFilterAria',
-    'homeLocalOnlyTag', 'homeLocalScopeNote', 'homeScopeActive', 'homeScopeActiveCount', 'homeScopeAll', 'homeScopeArchivedCount',
-  ];
   function buildHomeStudioUiSliceJson(cfg) {
     const locPath = path.join(rootDir, 'i18n-locales.js');
     if (!fs.existsSync(locPath)) return 'null';
@@ -686,12 +677,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       return slice;
     };
     const rawLang = String(cfg?.language || cfg?.lang || 'auto').trim().toLowerCase();
-    const lang = normalizeChannelLocale9(rawLang, detectSystemUiLocale);
+    const lang = normalizeChannelLocale(rawLang, detectSystemUiLocale);
     const prim = pickSlice(lang);
     if ((!rawLang || rawLang === 'auto') && lang !== 'en') {
-      const en = pickSlice('en');
-      const ks = [...CH12_UI_KEYS, 'swarmSplitFmt', 'showMoreFmt'];
-      return serializeJsonForEval([ks, { [lang]: ks.map((k) => prim[k] || ''), en: ks.map((k) => en[k] || '') }]);
+      return serializeJsonForEval({ [lang]: prim, en: pickSlice('en') });
     }
     return serializeJsonForEval({ [lang]: prim });
   }

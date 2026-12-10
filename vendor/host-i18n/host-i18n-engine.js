@@ -353,6 +353,7 @@ trailing: str.slice(end),
 function createHostI18nEngine(dictData, engineOptions) {
 var engOpts = engineOptions || {};
 var direction = engOpts.direction === 'reverse' ? 'reverse' : 'forward';
+var useCjkPunc = engOpts.locale ? (engOpts.locale === 'zh-CN' || engOpts.locale === 'zh-TW') : true;
 var data = dictData || {};
 var exactDict = data.exact || {};
 var revModule = null;
@@ -570,7 +571,7 @@ var patRes = applyPatterns(normalized);
 if (patRes !== null) return cacheAndReturn(normalized, patRes);
 if (':：….？?!！'.indexOf(normalized.charAt(normalized.length - 1)) !== -1) {
 var pm = normalized.match(/^([\w\s\-\/]+)([:：…\.？\?!！]+)$/);
-if (pm && pm[1].trim() in exactLookup) return cacheAndReturn(normalized, exactLookup[pm[1].trim()] + (pm[2] === ':' ? '：' : pm[2]));
+if (pm && pm[1].trim() in exactLookup) return cacheAndReturn(normalized, exactLookup[pm[1].trim()] + (pm[2] === ':' ? (useCjkPunc ? '：' : ':') : pm[2]));
 }
 if (normalized.indexOf('+') !== -1) {
 var hm = normalized.match(/(\((?:Ctrl|Cmd|Alt|Shift)\+[^\s\)]+\)|\b(?:Ctrl|Cmd|Alt|Shift)\+[\w;:,\\/+\-]+)$/i);
@@ -583,15 +584,15 @@ if (normalized.indexOf('. ') !== -1 || normalized.indexOf('! ') !== -1 || normal
 var ss = normalized.split(/([.!?]\s+|[。！？]\s*)/), anyT = false, allT = true, tps = [];
 for (var sIdx = 0; sIdx < ss.length; sIdx++) {
 var part = ss[sIdx], tp = part.trim();
-if (!tp || /^[.!?。！？\s]+$/.test(part)) { tps.push(part.replace(/\.\s*/g, '。 ')); continue; }
+if (!tp || /^[.!?。！？\s]+$/.test(part)) { tps.push(useCjkPunc ? part.replace(/\.\s*/g, '。 ') : part); continue; }
 var tr = (tp in exactLookup ? exactLookup[tp] : null) || (tp + '.' in exactLookup ? exactLookup[tp + '.'] : null) || applyPatterns(tp);
 if (!tr && ':：….？?!！'.indexOf(tp.charAt(tp.length - 1)) !== -1) {
 var pMatch = tp.match(/^([\w\s\-\/]+)([:：…\.？\?!！]+)$/);
-if (pMatch && pMatch[1].trim() in exactLookup) tr = exactLookup[pMatch[1].trim()] + (pMatch[2] === ':' ? '：' : pMatch[2]);
+if (pMatch && pMatch[1].trim() in exactLookup) tr = exactLookup[pMatch[1].trim()] + (pMatch[2] === ':' ? (useCjkPunc ? '：' : ':') : pMatch[2]);
 }
 if (tr) { anyT = true; tps.push(tr); } else { allT = false; break; }
 }
-if (anyT && allT) return cacheAndReturn(normalized, tps.join('').replace(/([。！？])[。！？.]*\s*/g, '$1 ').trim());
+if (anyT && allT) return cacheAndReturn(normalized, useCjkPunc ? tps.join('').replace(/([。！？])[。！？.]*\s*/g, '$1 ').trim() : tps.join('').replace(/\s+/g, ' ').trim());
 }
 return cacheAndReturn(normalized, null);
 }

@@ -68,7 +68,7 @@ function createAddonChannelBuilders({ rootDir, readConfig, readProjectPartitions
       compileFn: () => {
         const rawClientParts = clientParts.map((f) => fs.readFileSync(f.fullPath, 'utf8'));
         const minClient = minifySingleSource(rawClientParts.join(';\n'), { allowMemberProps: false });
-        const minSettingsUi = minifySingleSource(fs.readFileSync(settingsUiPath, 'utf8'), { allowMemberProps: false });
+        const minSettingsUi = minifySingleSource(fs.readFileSync(settingsUiPath, 'utf8'), { allowMemberProps: true });
         const codeHash = computeHash(`${minClient}\n${minSettingsUi}`);
         return { minClient, minSettingsUi, codeHash };
       },
@@ -506,6 +506,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 
   function readCompiledProjectPartitionsAssets(opts = null) {
     const rels = [
+      'vendor/project-partitions/partitions-i18n.js',
       'vendor/project-partitions/partitions-ui.js',
       'vendor/project-partitions/partitions-host.js',
       'vendor/project-partitions/partitions-client.js',
@@ -524,10 +525,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       opts,
       compileFn: () => {
         const rawBody = absPaths.map((p) => fs.readFileSync(p, 'utf8')).join(';\n');
-        const minBody = minifySingleSource(rawBody, { allowMemberProps: false });
+        const minBody = minifySingleSource(rawBody, { allowMemberProps: true });
         const wTpl = `(() => {try{${CHANNEL_MAIN_FRAME_HOST_GUARD}
 const D=document,W=window,T=(f)=>{try{return f();}catch{}},gP=(k)=>W[k]||globalThis[k],P='__agPrismProjectPartitions';
-const clr=()=>{T(()=>gP(P)?.destroy?.());T(()=>D.documentElement?.removeAttribute?.('data-ag-prism-project-partitions'));for(const id of['ag-prism-project-partitions-css','ag-prism-part-hide-css'])T(()=>D.getElementById?.(id)?.remove?.());for(const s of['','Factory','Ui','Host']){const k=P+s;T(()=>{delete W[k];});T(()=>{delete globalThis[k];});}};
+const clr=()=>{T(()=>gP(P)?.destroy?.());T(()=>D.documentElement?.removeAttribute?.('data-ag-prism-project-partitions'));for(const id of['ag-prism-project-partitions-css','ag-prism-part-hide-css'])T(()=>D.getElementById?.(id)?.remove?.());for(const s of['','Factory','Ui','Host','I18n']){const k=P+s;T(()=>{delete W[k];});T(()=>{delete globalThis[k];});}};
 const bootCfg=__BC__,th=__TH__,bp=__BP__,bpe=__BPE__,pb=__PB__;
 const mnt=()=>{if(needDomMarkerOnReady&&!hasDomMarker()&&(isPlainHttpLocalhost||!/\\bantigravity\\b/i.test(String(D.title||''))))return{ok:false,status:'skipped-non-host'};const bx={liveCfg:null};T(()=>{const st=gP('__agPrism')?.getState?.()||gP('__agClaudeStyle')?.getState?.();if(st&&st.cfg&&typeof st.cfg==='object')bx.liveCfg=st.cfg;});if(bx.liveCfg&&bx.liveCfg.projectPartitions!==undefined&&bx.liveCfg.projectPartitions!=='on'&&bx.liveCfg.projectPartitions!=='true'&&bx.liveCfg.projectPartitions!==true){clr();return{ok:true,status:'off',skippedByLiveCfg:true};}const ec=bx.liveCfg||bootCfg,ex=gP(P);if(ex&&ex.__prismCodeHash===th&&ex.getStatus?.()?.status!=='destroyed'){T(()=>ex.sync?.(ec));return{ok:true,reused:true,codeHash:th};}clr();
 __RAW_BODY__;

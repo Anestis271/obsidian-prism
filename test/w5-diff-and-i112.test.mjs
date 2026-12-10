@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
+import vm from 'node:vm';
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
 import { createRequire } from 'node:module';
@@ -769,24 +770,27 @@ test('W5-4: 0 innerHTML, 0 :has(), pure ASCII CSS, 8-locale 0-CJK leak, 0 BOM/CR
     'INLINE_DIFF_CSS braces must balance'
   );
 
-  // 9-locale completeness & 0 CJK in non-CJK locales for all DIFF_FALLBACK keys (including expand-all copy)
+  // 11-locale completeness & 0 CJK in non-CJK locales for all DIFF_FALLBACK keys (including expand-all copy)
   const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor/inline-diff/inline-diff-client.js'), 'utf8');
+  const fbMatch = /(const _DL=[\s\S]*?\nconst DIFF_FALLBACK=\{[\s\S]*?\n\};)/.exec(clientSrc);
+  assert.ok(fbMatch, 'DIFF_FALLBACK declaration must exist in inline-diff-client.js');
+  const DIFF_FALLBACK = vm.runInNewContext(`${fbMatch[1]}; DIFF_FALLBACK;`, {});
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr'];
+  const LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   for (const key of [
     'inlineDiffOpenSidebar', 'inlineDiffCollapse', 'inlineDiffLoading', 'inlineDiffBinary',
     'inlineDiffNoPreview', 'inlineDiffSensitive', 'inlineDiffSnapshotNotice', 'inlineDiffLongLinesTag',
     'inlineDiffMenuExpand', 'inlineDiffMenuCollapse', 'inlineDiffMenuCopyPath', 'inlineDiffLargeExpandBtn',
     'inlineDiffExpandAll', 'inlineDiffExpandAllPlain', 'inlineDiffCumulativeNotice',
   ]) {
-    const km = new RegExp(`${key}\\s*:\\s*\\{([^\\n]+)\\}`).exec(clientSrc);
-    assert.ok(km, `DIFF_FALLBACK missing key ${key}`);
+    const map = DIFF_FALLBACK[key];
+    assert.ok(map && typeof map === 'object', `DIFF_FALLBACK missing key ${key}`);
     for (const loc of LOCALES) {
-      const lm = new RegExp(`['"]?${loc}['"]?\\s*:\\s*'([^']+)'`).exec(km[1]);
-      assert.ok(lm && lm[1].length > 0, `DIFF_FALLBACK.${key}[${loc}] missing`);
+      const val = map[loc];
+      assert.ok(typeof val === 'string' && val.length > 0, `DIFF_FALLBACK.${key}[${loc}] missing`);
       if (NON_CJK.includes(loc)) {
-        assert.equal(CJK_RE.test(lm[1]), false, `DIFF_FALLBACK.${key}[${loc}] leaked CJK: ${lm[1]}`);
+        assert.equal(CJK_RE.test(val), false, `DIFF_FALLBACK.${key}[${loc}] leaked CJK: ${val}`);
       }
     }
   }

@@ -2003,7 +2003,7 @@ test('inline-fallback renders 5h and weekly quota chips in composer bar, hides u
   }
 });
 
-test('Turkish (tr / tr-TR) 9th locale in pulse-vial-bridge: full 19-row coverage, auto navigator fallback, 0 CJK & 0 forbidden terms', async () => {
+test('Turkish / Vietnamese / Portuguese-BR (9th-11th locales) in pulse-vial-bridge: full 19-row coverage, auto navigator fallback, 0 CJK & 0 forbidden terms', async () => {
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
   const FORBIDDEN_RE = /八方旅人|octopath/i;
   const src = fs.readFileSync(BRIDGE_PATH, 'utf8');
@@ -2015,11 +2015,13 @@ test('Turkish (tr / tr-TR) 9th locale in pulse-vial-bridge: full 19-row coverage
   });
   assert.equal(rows.length, 19, 'L0 must contain all 19 localization rows');
   for (let i = 0; i < rows.length; i++) {
-    assert.equal(rows[i].length, 9, `L0 row ${i} must have exactly 9 locale columns`);
-    const trText = rows[i][8];
-    assert.ok(typeof trText === 'string' && trText.length > 0, `L0[${i}][tr] must be non-empty`);
-    assert.equal(CJK_RE.test(trText), false, `L0[${i}][tr] must contain 0 CJK chars: "${trText}"`);
-    assert.equal(FORBIDDEN_RE.test(trText), false, `L0[${i}][tr] must contain 0 forbidden terms: "${trText}"`);
+    assert.equal(rows[i].length, 11, `L0 row ${i} must have exactly 11 locale columns`);
+    for (const [colIdx, code] of [[2, 'en'], [4, 'ko'], [5, 'es'], [6, 'fr'], [7, 'de'], [8, 'tr'], [9, 'vi'], [10, 'pt-BR']]) {
+      const txt = rows[i][colIdx];
+      assert.ok(typeof txt === 'string' && txt.length > 0, `L0[${i}][${code}] must be non-empty`);
+      assert.equal(CJK_RE.test(txt), false, `L0[${i}][${code}] must contain 0 CJK chars: "${txt}"`);
+      assert.equal(FORBIDDEN_RE.test(txt), false, `L0[${i}][${code}] must contain 0 forbidden terms: "${txt}"`);
+    }
   }
 
   const env = createPulseMockEnv();
@@ -2133,6 +2135,21 @@ test('Turkish (tr / tr-TR) 9th locale in pulse-vial-bridge: full 19-row coverage
       assert.equal(CJK_RE.test(txt), false, `Turkish UI leaked CJK: "${txt}"`);
       assert.equal(FORBIDDEN_RE.test(txt), false, `Turkish UI leaked forbidden term: "${txt}"`);
     }
+
+    // 3) Explicit vi-VN & pt-BR live verification with 0 CJK leaks
+    remaining5h = 0.72;
+    env.doc.documentElement.setAttribute('data-ag-cs-lang', 'vi-VN');
+    await bridge.sync();
+    assert.equal(toggleBtn.textContent, 'Thanh');
+    assert.equal(cmpBtn.getAttribute('title'), 'Chèn /compact');
+    assert.equal(paceBadge.textContent, 'Dồi dào');
+    assert.deepEqual([...sr.querySelectorAll('.pv-qlbl')].map((n) => n.textContent), ['Khung 5h', 'Tuần']);
+
+    env.doc.documentElement.setAttribute('data-ag-cs-lang', 'pt-BR');
+    await bridge.sync();
+    assert.equal(paceBadge.textContent, 'Saudável');
+    assert.equal(cmpBtn.getAttribute('title'), 'Inserir /compact');
+    assert.deepEqual([...sr.querySelectorAll('.pv-qlbl')].map((n) => n.textContent), ['5h', 'Semanal']);
   } finally {
     bridge.destroy();
     if (prevDoc !== undefined) globalThis.document = prevDoc;

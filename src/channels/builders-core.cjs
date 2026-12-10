@@ -17,13 +17,14 @@ const {
 const { resolveBundleCachePathOption } = require('../compiler/cache-validate.cjs');
 const { minifySingleSource } = require('../compiler/js-string-pool.cjs');
 const { packTextJsExpr } = require('../compiler/js-serializer.cjs');
+const { packDeflateBase91Expr } = require('../compiler/pack-deflate-b91.cjs');
 const {
   CHANNEL_OMNI_SIDEBAR_HOST_GUARD,
   CHANNEL_MAIN_FRAME_HOST_GUARD,
 } = require('./host-guard.cjs');
 const { tagChannelExpressionHash } = require('./channel-spec.cjs');
 
-const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
+const SIDEBAR_LOCALES_9 = new Set(['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
 function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   let s = String(raw || '').trim();
   if (!s || s.toLowerCase() === 'auto') {
@@ -38,6 +39,8 @@ function normalizeSidebarLocale9(raw, detectSystemUiLocale) {
   if (lo.startsWith('fr')) return 'fr';
   if (lo.startsWith('de')) return 'de';
   if (lo.startsWith('tr') || lo === 'turkish' || lo === 'türkçe') return 'tr';
+  if (lo.startsWith('vi') || lo === 'vietnamese' || lo === 'tiếng việt' || lo === 'tieng viet') return 'vi';
+  if (lo === 'pt' || lo.startsWith('pt-') || lo === 'portuguese' || lo === 'português' || lo === 'portugues') return 'pt-BR';
   if (lo.startsWith('en')) return 'en';
   return SIDEBAR_LOCALES_9.has(s) ? s : 'en';
 }
@@ -76,7 +79,7 @@ function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleC
       opts,
       compileFn: () => {
         const rawCombined = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
-        const minCode = minifySingleSource(rawCombined, { allowMemberProps: false });
+        const minCode = minifySingleSource(rawCombined, { allowMemberProps: true });
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
       },
@@ -238,7 +241,10 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
       const kStr = keys.join(',');
       const lang = targetLang && dict[targetLang] ? targetLang : 'en';
       const langVals = keys.map((k) => dict[lang][k]);
-      const packed = packTextJsExpr(JSON.stringify([kStr, langVals]));
+      const langJson = JSON.stringify([kStr, langVals]);
+      const ptExpr = packTextJsExpr(langJson) || langJson;
+      const b91Expr = packDeflateBase91Expr(langJson, { lzThreshold: 1, sharedGlobal: false });
+      const packed = b91Expr && Buffer.byteLength(b91Expr, 'utf8') < Buffer.byteLength(ptExpr, 'utf8') ? b91Expr : ptExpr;
       return `window.__agPrismSidebarI18n=(()=>{const[k,v]=JSON.parse(${packed});return{l:${serializeJsonForEval(lang)},k,v};})();`;
     } catch {
       return '';
@@ -274,7 +280,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
           return { minCode: '', codeHash: '' };
         }
         const i18nPrefix = buildSidebarI18nPrefix(i18nPath, targetLang);
-        const minClient = minifySingleSource(rawText, { allowMemberProps: false });
+        const minClient = minifySingleSource(rawText, { allowMemberProps: true });
         const minCode = i18nPrefix ? `${i18nPrefix}${minClient}` : minClient;
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
@@ -476,7 +482,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
       opts,
       compileFn: () => {
         const rawCombined = fileEntries.map((f) => fs.readFileSync(f.fullPath, 'utf8')).join(';\n');
-        const minCode = minifySingleSource(rawCombined, { allowMemberProps: false });
+        const minCode = minifySingleSource(rawCombined, { allowMemberProps: true });
         const codeHash = computeHash(minCode);
         return { minCode, codeHash };
       },
@@ -607,6 +613,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
 }
 
 module.exports = {
+  normalizeCanonicalLocale: normalizeSidebarLocale9,
   isSafeV2SidebarClientSource,
   createCoreChannelBuilders,
 };

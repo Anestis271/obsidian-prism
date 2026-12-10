@@ -28,6 +28,8 @@
     [/^fr\b|^french$/, 'fr'],
     [/^de\b|^german$/, 'de'],
     [/^tr\b|^turkish$|^türkçe$|^turkce$/, 'tr'],
+    [/^vi\b|^vietnamese$|^tiếng việt$|^tieng viet$/, 'vi'],
+    [/^pt(?:-br)?\b|^portuguese$|^portugu(?:e|ê)s$/, 'pt-BR'],
     [/^en\b|^english$/, 'en'],
   ];
 

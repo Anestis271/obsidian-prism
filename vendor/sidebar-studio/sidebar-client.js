@@ -113,7 +113,7 @@
 
   const EFFORT_RANK = { Low: 0, Medium: 1, High: 2, XHigh: 3 };
 
-  // 9 语中性双层居中问候词库
+  // 11 语中性双层居中问候词库
   const HERO_GREETINGS = {
     'zh-CN': { eyeUser: ['你好，{user}', '嗨，{user}', '欢迎回来，{user}', '{user}，很高兴见到你'], eyeAnon: ['你好', '欢迎回来', '随时开始'], heads: ['今天需要我为你做些什么？', '想从哪里开始探索？', '随时聊聊你的新想法。', '有什么我可以帮你的？'] },
     'zh-TW': { eyeUser: ['你好，{user}', '嗨，{user}', '歡迎回來，{user}'], eyeAnon: ['你好', '歡迎回來', '隨時開始'], heads: ['今天需要我為你做些什麼？', '想從哪裡開始探索？', '隨時聊聊你的新想法。'] },
@@ -124,6 +124,8 @@
     fr: { eyeUser: ['Bonjour, {user}', 'Bon retour, {user}'], eyeAnon: ['Bonjour', 'Bon retour', 'Prêt quand vous l’êtes'], heads: ['Par où commençons-nous ?', 'Comment puis-je vous aider aujourd’hui ?', 'Que souhaitez-vous explorer ?'] },
     de: { eyeUser: ['Hallo, {user}', 'Willkommen zurück, {user}'], eyeAnon: ['Hallo', 'Willkommen zurück', 'Bereit, wann immer du bist'], heads: ['Womit sollen wir anfangen?', 'Wie kann ich dir heute helfen?', 'Was möchtest du erkunden?'] },
     tr: { eyeUser: ['Merhaba, {user}', 'Tekrar hoş geldin, {user}'], eyeAnon: ['Merhaba', 'Tekrar hoş geldin', 'Hazır olduğunda başla'], heads: ['Nereden başlayalım?', 'Bugün sana nasıl yardımcı olabilirim?', 'Neyi keşfetmek istersin?'] },
+    vi: { eyeUser: ['Chào {user}', 'Chào mừng trở lại, {user}'], eyeAnon: ['Xin chào', 'Chào mừng trở lại', 'Sẵn sàng bất cứ lúc nào'], heads: ['Chúng ta bắt đầu từ đâu nhé?', 'Hôm nay tôi có thể giúp gì cho bạn?', 'Bạn muốn khám phá điều gì nào?'] },
+    'pt-BR': { eyeUser: ['Olá, {user}', 'Que bom ver você de volta, {user}'], eyeAnon: ['Olá', 'Bem-vindo de volta', 'Quando estiver pronto, comece'], heads: ['Por onde começamos?', 'Como posso ajudar você hoje?', 'O que você gostaria de explorar?'] },
   };
 
   // M3 Expressive styles
@@ -494,6 +496,8 @@
     if (s.startsWith('fr')) return 'fr';
     if (s.startsWith('de')) return 'de';
     if (s.startsWith('tr') || s === 'turkish' || s === 'türkçe') return 'tr';
+    if (s.startsWith('vi') || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+    if (s === 'pt' || s.startsWith('pt-') || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
     if (s.startsWith('en')) return 'en';
     return 'zh-CN';
   }

@@ -213,7 +213,7 @@ return false;
 }
 var STEP_ARG_CLASS_MAP = toLookupMap('font-mono|monospace|file-path|file-name|cmd-arg|command-text');
 var STEP_ARG_ATTRS = 'data-path|data-filename|data-command|data-symbol|data-arg'.split('|');
-var STEP_VERB_SET = toLookupMap('Read|Edited|Analyzed|Searched|Ran|Running|Viewed|Explored|Created|Updated|Deleted|Listed|Checked|Posted|Killed|Spawned|Spawning|已读取|已编辑|已分析|已搜索|已运行|正在运行|已查看|已探索|已创建|创建于|已更新|更新于|已删除|已列出|已检查|已发布|已终止|已派生|正在派生|Okundu|Düzenlendi|Analiz edildi|Arandı|Çalıştırıldı|Çalışıyor|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Gönderildi|Sonlandırıldı|İncelendi');
+var STEP_VERB_SET = toLookupMap('Read|Edited|Analyzed|Searched|Ran|Running|Viewed|Explored|Created|Updated|Deleted|Listed|Checked|Posted|Killed|Spawned|Spawning|已读取|已编辑|已分析|已搜索|已运行|正在运行|已查看|已探索|已创建|创建于|已更新|更新于|已删除|已列出|已检查|已发布|已终止|已派生|正在派生|Okundu|Düzenlendi|Analiz edildi|Arandı|Çalıştırıldı|Çalışıyor|Görüntülendi|Keşfedildi|Oluşturuldu|Güncellendi|Silindi|Listelendi|Kontrol edildi|Gönderildi|Sonlandırıldı|İncelendi|Đọc|Đã đọc|Đã sửa|Đã phân tích|Đã tìm kiếm|Đã chạy|Đang chạy|Đã xem|Đã khám phá|Đã tạo|Đã cập nhật|Đã xóa|Đã liệt kê|Đã kiểm tra|Đã đăng|Đã dừng|Lido|Editado|Analisado|Pesquisado|Executou|Em execução|Visualizado|Explorado|Criado|Atualizado|Excluído|Listado|Verificado|Publicado|Encerrado');
 function isStepPathSegChar(c) {
 return (c >= 97 && c <= 122) || (c >= 65 && c <= 90) || (c >= 48 && c <= 57) || c === 95 || c === 46 || c === 45;
 }
@@ -243,7 +243,7 @@ return true;
 }
 return false;
 }
-var STEP_SAFE_SUFFIX_RE = /^(?:Task Log|任务日志|Görev günlüğü|finished|Finished)$|(?:^|\s)finished$|(?:^|\s|·\s*)Exited\s+with\s+code\s+-?\d+$|:\s*Notification\s+timeout\s+reached$|^Notification\s+timeout\s+reached$/;
+var STEP_SAFE_SUFFIX_RE = /^(?:Task Log|任务日志|Görev günlüğü|Nhật ký tác vụ|Log da tarefa|finished|Finished)$|(?:^|\s)finished$|(?:^|\s|·\s*)Exited\s+with\s+code\s+-?\d+$|:\s*Notification\s+timeout\s+reached$|^Notification\s+timeout\s+reached$/;
 var STEP_PLAIN_TEXT_PREFIX_RE = /^(?:(?:Thought|Worked)\s+for\b|Thinking(?:\.\.\.|…)?$|Thought\s+process$|Asking(?:\s|$)|Waiting(?:\s|$)|Explored(?:\s|,|$)|Ran(?:\s|$)|Running(?:\s|$)|Edited(?:\s|$)|Read(?:\s|$)|Analyzed(?:\s|$)|Searched(?:\s|$)|Viewed(?:\s|$)|Listed(?:\s|$)|Checked(?:\s|$)|Deleted(?:\s|$)|Posted(?:\s|$)|Killed(?:\s|$)|Spawned(?:\s|$)|Spawning(?:\s|$)|Worked$|Timed\s+\d+|Timer\s+has\s+expired$|\d+(?:\s*\/\s*\d+)?\s+steps?$|\d+\s+tasks?\s+running$|(?:Outside|Inside)\s+of\s+Project$|Task\s+Logs?$|Agent\s+finished|Process\s+exited|Exited\s+with\s+code\s+-?\d+$|Notification\s+timeout\s+reached$|finished$|Finished$)/;
 var STEP_TAIL_EXITED_RE = /^\s*Exited\s+with\s+code\s+-?\d+$/;
 var STEP_TAIL_TIMEOUT_RE = /^\s*Notification\s+timeout\s+reached$/;
@@ -286,7 +286,7 @@ var role = getAttr(el, 'role');
 if (tag !== 'BUTTON' && tag !== 'SPAN' && role !== 'button') return false;
 if (getChildElementCount(el) > 2) return false;
 var txt = String(el.textContent || '').trim();
-return txt === 'Task Log' || txt === '任务日志' || txt === 'Görev günlüğü';
+return txt === 'Task Log' || txt === '任务日志' || txt === 'Görev günlüğü' || txt === 'Nhật ký tác vụ' || txt === 'Log da tarefa';
 }
 function _iucs(el, preTokens, preTid) {
 if (!el || el.nodeType !== 1) return false;
@@ -599,7 +599,7 @@ var win = opts.root || (typeof window !== 'undefined' ? window : typeof globalTh
 var doc = opts.doc || (win && win.document) || (typeof document !== 'undefined' ? document : null);
 try { if (win && win.__agPrismHostI18n && isFn(win.__agPrismHostI18n.destroy)) win.__agPrismHostI18n.destroy(); } catch (e) {}
 var mode = opts.mode === 'on' || opts.mode === 'off' ? opts.mode : 'auto';
-var locale = opts.locale === 'tr' ? 'tr' : 'zh-CN';
+var locale = opts.locale === 'tr' || opts.locale === 'vi' || opts.locale === 'pt-BR' ? opts.locale : 'zh-CN';
 var initialHtmlLang = doc && doc.documentElement ? getAttr(doc.documentElement, 'lang') : null;
 var nowFn = isFn(opts.nowFn) ? opts.nowFn : function () { return Date.now(); };
 var perfNowFn = isFn(opts.perfNowFn) ? opts.perfNowFn : isFn(opts.nowFn) ? nowFn : (typeof performance !== 'undefined' && isFn(performance.now) ? function () { return performance.now(); } : nowFn);
@@ -621,7 +621,7 @@ if (targetMode === 'off') {
 if (!reverseEngine) reverseEngine = createHostI18nEngine(internalDictSeed, { direction: 'reverse', reversePatterns: customReversePatterns, reverseExactOverrides: customReverseOverrides, reverseCrossNodeRules: customReverseCrossRules, root: win });
 activeEngine = reverseEngine; translateSingleUnit = reverseEngine.translateUnit; translatedValues = Object.create(null); _acnr = reverseEngine.crossNodeRules || [];
 } else {
-if (!forwardEngine) forwardEngine = createHostI18nEngine(internalDictSeed, { direction: 'forward', root: win });
+if (!forwardEngine) forwardEngine = createHostI18nEngine(internalDictSeed, { direction: 'forward', locale: locale, root: win });
 activeEngine = forwardEngine; translateSingleUnit = forwardEngine.translateUnit || forwardEngine.translate; translatedValues = forwardEngine.translatedValues || Object.create(null); _acnr = [];
 }
 }
@@ -920,7 +920,7 @@ function exemptDirectTextChildren(el) {
 for (var ch = el.firstChild; ch; ch = ch.nextSibling) if (ch.nodeType === 3) { exemptNodes.add(ch); _mTx.delete(ch); textSnapshots.delete(ch); }
 }
 function isExternalConflictText(currentText, expectedText, el) {
-if (locale === 'tr' || !currentText || !ZH_CHAR_RE.test(currentText) || currentText === expectedText) return false;
+if (locale !== 'zh-CN' || !currentText || !ZH_CHAR_RE.test(currentText) || currentText === expectedText) return false;
 if (state.mode !== 'off') return true;
 if (!activeEngine) return false;
 var tr = isFn(activeEngine.translateText) ? activeEngine.translateText(currentText) : translateSingleUnit(currentText);
@@ -1205,7 +1205,7 @@ _wrTx(node, original, revEdges.leading + restored + revEdges.trailing);
 return;
 }
 if (nodeCtx && nodeCtx.inStep && !nodeCtx.inStepControl && !isStepPlainTextAllowed(trimmed)) { textUntranslatedCache.set(node, original); return; }
-if (trimmed === '.' && node.previousSibling && ZH_CHAR_RE.test(node.previousSibling.textContent || '')) { _wrTx(node, original, original.replace('.', '。')); return; }
+if (locale === 'zh-CN' && trimmed === '.' && node.previousSibling && ZH_CHAR_RE.test(node.previousSibling.textContent || '')) { _wrTx(node, original, original.replace('.', '。')); return; }
 var translated = mpr && mpr.resolveUnit ? mpr.resolveUnit(trimmed, true, false, activeEngine, translateSingleUnit) : translateSingleUnit(trimmed);
 if (translated !== null && translated !== trimmed) {
 var edges = sliceEdgeWhitespace(original);
@@ -1382,7 +1382,7 @@ var alertSpan = el.querySelector('span');
 if (alertSpan && !processedAlerts.has(alertSpan)) {
 for (var alertChild = alertSpan.firstChild; alertChild; alertChild = alertChild.nextSibling) {
 if (alertChild.nodeType === 3 && alertChild.nodeValue && alertChild.nodeValue.trim() === 'Type') {
-var typeRep = state.locale === 'tr' ? 'Yazın' : state.locale === 'zh-CN' ? '输入' : '';
+var typeRep = state.locale === 'tr' ? 'Yazın' : state.locale === 'vi' ? 'Nhập' : state.locale === 'pt-BR' ? 'Digite' : state.locale === 'zh-CN' ? '输入' : '';
 if (typeRep) _wrTx(alertChild, alertChild.nodeValue, alertChild.nodeValue.replace('Type', typeRep));
 }
 }
@@ -1390,7 +1390,7 @@ processedAlerts.add(alertSpan);
 }
 }
 _trAt(el, ctx);
-var fwdSw = state.locale !== 'tr' && state.locale === 'zh-CN' && !isScopedChrome ? matchSandwich(el.firstChild, function (t) { return t === 'Also includes'; }, function (t) { return t === 'when working in this project.'; }) : null;
+var fwdSw = state.locale === 'zh-CN' && !isScopedChrome ? matchSandwich(el.firstChild, function (t) { return t === 'Also includes'; }, function (t) { return t === 'when working in this project.'; }) : null;
 if (fwdSw) {
 _wrTx(fwdSw.lead, fwdSw.lead.nodeValue, '在此项目中工作时，也包含');
 for (var bw = fwdSw.lead.nextSibling; bw && bw !== fwdSw.tail; bw = bw.nextSibling) {
@@ -2437,7 +2437,7 @@ win.addEventListener('focus', focusHandler);
 function boot(targetMode) {
 mode = targetMode === 'on' || targetMode === 'off' ? targetMode : 'auto';
 state.mode = mode;
-if (locale === 'tr' && doc && doc.documentElement) try { doc.documentElement.setAttribute('lang', 'tr'); } catch (e) {}
+if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR') && doc && doc.documentElement) try { doc.documentElement.setAttribute('lang', locale); } catch (e) {}
 selectEngineForMode(mode);
 state.destroyed = state.yielded = false; state.reason = state.detectedProvider = null;
 bootAt = nowFn();
@@ -2495,7 +2495,7 @@ restoredCount: isOffMode ? modUnits : 0, blockedCount: isOffMode ? _blkT.countAc
 destroy: function () {
 teardownRuntime('off', 'destroyed', false, null, true);
 if (win && win.__agPrismT2OwnIg === _t2OwnIg) try { delete win.__agPrismT2OwnIg; } catch (e) { win.__agPrismT2OwnIg = null; }
-if (locale === 'tr' && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === 'tr') try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
+if ((locale === 'tr' || locale === 'vi' || locale === 'pt-BR') && doc && doc.documentElement && getAttr(doc.documentElement, 'lang') === locale) try { if (initialHtmlLang === null) doc.documentElement.removeAttribute('lang'); else doc.documentElement.setAttribute('lang', initialHtmlLang); } catch (e) {}
 },
 setMode: function (nextMode, forceReboot) {
 var norm = nextMode === 'on' || nextMode === 'off' ? nextMode : 'auto';

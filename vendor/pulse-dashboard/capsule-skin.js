@@ -138,7 +138,7 @@
     ':host([data-t~="5"][data-pv-wp="1"][data-pv-crit="1"]) [data-card="context"]{border-color:var(--em,var(--pt-c));box-shadow:0 0 11px -1px color-mix(in srgb,var(--pt-c) 64%,transparent)}',
     ':host([data-pv-wp="1"][data-pv-crit="1"]) .track>i{background:linear-gradient(-45deg,rgba(8,10,16,.44) 25%,transparent 25% 50%,rgba(8,10,16,.44) 50% 75%,transparent 75%) 0 0/7px 7px,linear-gradient(90deg,var(--g0),var(--pt-c),var(--em))}',
     ':host([data-t~="5"]) .context-ring{transform:scale(1.27)}',
-    ':host([data-pv-motion="off"]) :is(.bar,.bar *),:host([data-pv-resizing="1"]) :is(.bar,.bar *){transition:none!important}',
+    ':host(:is([data-pv-motion="off"],[data-pv-resizing="1"])) :is(.bar,.bar *){transition:none!important}',
     '@media (prefers-reduced-motion:reduce){:host(:not([data-pv-ignore-rm="1"])) :is(.bar,.bar *){transition:none!important}}',
   ].join('');
 
@@ -199,6 +199,8 @@
     fr: 'Cache|Débit|TTFT|Dernier débit|Fenêtre ctx|Modèle actif|utilisé|libre| sous|5h|Heb|Quota 5h|Quota hebdo|cum.',
     de: 'Cache|Durchsatz|TTFT|Akt. Rate|Kontextfenster|Aktives Modell|belegt|frei| Sub|5h|W|5h-Kontingent|Wochenkontingent|ges.',
     tr: 'Önbellek|Verim|TTFT|Son Hız|Bağlam|Aktif Model|dolu|boş| alt|5h|Hf|5s Kota|Haftalık Kota|ort.',
+    vi: 'Cache|Thông lượng|TTFT|Tốc độ gần nhất|Khung ngữ cảnh|Mô hình chạy|đã dùng|trống| phụ|5h|Tuần|Quota 5h|Quota tuần|TB',
+    'pt-BR': 'Cache|Vazão|TTFT|Taxa recente|Janela de ctx|Modelo ativo|usado|livre| sub|5h|Sem|Cota 5h|Cota sem.|méd.',
   };
 
   const FB_I18N = Object.fromEntries(

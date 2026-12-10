@@ -32,6 +32,8 @@ function normalizeLangIdNode(rawLang, fallback = 'en') {
   if (raw === 'fr' || raw.startsWith('fr-') || raw === 'french') return 'fr';
   if (raw === 'de' || raw.startsWith('de-') || raw === 'german') return 'de';
   if (raw === 'tr' || raw.startsWith('tr-') || raw === 'turkish' || raw === 'türkçe' || raw === 'turkce') return 'tr';
+  if (raw === 'vi' || raw.startsWith('vi-') || raw === 'vietnamese' || raw === 'tiếng việt' || raw === 'tieng viet') return 'vi';
+  if (raw === 'pt' || raw.startsWith('pt-') || raw === 'portuguese' || raw === 'português' || raw === 'portugues') return 'pt-BR';
   if (raw === 'yue' || raw.startsWith('yue-') || raw === 'zh-yue' || raw.includes('cantonese')) return 'zh-CN';
   if (raw === 'zh-tw' || raw === 'zh-hk' || raw.startsWith('zh-hk-') || raw === 'zh-mo' || raw === 'zh-hant' || raw.startsWith('zh-hant-') || raw === 'tw' || raw === 'hant') return 'zh-TW';
   if (raw === 'zh' || raw === 'zh-cn' || raw === 'zh-hans' || raw.startsWith('zh-')) return 'zh-CN';
@@ -135,11 +137,14 @@ function createCh1Templates({
     const locPath = path.join(rootDir, 'i18n-locales.js');
     if (!fs.existsSync(locPath)) return null;
     try {
-      const sig = getFileSig(locPath);
+      const packPaths = ['i18n-tr-locale.js', 'i18n-vi-locale.js', 'i18n-pt-br-locale.js'].map((f) => path.join(rootDir, 'src', 'runtime', f));
+      const sig = [locPath, ...packPaths].map((p) => (fs.existsSync(p) ? getFileSig(p) : 'none')).join('|');
       if (_localesFreshCache.sig === sig && _localesFreshCache.mod) {
         return _localesFreshCache.mod;
       }
-      try { delete require.cache[require.resolve(locPath)]; } catch {}
+      for (const p of [locPath, ...packPaths]) {
+        try { delete require.cache[require.resolve(p)]; } catch {}
+      }
       const mod = require(locPath);
       _localesFreshCache = { sig, mod };
       return mod;
@@ -197,7 +202,7 @@ function createCh1Templates({
           const m = e?.hostLocalization, l = e?.language, hi = W.__agPrismHostI18n;
           const navL = String((typeof navigator !== 'undefined' && (navigator.languages?.[0] || navigator.language)) || '').trim();
           if (m === 'off' || m === 'on') hi?.setMode?.(m);
-          else if ((l && l !== 'zh-CN' && l !== 'tr' && l !== 'auto') || ((!l || l === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|tr(?:$|-))/i.test(navL))) hi?.destroy?.();
+          else if ((l && l !== 'zh-CN' && l !== 'tr' && l !== 'vi' && l !== 'pt-BR' && l !== 'auto') || ((!l || l === 'auto') && navL && !/^(?:zh(?:$|-(?:cn|hans|sg)(?:-|$))|(?:tr|vi|pt)(?:$|-))/i.test(navL))) hi?.destroy?.();
           else hi?.setMode?.('auto');
         });
         if (off(e?.mascot)) {

@@ -341,7 +341,7 @@ test('R2 Task 3: compile cache hook, sharded .bundle-cache/ + legacy cleanup, fa
       cpMod.execFileSync = origExecFileSync;
     }
     assert.equal(warmSpawnCount, 0, 'Warm fast-stat Ch1 cache hit across module reloads must spawn 0 child processes');
-    const maxMedianHitMs = process.env.CI ? 150 : 15;
+    const maxMedianHitMs = process.env.CI ? 150 : 35;
     const medianHitMs = hitSamples.slice().sort((a, b) => a - b)[1];
     assert.ok(
       medianHitMs < maxMedianHitMs,

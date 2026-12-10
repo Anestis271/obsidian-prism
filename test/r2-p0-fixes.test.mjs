@@ -220,16 +220,18 @@ test('P0 Bug B (Client UI): inline-diff-client renders explicit 8-locale privacy
   const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'), 'utf8');
   assert.equal(clientSrc.includes('innerHTML'), false, 'inline-diff-client.js must contain 0 innerHTML');
 
-  // Verify 8-locale completeness & 0 CJK in non-CJK locales for inlineDiffSensitive
-  const m = /inlineDiffSensitive\s*:\s*\{([\s\S]*?)\},/.exec(clientSrc);
+  // Verify 11-locale completeness & 0 CJK in non-CJK locales for inlineDiffSensitive
+  const m = /(const _DL=[\s\S]*?\nconst DIFF_FALLBACK=\{[\s\S]*?\n\};)/.exec(clientSrc);
   assert.ok(m, 'inlineDiffSensitive must be declared in DIFF_FALLBACK');
-  const block = m[1];
+  const diffFallback = vm.runInNewContext(`${m[1]}; DIFF_FALLBACK;`, {});
+  const sensitiveMap = diffFallback?.inlineDiffSensitive;
+  assert.ok(sensitiveMap && typeof sensitiveMap === 'object', 'inlineDiffSensitive map must evaluate');
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
-  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de']) {
-    const lm = new RegExp(`['"]?${loc}['"]?\\s*:\\s*'([^']+)'`).exec(block);
-    assert.ok(lm && lm[1].length > 8, `inlineDiffSensitive[${loc}] missing or empty`);
-    if (['en', 'ko', 'es', 'fr', 'de'].includes(loc)) {
-      assert.equal(CJK_RE.test(lm[1]), false, `inlineDiffSensitive[${loc}] must contain 0 CJK chars: ${lm[1]}`);
+  for (const loc of ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']) {
+    const val = sensitiveMap[loc];
+    assert.ok(typeof val === 'string' && val.length > 8, `inlineDiffSensitive[${loc}] missing or empty`);
+    if (['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'].includes(loc)) {
+      assert.equal(CJK_RE.test(val), false, `inlineDiffSensitive[${loc}] must contain 0 CJK chars: ${val}`);
     }
   }
 

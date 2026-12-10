@@ -17,8 +17,8 @@ const settingsPanel = require(path.join(ROOT, 'settings-panel.js'));
 const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
 const i18nCore = require(path.join(ROOT, 'i18n-core.js'));
 
-const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
-const NON_CJK_4 = ['en', 'es', 'fr', 'de', 'tr'];
+const SUPPORTED_8 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+const NON_CJK_4 = ['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const CJK_RE = /[\u4e00-\u9fff\u3400-\u4dbf]/;
 
 function makeTempDir(prefix) {
@@ -313,7 +313,8 @@ test('conversation-archive: topConsumers Top-5 sort, strong secret redaction (gh
     assert.deepEqual(arch.WORKBENCH_SUPPORTED_LANGS, SUPPORTED_8);
     assert.equal(arch.WORKBENCH_SUPPORTED_LANGS.includes('yue'), false);
     assert.equal(arch.normalizeWorkbenchLang('yue'), 'zh-CN');
-    assert.equal(arch.normalizeWorkbenchLang('pt-BR'), 'en');
+    assert.equal(arch.normalizeWorkbenchLang('vi-VN'), 'vi');
+    assert.equal(arch.normalizeWorkbenchLang('pt-BR'), 'pt-BR');
     assert.equal(arch.normalizeWorkbenchLang('unknown-xx'), 'en');
 
     for (const lang of SUPPORTED_8) {
@@ -330,7 +331,7 @@ test('conversation-archive: topConsumers Top-5 sort, strong secret redaction (gh
         assert.equal(CJK_RE.test(txt), false, `CJK leak in formatStorageDetailReport(${lang}): ${txt}`);
       }
     }
-    const fallbackTxt = arch.formatStorageDetailReport({ ...scan, batches: [] }, 'pt-BR');
+    const fallbackTxt = arch.formatStorageDetailReport({ ...scan, batches: [] }, 'it-IT');
     assert.equal(CJK_RE.test(fallbackTxt), false, 'Unknown locale fallback must be en with 0 CJK');
   } finally {
     fs.rmSync(tmpRoot, { recursive: true, force: true });

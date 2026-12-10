@@ -564,6 +564,14 @@ test('suggester-llm-adapter & suggester-service: modern llm-profiles resolution,
     detectConversationLang([{ role: 'user', text: 'Vérifie ce fichier s’il vous plaît, ça continue' }], 'en'),
     'fr'
   );
+  assert.equal(
+    detectConversationLang([{ role: 'user', text: 'Vui lòng sửa lỗi tệp này và chạy kiểm thử đơn vị' }], 'en'),
+    'vi'
+  );
+  assert.equal(
+    detectConversationLang([{ role: 'user', text: 'Por favor corrija este arquivo e execute os testes' }], 'en'),
+    'pt-BR'
+  );
 
   // 2) Modern llm-profiles direct resolution without ThoughtTranslatorService
   let serverHits = 0;

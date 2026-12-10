@@ -541,13 +541,13 @@ test('Ch23 P2-1 reasoning models, llm-profiles 3 protocols, SSRF block & secret 
   }
 });
 
-test('Ch23 9 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF', () => {
-  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+test('Ch23 11 locales complete, non-CJK zero Han chars, yue mapped cleanly, files obey <=800 lines / 40KB / LF', () => {
+  const expectedLocales = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   assert.deepEqual(Object.keys(peI18n.CLIENT_TEXT).sort(), [...expectedLocales].sort());
   const keys = Object.keys(peI18n.CLIENT_TEXT.en);
   for (const loc of expectedLocales) {
     assert.deepEqual(Object.keys(peI18n.CLIENT_TEXT[loc]).sort(), [...keys].sort());
-    if (!['zh-CN', 'zh-TW', 'ja', 'ko'].includes(loc)) {
+    if (!['zh-CN', 'zh-TW', 'ja'].includes(loc)) {
       for (const [k, v] of Object.entries(peI18n.CLIENT_TEXT[loc])) {
         assert.equal(/[\u4e00-\u9fff]/.test(v), false, `Han char leaked in ${loc}.${k}`);
       }

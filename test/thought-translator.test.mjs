@@ -4496,11 +4496,11 @@ test('repo-sync deploys vendor/thought-translator/sse-delta-scanner.mjs', async 
   }
 });
 
-test('PR #139 compromise: 9-locale concise English tool-summary prompts (incl. tr, 0 CJK) & custom prompt keeps minimal boundary guard without language override', async () => {
-  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr'];
+test('PR #139 compromise: 11-locale concise English tool-summary prompts (incl. tr/vi/pt-BR, 0 CJK) & custom prompt keeps minimal boundary guard without language override', async () => {
+  const CANONICAL_9 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
   const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 
-  // 1) TOOL_SUMMARY_PROMPTS_BY_LANG 必须覆盖完整 9 语种（含补齐的 tr）且全部为简洁英文指令（0 汉字、低 Token、规则一致）
+  // 1) TOOL_SUMMARY_PROMPTS_BY_LANG 必须覆盖完整 11 语种（含补齐的 tr/vi/pt-BR）且全部为简洁英文指令（0 汉字、低 Token、规则一致）
   assert.deepEqual(Object.keys(TOOL_SUMMARY_PROMPTS_BY_LANG), CANONICAL_9);
   const expectedLangMentions = {
     'zh-CN': 'Simplified Chinese',
@@ -4512,6 +4512,8 @@ test('PR #139 compromise: 9-locale concise English tool-summary prompts (incl. t
     fr: 'French',
     de: 'German',
     tr: 'Turkish',
+    vi: 'Vietnamese',
+    'pt-BR': 'Brazilian Portuguese',
   };
   for (const loc of CANONICAL_9) {
     const prompt = TOOL_SUMMARY_PROMPTS_BY_LANG[loc];

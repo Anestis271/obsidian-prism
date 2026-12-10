@@ -1,4 +1,4 @@
-// Obsidian Prism — Ch11 Follow-up Cards Suggester Client (按 cascadeId 隔离，关闭态 0 MO/0 监听/0 样式)
+// Ch11 Follow-up Cards Suggester Client
 (function (root) {
 'use strict';
 const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -37,6 +37,8 @@ const FOLLOWUP_LABELS = {
  fr: 'Vous pouvez demander ensuite :|Suggestions de suivi',
  de: 'Mögliche Rückfragen:|Vorgeschlagene Rückfragen',
  tr: 'Şunlarla devam edebilirsiniz:|Takip önerileri',
+ vi: 'Gợi ý tiếp theo:|Gợi ý hỏi tiếp',
+ 'pt-BR': 'Sugestões seguintes:|Sugestões de continuação',
 };
 const FOLLOWUP_CSS = [
  '.ag-prism-sg-wrap{--ag-prism-sg-bg:color-mix(in srgb,var(--card,#141418) 88%,var(--background,#0b0b0e));--ag-prism-sg-bg-h:color-mix(in srgb,var(--foreground,#f2f2f5) 4%,var(--card,#141418));--ag-prism-sg-fg:var(--secondary-foreground,#c4c4ce);--ag-prism-sg-fg-h:var(--foreground,#f2f2f5);--ag-prism-sg-muted:var(--muted-foreground,#8a8a98);--ag-prism-sg-focus:color-mix(in srgb,var(--foreground,#f2f2f5) 55%,transparent);display:flex;flex-direction:column;gap:9px;width:100%;margin:14px 0 8px;padding:0;animation:agPrismSgFadeIn .18s cubic-bezier(.22,1,.36,1) both}',
@@ -70,7 +72,8 @@ const LANG_MAP = [
  [/^(?:zh-)?yue(?=-|$)|cantonese/, 'zh-CN'], [/^zh-(?:tw|hk|mo|hant)|^(?:tw|hant)$/, 'zh-TW'],
  [/^zh(?:\b|-)/, 'zh-CN'], [/^(?:ja|jp)(?:\b|-)|^japanese$/, 'ja'], [/^(?:ko|kr)(?:\b|-)|^korean$/, 'ko'],
  [/^es(?:\b|-)|^spanish$/, 'es'], [/^fr(?:\b|-)|^french$/, 'fr'], [/^de(?:\b|-)|^german$/, 'de'],
- [/^tr(?:\b|-)|^turk(?:ish|ce)$|^türkçe$/, 'tr'], [/^en(?:\b|-)|^english$/, 'en'],
+ [/^tr(?:\b|-)|^turk(?:ish|ce)$|^türkçe$/, 'tr'], [/^vi(?:\b|-)|^vietnamese$|^tiếng việt$|^tieng viet$/, 'vi'],
+ [/^pt(?:\b|-)|^portugu(?:e|ê)s|^portuguese$/, 'pt-BR'], [/^en(?:\b|-)|^english$/, 'en'],
 ];
 function normalizeLang(raw) {
  const s = String(raw || '').trim().toLowerCase().replace(/_/g, '-');
@@ -199,7 +202,7 @@ function shouldSilenceByAssistantTail(text) {
 function extractTurnsFromView(viewEl) {
  const rawNodes = qAll(viewEl, '[data-testid="user-message-content"], [data-testid="user-message-bubble"], [data-testid="planner-response-text"], [data-testid="agent-response"]').filter((el) => !isExcludedPaneNode(el));
  if (!rawNodes.length) return [];
- // 尾扫剪枝：满 6 轮且角色翻转即停，绝不回溯早期历史节点
+ // 尾扫剪枝：满 6 轮且角色翻转即停
  const rawSet = new Set(rawNodes), hasNestedRaw = new Set(), revTurns = [];
  for (let i = rawNodes.length - 1; i >= 0; i--) {
   const el = rawNodes[i];

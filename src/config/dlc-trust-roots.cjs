@@ -6,13 +6,20 @@ const PERIODIC_3D_MIN_VERSION = '1.1.0';
 const PERIODIC_3D_TRUSTED_FILES = Object.freeze({
   'pbr-grain-assets.js': Object.freeze(['42bb4854a3be43537f2c29a5218b5670bfd3a420028e3c6067fab994a3132a53']),
   'audio-fx.js': Object.freeze(['4a63607e6b214a3db938a930053e7054361412fcf14e62b22e169db826c42d09']),
-  'oled-cyber-screen.js': Object.freeze(['023ff73b8273d15f843503a3bb26076cbad37b506cba5e04a981884dbefb70c8']),
+  'oled-cyber-screen.js': Object.freeze([
+    '023ff73b8273d15f843503a3bb26076cbad37b506cba5e04a981884dbefb70c8',
+    'c1447a21098557b04aa3d09c067863bb174399e2786b3cbbb9ce1431ca59aa65',
+  ]),
   'keyboard-3d-gl.js': Object.freeze(['5e4c7d024256a85cf150746cc54ab72e9dbb3452fc44070b568a42ab1c4543f9']),
-  'bento-ui.js': Object.freeze(['5d1ae4ea3887bcfe1968a3f107782645ea9bc853052f07e7daecff763d30179b']),
+  'bento-ui.js': Object.freeze([
+    '5d1ae4ea3887bcfe1968a3f107782645ea9bc853052f07e7daecff763d30179b',
+    '75d762f21393dd958cfdd9d29f86d5bdacdafb79c863c72def596360ccf9b9e7',
+  ]),
   'periodic-picker.js': Object.freeze([
     'c4d7b9908f5888c1b794f7d001184936caba4bcbec2091444824b10a9a96a9f3',
     '01d155d024202384da27636ad614b54bd4acb2c493f029ec3e816f246897c06e',
     '6fa58f7256dada4656de9c7893591625e0ee37f6c2e8b45803cc06a28cf9fe56',
+    'bbae829fbf18411aaf38fd41b7a482b246ac0db834b5d77fc58c9908f57e9516',
   ]),
 });
 

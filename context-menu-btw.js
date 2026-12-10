@@ -30,7 +30,7 @@
     'M2 3h8v6H5l-2 2V9H2zM10 6h4v6h-1v2l-2-2H7v-1',
   ];
 
-  // 8 语种：[copy, copied, btwPlain, btwSel, planSel, compact, learn, grill, draftBusy, noConv, noComposer, hintSuffix]
+  // 11 语种：[copy, copied, btwPlain, btwSel, planSel, compact, learn, grill, draftBusy, noConv, noComposer, hintSuffix]
   const I18N = {
     'zh-CN': '复制|已复制|打开侧边会话|侧边追问选区|基于选区规划|压缩上下文|沉淀经验规则|对齐访谈|主框有草稿，请先发送或清空|请先打开会话|未找到主框|右键：原生菜单',
     'zh-TW': '複製|已複製|開啟側邊會話|側邊追問選區|依選區規劃|壓縮上下文|沉澱經驗規則|對齊訪談|主框有草稿，請先送出或清空|請先開啟會話|找不到主框|右鍵：原生選單',
@@ -41,6 +41,8 @@
     fr: 'Copier|Copié|Ouvrir le chat latéral|Demander /btw sur la sélection|Planifier la sélection|Compacter le contexte|Enregistrer les acquis|Alignement grill-me|Brouillon en cours ; envoyez ou effacez d’abord|Ouvrez d’abord une conversation|Zone de saisie introuvable|Clic droit : menu natif',
     de: 'Kopieren|Kopiert|Seitenchat öffnen|/btw zur Auswahl fragen|Auswahl planen|Kontext komprimieren|Erkenntnisse speichern|Grill-me-Abgleich|Entwurf vorhanden; zuerst senden oder leeren|Bitte zuerst ein Gespräch öffnen|Eingabefeld nicht gefunden|Rechtsklick: Nativ',
     tr: 'Kopyala|Kopyalandı|Yan sohbeti aç|Seçim için /btw sor|Seçimi planla|Bağlamı sıkıştır|Öğrenimleri kaydet|Grill-me hizalaması|Taslak var; önce gönderin veya temizleyin|Önce bir sohbet açın|Giriş kutusu bulunamadı|Sağ tık: yerel',
+    vi: 'Sao chép|Đã sao chép|Mở chat phụ|Hỏi /btw đoạn chọn|Lập kế hoạch đoạn chọn|Nén ngữ cảnh|Lưu kinh nghiệm|Phỏng vấn chốt thiết kế|Khung nhập đang có nháp; hãy gửi hoặc xóa trước|Hãy mở một hội thoại trước|Không tìm thấy khung nhập|Chuột phải: menu gốc',
+    'pt-BR': 'Copiar|Copiado|Abrir chat lateral|Perguntar /btw sobre a seleção|Planejar seleção|Compactar contexto|Salvar aprendizados|Alinhar com grill-me|Rascunho presente; envie ou limpe primeiro|Abra uma conversa primeiro|Caixa de entrada não encontrada|Botão direito: nativo',
   };
   for (const k in I18N) I18N[k] = I18N[k].split('|');
 
@@ -59,6 +61,8 @@
     if (/^fr/.test(s) || s === 'french') return 'fr';
     if (/^de/.test(s) || s === 'german') return 'de';
     if (/^tr/.test(s) || s === 'turkish' || s === 'türkçe' || s === 'turkce') return 'tr';
+    if (/^vi/.test(s) || s === 'vietnamese' || s === 'tiếng việt' || s === 'tieng viet') return 'vi';
+    if (/^pt(?:-|$)/.test(s) || s === 'portuguese' || s === 'português' || s === 'portugues') return 'pt-BR';
     return 'en';
   };
   const sa = (el, o) => { if (el?.setAttribute) for (const k in o) el.setAttribute(k, o[k]); return el; };
