@@ -313,8 +313,8 @@
     return doc?.querySelector?.('[data-testid="agent-input-box"] [contenteditable], [data-testid="agent-input-box"] textarea, .surface-composer-card [contenteditable]') || null;
   }
 
-  async function quoteToActiveComposer(text, env, doc, win, rawOverride) {
-    const payload = rawOverride != null ? String(rawOverride) : String(text || '').trim().split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
+  async function quoteToActiveComposer(text, env, doc, win, rawOverride, label) {
+    const raw = String(text || '').trim();
     const dd = getDraftDom(win, env);
     let targetInfo = null;
     if (typeof dd?.findActiveComposerEditor === 'function') {
@@ -322,7 +322,13 @@
     }
     const ed = targetInfo?.editor || findEditorForQuote(doc);
     if (!ed) return false;
-    const ok = pastePlainIntoComposer(ed, payload, env);
+    let ok = false;
+    if (rawOverride == null && raw && typeof dd?.insertNativeQuotePill === 'function') {
+      ok = Boolean(dd.insertNativeQuotePill(win, doc, ed, raw, label || 'Quote'));
+    } else {
+      const payload = rawOverride != null ? String(rawOverride) : raw.split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
+      ok = pastePlainIntoComposer(ed, payload, env);
+    }
     if (ok && targetInfo?.target === 'main-hidden') {
       const lang = resolveLang(doc, win, env);
       env?.onToast?.(txt(lang, 'writtenMainHidden', null, env, win), 'info');
@@ -330,12 +336,13 @@
     return ok;
   }
 
-  function quoteToComposer(text, env, doc) {
+  function quoteToComposer(text, env, doc, label) {
     const win = getWin(doc, env);
     const dd = getDraftDom(win, env);
-    if (typeof dd?.findActiveComposerEditor === 'function') return quoteToActiveComposer(text, env, doc, win);
+    if (typeof dd?.findActiveComposerEditor === 'function') return quoteToActiveComposer(text, env, doc, win, null, label);
     const ed = findEditorForQuote(doc);
     if (!ed) return false;
+    if (typeof dd?.insertNativeQuotePill === 'function') return Boolean(dd.insertNativeQuotePill(win, doc, ed, text, label || 'Quote'));
     const quote = String(text || '').trim().split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
     return pastePlainIntoComposer(ed, quote, env);
   }
@@ -579,24 +586,24 @@
           { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText, ctx.target) },
           { id: 'copyMarkdown', icon: 'markdown', label: t('railCopyMd'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) }
         );
+      } else if (ctx.isCanvasMode && (ctx.workbenchKind === 'html' || ctx.workbenchKind === 'svg' || ctx.workbenchKind === 'image')) {
+        qa.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }, { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+        if (ctx.workbenchKind !== 'image') items.push({ id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) });
+        if (ctx.workbenchKind === 'html') items.push({ id: 'reloadWb', icon: 'refresh', label: t('reloadWb'), run: () => auxAct?.('reload', ctx) });
+        else items.push({ id: 'copyText', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.markdownText || ctx.tabTitle || copyPayload, env, t('copied'), t('copyFailedToast')) });
+        if (wbHasPath) items.push({ id: 'openExternal', icon: 'openExternal', label: t('openExternal'), run: () => auxAct?.('open-external', ctx) });
       } else {
-        qa.push({
-          id: 'copyFullMarkdown', icon: 'copy', label: t('copyFullMarkdown'),
-          run: () => copyWithToast(win, resolveAuxMarkdown(ctx, artApi), env, t('exportedMdToast'), t('copyFailedToast')),
-        });
-        if (canWidth) {
-          qa.push({
-            id: 'widthToggle', icon: 'widthToggle',
-            label: widthMode === 'full' ? t('narrowPreview') : t('widenPreview'),
-            run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()),
-          });
-        }
+        const isMd = !ctx.workbenchKind || ctx.workbenchKind === 'markdown';
+        qa.push({ id: 'copyFullMarkdown', icon: 'copy', label: isMd ? t('copyFullMarkdown') : t('railCopy'), run: () => copyWithToast(win, resolveAuxMarkdown(ctx, artApi) || copyPayload, env, t('copied'), t('copyFailedToast')) });
+        if (canWidth) qa.push({ id: 'widthToggle', icon: 'widthToggle', label: widthMode === 'full' ? t('narrowPreview') : t('widenPreview'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()) });
         qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
-        items.push(
-          { id: 'exportMarkdown', icon: 'exportMd', label: t('exportMdFile'), run: () => exportAuxMarkdownFile(ctx, env, doc, win, t, share, artApi) },
-          { id: 'openToc', icon: 'toc', label: t('openToc'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-toc', ctx) : artApi?.toggleToc?.()) },
-          { id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }
-        );
+        if (isMd) {
+          items.push(
+            { id: 'exportMarkdown', icon: 'exportMd', label: t('exportMdFile'), run: () => exportAuxMarkdownFile(ctx, env, doc, win, t, share, artApi) },
+            { id: 'openToc', icon: 'toc', label: t('openToc'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-toc', ctx) : artApi?.toggleToc?.()) },
+            { id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }
+          );
+        }
         if (wbHasPath) {
           items.push(
             { id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) },

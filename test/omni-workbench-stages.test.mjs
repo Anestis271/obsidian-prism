@@ -339,7 +339,7 @@ test('M5 Stage 2: SVG Artboard + Floating HUD + ?embed=aux & complete pointer/RO
     assert.ok(viewport && artboard && hud);
     assert.equal(artboard.style.width, '120px');
     assert.equal(artboard.style.height, '60px');
-    assert.equal(artboard.getAttribute('data-backdrop'), 'checker');
+    assert.equal(artboard.getAttribute('data-backdrop'), 'checker-light');
 
     const dots = hud.querySelectorAll('.wb-hud-dot');
     assert.equal(dots.length, 4);

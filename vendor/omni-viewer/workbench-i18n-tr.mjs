@@ -59,4 +59,8 @@ export const WORKBENCH_I18N_TR = Object.freeze({
   fullWidth: 'Tam genislik',
   narrowWidth: 'Rahat genislik',
   openEditor: 'Duzenleyicide ac',
+  annotateBtn: 'Alan sec ve duzenle',
+  exportMenu: 'Kopyala / Disa aktar',
+  consoleErrors: 'Konsol hatalari',
+  clearErrors: 'Temizle',
 });

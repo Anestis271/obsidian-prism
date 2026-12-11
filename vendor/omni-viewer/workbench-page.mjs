@@ -248,6 +248,10 @@ export const WORKBENCH_I18N = {
   fullWidth: ['铺满宽屏', '鋪滿寬屏', 'Full width', 'ワイド表示', '전체 너비', 'Ancho completo', 'Pleine largeur', 'Volle Breite'],
   narrowWidth: ['舒适居中', '舒適置中', 'Comfortable width', '標準幅', '편한 너비', 'Ancho comodo', 'Largeur confortable', 'Lesebreite'],
   openEditor: ['在编辑器打开', '在編輯器開啟', 'Open in editor', 'エディタで開く', '편집기에서 열기', 'Abrir en editor', 'Ouvrir dans editeur', 'Im Editor oeffnen'],
+  annotateBtn: ['框选修改范围', '框選修改範圍', 'Select Region to Edit', '範囲を選択して編集', '영역 선택 수정', 'Seleccionar región', 'Sélectionner une zone', 'Bereich markieren'],
+  exportMenu: ['复制 / 导出', '複製 / 匯出', 'Copy / Export', 'コピー / 書き出し', '복사 / 내보내기', 'Copiar / Exportar', 'Copier / Exporter', 'Kopieren / Export'],
+  consoleErrors: ['控制台报错', '主控台錯誤', 'Console Errors', 'コンソールエラー', '콘솔 오류', 'Errores de consola', 'Erreurs console', 'Konsolenfehler'],
+  clearErrors: ['清空', '清空', 'Clear', 'クリア', '지우기', 'Limpiar', 'Effacer', 'Leeren'],
 };
 for (const [k, v] of Object.entries(WORKBENCH_I18N_TR)) { if (WORKBENCH_I18N[k]) WORKBENCH_I18N[k].push(v); }
 
@@ -457,10 +461,26 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     } catch {}
   }
 
+  const mkWbIconBtn = (paths, label, sz = 16) => {
+    const b = el('button', 'wb-btn wb-icon-btn');
+    b.type = 'button';
+    if (label) { b.title = label; b.setAttribute('aria-label', label); }
+    if (typeof document.createElementNS === 'function') {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('class', 'wb-btn-svg');
+      for (const [k, v] of [['width', String(sz)], ['height', String(sz)], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+      for (const d of paths) { const p = document.createElementNS('http://www.w3.org/2000/svg', 'path'); p.setAttribute('d', d); svg.appendChild(p); }
+      b.appendChild(svg);
+    }
+    return b;
+  };
+
   const mdStageApi = createWorkbenchMdStage({
     el, tr, copyPlainText, showToast, formatBytes,
     onOpenExternal: () => postToParent({ type: 'ag-prism-workbench-aux-action', action: 'open-editor', path: state.path }),
   });
+  const emitAnnotate = () => postToParent({ type: 'ag-prism-workbench-start-capture', path: state.path });
+  const emitState = (st) => postToParent({ type: 'ag-prism-workbench-state', kind: state.kind, canAnnotate: Boolean(st?.canAnnotate), mode: st?.mode || '' });
   const svgStageApi = createWorkbenchSvgStage({
     el,
     tr,
@@ -471,8 +491,10 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     mountSafeSvgDom,
     readSvgDimensionsFromElement,
     serializeSafeSvgNode,
+    onStartCapture: emitAnnotate,
+    onStateChange: emitState,
   });
-  const dataStageApi = createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes });
+  const dataStageApi = createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes, onStartCapture: emitAnnotate });
 
   // ── Engine 2 & 5: Pan-Zoom Vector / Bitmap / Mermaid Stage ───────────────
   function mountPanZoomStage({ isVector, svgMarkup, imgUrl, rawSource }) {
@@ -910,17 +932,19 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   function injectSrcdocCspMeta(rawHtml) {
     const html = String(rawHtml ?? '');
     const metaTag = '<meta http-equiv="Content-Security-Policy" content="connect-src \'none\'; form-action \'none\'">';
+    const bridgeTag = '<script>(function(){if(window.__agPrismSandboxBridge)return;window.__agPrismSandboxBridge=1;var post=function(m){try{window.parent&&window.parent!==window&&window.parent.postMessage(m,"*")}catch(_){}};var origErr=console.error;console.error=function(){try{var msg=Array.prototype.slice.call(arguments).map(function(a){return typeof a==="string"?a:JSON.stringify(a)}).join(" ");post({type:"ag-prism-sandbox-console",level:"error",message:msg.slice(0,500)})}catch(_){}return origErr.apply(console,arguments)};window.addEventListener("error",function(e){post({type:"ag-prism-sandbox-console",level:"error",message:String((e&&e.message)||"Uncaught error").slice(0,500)})});window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post({type:"ag-prism-sandbox-console",level:"error",message:String((r&&r.message)||r||"Unhandled rejection").slice(0,500)})});window.addEventListener("contextmenu",function(e){if(!e||e.shiftKey)return;e.preventDefault();var sel="";try{sel=String((window.getSelection&&window.getSelection().toString())||"").trim()}catch(_){}post({type:"ag-prism-sandbox-contextmenu",clientX:e.clientX,clientY:e.clientY,selectedText:sel})});})();</scr' + 'ipt>';
+    const headPayload = `${metaTag}${bridgeTag}`;
     const doctypeMatch = /^\s*<!doctype\b[^>]*>/i.exec(html);
     if (doctypeMatch) {
       const idx = doctypeMatch.index + doctypeMatch[0].length;
-      return `${html.slice(0, idx)}${metaTag}${html.slice(idx)}`;
+      return `${html.slice(0, idx)}${headPayload}${html.slice(idx)}`;
     }
     const htmlOpenMatch = /^\s*<html\b[^>]*>/i.exec(html);
     if (htmlOpenMatch) {
       const idx = htmlOpenMatch.index + htmlOpenMatch[0].length;
-      return `${html.slice(0, idx)}${metaTag}${html.slice(idx)}`;
+      return `${html.slice(0, idx)}${headPayload}${html.slice(idx)}`;
     }
-    return `${metaTag}${html}`;
+    return `${headPayload}${html}`;
   }
 
   function mountHtmlOrPdfStage(isPdf) {
@@ -930,8 +954,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     if (isPdf && isVerifiedPdfResource()) {
       const frame = el('iframe', 'wb-pdf-frame');
       frame.src = buildApiUrl('/stream');
-      const btnReload = el('button', 'wb-btn', tr('reloadBtn'));
-      btnReload.type = 'button';
+      const btnReload = mkWbIconBtn(['M21 12a9 9 0 1 1-3-6.7', 'M21 3v6h-6'], tr('reloadBtn'));
       btnReload.onclick = () => {
         frame.src = buildApiUrl('/stream', { _t: Date.now() });
       };
@@ -944,10 +967,12 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     let vpMode = 'desktop';
     let layoutMode = 'preview';
     let sandboxUrl = '';
+    const consoleErrors = [];
 
     const shell = el('div', 'wb-sandbox-shell');
     const previewPane = el('div', 'wb-sandbox-preview-pane');
     const frameWrap = el('div', 'wb-sandbox-frame-wrap');
+    frameWrap.setAttribute('data-vp', vpMode);
     const frame = el('iframe', 'wb-sandbox-frame');
     frame.setAttribute('sandbox', 'allow-scripts');
     frame.setAttribute('referrerpolicy', 'no-referrer');
@@ -958,53 +983,89 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     srcPane.hidden = true;
     srcPane.textContent = state.textBuffer || '';
 
-    shell.append(previewPane, srcPane);
+    const errPop = el('div', 'wb-err-pop');
+    errPop.hidden = true;
+    shell.append(previewPane, srcPane, errPop);
     stageEl.appendChild(shell);
 
-    const sandboxBadge = el('span', 'wb-sandbox-badge', tr('sandboxIsolated'));
-    sandboxBadge.setAttribute('data-testid', 'wb-sandbox-badge');
-    sandboxBadge.title = tr('sandboxIsolated');
-
-    const vpSeg = el('div', 'wb-seg');
+    const vpIcons = {
+      desktop: ['M3 5h18v12H3z', 'M8 21h8', 'M12 17v4'],
+      tablet: ['M5 3h14v18H5z', 'M12 18h.01'],
+      mobile: ['M7 2h10v20H7z', 'M12 18h.01'],
+    };
+    const vpBtns = [];
     for (const [id, k, wCss] of [['desktop', 'vpDesktop', '100%'], ['tablet', 'vpTablet', '768px'], ['mobile', 'vpMobile', '390px']]) {
-      const b = el('button', 'wb-seg-btn', tr(k));
-      b.type = 'button';
+      const b = mkWbIconBtn(vpIcons[id], tr(k));
       b.setAttribute('data-vp', id);
       if (id === vpMode) b.setAttribute('data-active', '1');
       b.onclick = () => {
         vpMode = id;
+        frameWrap.setAttribute('data-vp', id);
         frameWrap.style.width = wCss;
-        for (const ch of vpSeg.children) ch.setAttribute('data-active', ch === b ? '1' : '0');
+        for (const ch of vpBtns) ch.setAttribute('data-active', ch === b ? '1' : '0');
       };
-      vpSeg.appendChild(b);
+      vpBtns.push(b);
     }
 
+    const errBadge = el('button', 'wb-err-badge');
+    errBadge.type = 'button';
+    errBadge.hidden = true;
+    errBadge.title = tr('consoleErrors');
+    const renderErrPop = () => {
+      errPop.replaceChildren();
+      const hdr = el('div', 'wb-top-left');
+      hdr.style.justifyContent = 'space-between';
+      hdr.appendChild(el('span', 'wb-ext-tag', `${tr('consoleErrors')} (${consoleErrors.length})`));
+      const clr = el('button', 'wb-btn', tr('clearErrors'));
+      clr.type = 'button';
+      clr.onclick = () => { consoleErrors.length = 0; errBadge.hidden = true; errPop.hidden = true; renderErrPop(); };
+      hdr.appendChild(clr);
+      errPop.appendChild(hdr);
+      for (const msg of consoleErrors) errPop.appendChild(el('div', 'wb-err-row', msg));
+    };
+    const syncErrBadge = () => {
+      if (!consoleErrors.length) { errBadge.hidden = true; errPop.hidden = true; return; }
+      errBadge.hidden = false;
+      errBadge.textContent = `● ${consoleErrors.length}`;
+      renderErrPop();
+    };
+    errBadge.onclick = (ev) => { ev?.stopPropagation?.(); errPop.hidden = !errPop.hidden; };
+
+    const btnAnnotate = mkWbIconBtn(['M12 3v3', 'M12 18v3', 'M3 12h3', 'M18 12h3', 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z'], tr('annotateBtn'));
+    btnAnnotate.setAttribute('data-testid', 'wb-annotate-btn');
+    btnAnnotate.onclick = emitAnnotate;
+
     const modeSeg = el('div', 'wb-seg');
+    const setLayout = async (id) => {
+      layoutMode = id || (layoutMode === 'source' ? 'preview' : 'source');
+      for (const ch of modeSeg.children) ch.setAttribute('data-active', ch.getAttribute('data-mode-id') === layoutMode ? '1' : '0');
+      const showCanvas = layoutMode !== 'source';
+      previewPane.hidden = !showCanvas;
+      srcPane.hidden = layoutMode === 'preview';
+      btnAnnotate.hidden = !showCanvas;
+      emitState({ canAnnotate: showCanvas, mode: layoutMode });
+      if (layoutMode !== 'preview' && !state.textBuffer && state.path) {
+        try {
+          const m = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: 0 })).then((r) => r.json());
+          if (m && typeof m.textSlice === 'string') {
+            state.textBuffer = m.textSlice;
+            srcPane.textContent = state.textBuffer;
+          }
+        } catch {}
+      }
+    };
     for (const [id, k] of [['preview', 'viewPreview'], ['split', 'viewSplit'], ['source', 'viewSource']]) {
       const b = el('button', 'wb-seg-btn', tr(k));
       b.type = 'button';
+      b.setAttribute('data-mode-id', id);
       if (id === layoutMode) b.setAttribute('data-active', '1');
-      b.onclick = async () => {
-        layoutMode = id;
-        for (const ch of modeSeg.children) ch.setAttribute('data-active', ch === b ? '1' : '0');
-        previewPane.hidden = id === 'source';
-        srcPane.hidden = id === 'preview';
-        if (id !== 'preview' && !state.textBuffer && state.path) {
-          try {
-            const m = await fetch(buildApiUrl('/meta', { headBytes: 262144, offset: 0 })).then((r) => r.json());
-            if (m && typeof m.textSlice === 'string') {
-              state.textBuffer = m.textSlice;
-              srcPane.textContent = state.textBuffer;
-            }
-          } catch {}
-        }
-      };
+      b.onclick = () => void setLayout(id);
       modeSeg.appendChild(b);
     }
 
-    const btnReload = el('button', 'wb-btn', tr('reloadBtn'));
-    btnReload.type = 'button';
-    btnReload.onclick = () => {
+    const reloadSandbox = () => {
+      consoleErrors.length = 0;
+      syncErrBadge();
       if (sandboxUrl) {
         const sep = sandboxUrl.includes('?') ? '&' : '?';
         frame.src = `${sandboxUrl}${sep}_t=${Date.now()}`;
@@ -1012,8 +1073,48 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         frame.srcdoc = injectSrcdocCspMeta(state.rawContent);
       }
     };
+    const btnReload = mkWbIconBtn(['M21 12a9 9 0 1 1-3-6.7', 'M21 3v6h-6'], tr('reloadBtn'));
+    btnReload.onclick = reloadSandbox;
 
-    toolsEl.append(sandboxBadge, vpSeg, modeSeg, btnReload);
+    toolsEl.append(modeSeg, ...vpBtns, errBadge, btnAnnotate, btnReload);
+
+    const onSandboxMsg = (ev) => {
+      if (!ev || ev.source !== frame.contentWindow || !ev.data || typeof ev.data !== 'object') return;
+      if (ev.data.type === 'ag-prism-sandbox-console') {
+        const msg = String(ev.data.message || '').trim();
+        if (msg) {
+          if (consoleErrors.length >= 50) consoleErrors.shift();
+          consoleErrors.push(msg);
+          syncErrBadge();
+        }
+      } else if (ev.data.type === 'ag-prism-sandbox-contextmenu') {
+        const rawX = Number(ev.data.clientX);
+        const rawY = Number(ev.data.clientY);
+        if (!Number.isFinite(rawX) || !Number.isFinite(rawY)) return;
+        const fr = frame.getBoundingClientRect ? frame.getBoundingClientRect() : { left: 0, top: 0, width: 4096, height: 4096 };
+        const cx = Math.max(0, Math.min(rawX, fr.width || 4096));
+        const cy = Math.max(0, Math.min(rawY, fr.height || 4096));
+        const wx = Math.round((fr.left || 0) + cx);
+        const wy = Math.round((fr.top || 0) + cy);
+        const sel = String(ev.data.selectedText || '').trim().slice(0, 8000);
+        postToParent({
+          type: 'ag-prism-workbench-contextmenu',
+          path: state.path,
+          title: state.name || state.path,
+          clientX: wx,
+          clientY: wy,
+          workbenchKind: state.kind,
+          isCanvasMode: layoutMode !== 'source',
+          canAnnotate: layoutMode !== 'source',
+          contextKind: sel ? 'preview' : 'canvas',
+          selectedText: sel,
+          isSourceMode: layoutMode === 'source',
+        });
+      }
+    };
+    const onDocClick = (ev) => { if (!errPop.hidden && !errPop.contains?.(ev?.target) && !errBadge.contains?.(ev?.target)) errPop.hidden = true; };
+    window.addEventListener?.('message', onSandboxMsg);
+    document.addEventListener?.('click', onDocClick);
 
     if (state.rawContent && !state.path) {
       frame.srcdoc = injectSrcdocCspMeta(state.rawContent);
@@ -1043,7 +1144,14 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
           showSandboxFail();
         });
     }
-    return () => {};
+    const cleanup = () => {
+      window.removeEventListener?.('message', onSandboxMsg);
+      document.removeEventListener?.('click', onDocClick);
+    };
+    cleanup.setMode = (next) => void setLayout(next);
+    cleanup.reload = reloadSandbox;
+    cleanup.getState = () => ({ mode: layoutMode, canAnnotate: layoutMode !== 'source', rawText: state.textBuffer || state.rawContent || '' });
+    return cleanup;
   }
 
   // ── Engine 4a: Data Table Stage (CSV / TSV / JSONL) ───────────────────────
@@ -1444,7 +1552,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (state.kind === 'pdf') state.kind = 'text';
     }
 
-    badgeEl.textContent = String(state.kind || 'FILE').toUpperCase();
+    badgeEl.textContent = state.kind === 'markdown' ? '' : String(state.kind || 'FILE').toUpperCase();
 
     if (state.kind === 'video') {
       state.cleanupFn = mountMediaStage(false);
@@ -1509,6 +1617,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       state.cleanupFn = mountPlainTextStage();
     }
 
+    const stNow = state.cleanupFn?.getState?.() || null;
+    const canAnnotate = stNow ? Boolean(stNow.canAnnotate) : (state.kind === 'html' || state.kind === 'svg' || state.kind === 'image');
     try {
       if (window.parent && window.parent !== window) {
         let targetOrigin = '*';
@@ -1527,7 +1637,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
             }
           }
         } catch {}
-        window.parent.postMessage({ type: 'ag-prism-workbench-ready', kind: state.kind }, targetOrigin);
+        window.parent.postMessage({ type: 'ag-prism-workbench-ready', kind: state.kind, canAnnotate }, targetOrigin);
       }
     } catch {}
   }
@@ -1575,6 +1685,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (d.action === 'toggle-source') state.cleanupFn?.setMode?.();
       else if (d.action === 'toggle-toc') state.cleanupFn?.toggleToc?.();
       else if (d.action === 'toggle-width') state.cleanupFn?.toggleWidth?.();
+      else if (d.action === 'reload') state.cleanupFn?.reload?.();
       return;
     }
 
@@ -1588,6 +1699,9 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       if (d.corners) state.corners = d.corners;
       if (d.lang) state.lang = d.lang;
       if (d.title) state.name = d.title;
+      if (typeof d.floatingComposerInset === 'number') {
+        htmlEl.style.setProperty('--ag-floating-composer-inset', `${Math.max(0, Math.round(d.floatingComposerInset))}px`);
+      }
       if (d.cssVariables && typeof d.cssVariables === 'object') {
         const cv = d.cssVariables;
         for (const [k, v] of Object.entries(cv)) {
@@ -1642,7 +1756,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   });
 
   window.addEventListener('contextmenu', (ev) => {
-    if (!ev || ev.shiftKey || ev.defaultPrevented || state.kind !== 'markdown' || !window.parent || window.parent === window) return;
+    if (!ev || ev.shiftKey || ev.defaultPrevented || !window.parent || window.parent === window) return;
     const t = ev.target && ev.target.nodeType === 1 ? ev.target : ev.target?.parentElement;
     if (!t) return;
     const linkEl = t.closest?.('a[href]');
@@ -1656,7 +1770,9 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
     let selectedText = '';
     try { selectedText = String(window.getSelection?.()?.toString?.() || '').trim(); } catch {}
-    const mdState = state.cleanupFn?.getState?.() || null;
+    const stageState = state.cleanupFn?.getState?.() || null;
+    const isCanvasMode = stageState ? Boolean(stageState.canAnnotate) : (state.kind === 'html' || state.kind === 'svg' || state.kind === 'image');
+    const contextKind = href ? 'link' : codeText ? 'code-block' : (state.kind === 'image' && isCanvasMode) ? 'image' : 'preview';
     ev.preventDefault();
     postToParent({
       type: 'ag-prism-workbench-contextmenu',
@@ -1664,15 +1780,18 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       title: state.name || state.path,
       clientX: ev.clientX,
       clientY: ev.clientY,
-      contextKind: href ? 'link' : codeText ? 'code-block' : 'preview',
+      workbenchKind: state.kind,
+      isCanvasMode,
+      canAnnotate: isCanvasMode,
+      contextKind,
       selectedText,
       codeText,
       codeLang,
       href,
-      markdownText: mdState?.rawText || state.rawContent || state.textBuffer || '',
-      isSourceMode: mdState?.mode === 'source',
-      canToggleWidth: Boolean(mdState?.canToggleWidth),
-      widthMode: mdState?.widthMode || 'centered',
+      markdownText: stageState?.rawText || state.rawContent || state.textBuffer || '',
+      isSourceMode: stageState?.mode === 'source',
+      canToggleWidth: Boolean(stageState?.canToggleWidth),
+      widthMode: stageState?.widthMode || 'centered',
     });
   });
 
@@ -1765,8 +1884,8 @@ export function renderWorkbenchHtml(ctx = {}) {
 <div id="wb-app">
   <header id="wb-topbar">
     <div class="wb-top-left">
-      <span id="wb-kind-badge" class="wb-badge">${escapeHtml(resolvedKind.toUpperCase())}</span>
       <span id="wb-title" class="wb-filename" title="${escapeHtml(filePath || fileName)}">${escapeHtml(fileName)}</span>
+      <span id="wb-kind-badge" class="wb-ext-tag">${resolvedKind === 'markdown' ? '' : escapeHtml(resolvedKind.toUpperCase())}</span>
       <div id="wb-meta-pills" class="wb-top-left"></div>
     </div>
     <div id="wb-mode-tools" class="wb-top-right"></div>

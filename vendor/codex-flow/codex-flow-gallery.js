@@ -309,6 +309,9 @@
       })();
       if (!found?.editor) return false;
       try { win?.__agPrismStrictInputFocus?.allowReturnFocus?.(doc, found.editor, 280); } catch {}
+      if (isFn(dom?.insertNativeQuotePill)) {
+        return Boolean(dom.insertNativeQuotePill(win, doc, found.editor, prompt, 'Quote'));
+      }
       if (isFn(dom?.appendEditorPlainText)) {
         return Boolean(dom.appendEditorPlainText(win, doc, found.editor, prompt));
       }

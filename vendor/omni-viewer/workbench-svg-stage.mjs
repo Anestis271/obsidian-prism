@@ -9,6 +9,8 @@ export function createWorkbenchSvgStage({
   mountSafeSvgDom,
   readSvgDimensionsFromElement,
   serializeSafeSvgNode,
+  onStartCapture,
+  onStateChange,
 }) {
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const BG_BACKDROP_MAP = {
@@ -19,18 +21,13 @@ export function createWorkbenchSvgStage({
     dark: '#0B0D12',
   };
 
-  function createShieldIcon() {
-    const ico = document.createElementNS(SVG_NS, 'svg');
-    ico.setAttribute('class', 'wb-shield-ico');
-    ico.setAttribute('viewBox', '0 0 16 16');
-    ico.setAttribute('width', '12');
-    ico.setAttribute('height', '12');
-    ico.setAttribute('aria-hidden', 'true');
-    const p = document.createElementNS(SVG_NS, 'path');
-    p.setAttribute('fill', 'currentColor');
-    p.setAttribute('d', 'M8 1.2 2.5 3.4v4.1c0 3.3 2.3 6.2 5.5 7.3 3.2-1.1 5.5-4 5.5-7.3V3.4L8 1.2zm0 2.1 3.7 1.5v2.7c0 2.3-1.5 4.4-3.7 5.3V3.3z');
-    ico.appendChild(p);
-    return ico;
+  function mkSvgIcon(paths, sz = 16) {
+    if (typeof document === 'undefined' || typeof document.createElementNS !== 'function') return el('span', '', '•');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'wb-btn-svg');
+    for (const [k, v] of [['width', String(sz)], ['height', String(sz)], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+    for (const d of paths) { const p = document.createElementNS(SVG_NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); }
+    return svg;
   }
 
   function exportArtboardPng({ svgMarkup, scaleMul, backdropMode, withBackdrop, baseName, copyToClipboard }) {
@@ -95,7 +92,7 @@ export function createWorkbenchSvgStage({
 
   function mountSvgStage({ svgMarkup, rawSource, state, toolsEl, stageEl, setMetaPills }) {
     let viewMode = 'canvas';
-    let backdrop = 'checker';
+    let backdrop = 'checker-light';
     let scale = 1;
     let panX = 0;
     let panY = 0;
@@ -103,7 +100,6 @@ export function createWorkbenchSvgStage({
     let natH = 600;
     let viewBoxStr = '';
     let userTransformed = false;
-    let exportWithBg = false;
 
     toolsEl.replaceChildren();
     stageEl.replaceChildren();
@@ -141,21 +137,17 @@ export function createWorkbenchSvgStage({
     viewport.appendChild(hud);
     stageEl.append(viewport, sourcePane);
 
-    const zoomReadoutTop = el('span', 'wb-mono-readout wb-top-hide-embed', '100%');
     const zoomReadoutHud = el('span', 'wb-mono-readout', '100%');
     const applyTransform = () => {
       layer.style.transform = `translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-      const pct = `${Math.round(scale * 100)}%`;
-      zoomReadoutTop.textContent = pct;
-      zoomReadoutHud.textContent = pct;
+      zoomReadoutHud.textContent = `${Math.round(scale * 100)}%`;
     };
 
     const fitToViewport = () => {
       const vw = viewport.clientWidth || 640;
       const vh = viewport.clientHeight || 420;
       if (natW <= 0 || natH <= 0) return;
-      const pad = 44;
-      const fitS = Math.min((vw - pad) / natW, (vh - pad) / natH, 4);
+      const fitS = Math.min((vw - 44) / natW, (vh - 44) / natH, 4);
       scale = Math.max(0.1, Math.min(16, Number.isFinite(fitS) && fitS > 0 ? fitS : 1));
       panX = (vw - natW * scale) * 0.5;
       panY = (vh - natH * scale) * 0.5;
@@ -183,115 +175,90 @@ export function createWorkbenchSvgStage({
       applyTransform();
     };
 
-    const topBgBtns = [];
     const hudDotBtns = [];
     const setBackdrop = (nextBg) => {
-      backdrop = nextBg;
-      viewport.setAttribute('data-backdrop', nextBg);
-      artboard.setAttribute('data-backdrop', nextBg);
-      for (const b of topBgBtns) b.setAttribute('data-active', b.getAttribute('data-bg-id') === nextBg ? '1' : '0');
-      for (const d of hudDotBtns) {
-        const dId = d.getAttribute('data-hud-bg');
-        const active = dId === nextBg || (nextBg === 'checker' && dId === 'checker-light');
-        d.setAttribute('data-active', active ? '1' : '0');
-      }
+      backdrop = nextBg === 'checker' ? 'checker-light' : nextBg;
+      viewport.setAttribute('data-backdrop', backdrop);
+      artboard.setAttribute('data-backdrop', backdrop);
+      for (const d of hudDotBtns) d.setAttribute('data-active', d.getAttribute('data-hud-bg') === backdrop ? '1' : '0');
     };
 
-    // 1. Unified single 32px topbar controls
+    // 1. Minimalist single-row topbar: [Canvas | Source] + [Annotate (canvas only)] + [Copy/Export v] + [Fullscreen]
     const modeSeg = el('div', 'wb-seg');
     const bCanvas = el('button', 'wb-seg-btn', tr('viewCanvas'));
     const bSrc = el('button', 'wb-seg-btn', tr('viewSource'));
     bCanvas.type = bSrc.type = 'button';
     bCanvas.setAttribute('data-active', '1');
     bSrc.setAttribute('data-active', '0');
+
+    const btnAnnotate = el('button', 'wb-btn wb-icon-btn');
+    btnAnnotate.type = 'button';
+    btnAnnotate.title = tr('annotateBtn');
+    btnAnnotate.setAttribute('aria-label', tr('annotateBtn'));
+    btnAnnotate.setAttribute('data-testid', 'wb-annotate-btn');
+    btnAnnotate.appendChild(mkSvgIcon(['M12 3v3', 'M12 18v3', 'M3 12h3', 'M18 12h3', 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z']));
+    btnAnnotate.onclick = () => onStartCapture?.();
+
     const setMode = (m) => {
-      viewMode = m;
-      const showCanvas = m === 'canvas';
+      viewMode = m || (viewMode === 'canvas' ? 'source' : 'canvas');
+      const showCanvas = viewMode === 'canvas';
       viewport.hidden = !showCanvas;
       sourcePane.hidden = showCanvas;
+      btnAnnotate.hidden = !showCanvas;
       bCanvas.setAttribute('data-active', showCanvas ? '1' : '0');
       bSrc.setAttribute('data-active', showCanvas ? '0' : '1');
+      onStateChange?.({ canAnnotate: showCanvas, mode: viewMode });
     };
     bCanvas.onclick = () => setMode('canvas');
     bSrc.onclick = () => setMode('source');
     modeSeg.append(bCanvas, bSrc);
-    toolsEl.appendChild(modeSeg);
 
-    const shield = el('span', 'wb-sandbox-badge');
-    shield.setAttribute('data-testid', 'wb-sandbox-badge');
-    shield.title = tr('sandboxIsolated');
-    shield.appendChild(createShieldIcon());
-    shield.appendChild(document.createTextNode(tr('sandboxIsolated')));
-    toolsEl.appendChild(shield);
+    const dropWrap = el('div', 'wb-drop-wrap');
+    const dropBtn = el('button', 'wb-btn', `${tr('exportMenu')} ▾`);
+    dropBtn.type = 'button';
+    const dropMenu = el('div', 'wb-drop-menu');
+    dropMenu.hidden = true;
+    const addDrop = (label, fn) => {
+      const it = el('button', 'wb-drop-item', label);
+      it.type = 'button';
+      it.onclick = () => { dropMenu.hidden = true; fn(); };
+      dropMenu.appendChild(it);
+    };
+    addDrop(tr('copySvg'), () => void copyPlainText(rawSource || svgMarkup));
+    addDrop(tr('exportAlpha'), () => exportArtboardPng({ svgMarkup, scaleMul: 2, backdropMode: backdrop, withBackdrop: false, baseName: state.name || 'diagram', copyToClipboard: false }));
+    addDrop(`2x PNG (${tr('exportWithBg')})`, () => exportArtboardPng({ svgMarkup, scaleMul: 2, backdropMode: backdrop, withBackdrop: true, baseName: state.name || 'diagram', copyToClipboard: false }));
+    addDrop(tr('copyPng'), () => exportArtboardPng({ svgMarkup, scaleMul: 2, backdropMode: backdrop, withBackdrop: false, baseName: state.name || 'diagram', copyToClipboard: true }));
+    dropBtn.onclick = (ev) => { ev?.stopPropagation?.(); dropMenu.hidden = !dropMenu.hidden; };
+    dropWrap.append(dropBtn, dropMenu);
 
-    // Topbar backdrop + zoom strip (hidden cleanly in ?embed=aux where floating HUD leads)
-    const topBgSeg = el('div', 'wb-seg wb-top-hide-embed');
-    for (const [id, k] of [
-      ['checker', 'bgChecker'],
-      ['checker-light', 'bgCheckerLight'],
-      ['checker-dark', 'bgCheckerDark'],
-      ['dark', 'bgDark'],
-      ['light', 'bgLight'],
-    ]) {
-      const b = el('button', 'wb-seg-btn', tr(k));
-      b.type = 'button';
-      b.setAttribute('data-bg-id', id);
-      b.setAttribute('data-active', id === backdrop ? '1' : '0');
-      b.onclick = () => setBackdrop(id);
-      topBgBtns.push(b);
-      topBgSeg.appendChild(b);
-    }
-    toolsEl.appendChild(topBgSeg);
-
-    const btnOutTop = el('button', 'wb-btn wb-top-hide-embed', '−');
-    const btnInTop = el('button', 'wb-btn wb-top-hide-embed', '+');
-    const btnFitTop = el('button', 'wb-btn wb-top-hide-embed', tr('fitWin'));
-    const btn100Top = el('button', 'wb-btn wb-top-hide-embed', tr('zoom100'));
-    btnOutTop.type = btnInTop.type = btnFitTop.type = btn100Top.type = 'button';
-    btnOutTop.onclick = () => zoomAroundPoint(scale / 1.25, (viewport.clientWidth || 400) * 0.5, (viewport.clientHeight || 300) * 0.5);
-    btnInTop.onclick = () => zoomAroundPoint(scale * 1.25, (viewport.clientWidth || 400) * 0.5, (viewport.clientHeight || 300) * 0.5);
-    btnFitTop.onclick = fitToViewport;
-    btn100Top.onclick = setZoomOneToOne;
-    toolsEl.append(btnOutTop, zoomReadoutTop, btnInTop, btnFitTop, btn100Top);
-
-    const btnPng2x = el('button', 'wb-btn', '2x PNG');
-    btnPng2x.type = 'button';
-    btnPng2x.onclick = () => exportArtboardPng({ svgMarkup, scaleMul: 2, backdropMode: backdrop, withBackdrop: exportWithBg, baseName: state.name || 'diagram', copyToClipboard: false });
-    const cpBtn = el('button', 'wb-btn', tr('copySvg'));
-    cpBtn.type = 'button';
-    cpBtn.onclick = () => void copyPlainText(rawSource || svgMarkup);
-    const fsBtn = el('button', 'wb-btn', '⛶');
+    const fsBtn = el('button', 'wb-btn wb-icon-btn');
     fsBtn.type = 'button';
     fsBtn.title = tr('fullscreen');
-    const toggleFullscreen = () => {
-      if (typeof document !== 'undefined' && document.fullscreenElement) {
-        document.exitFullscreen?.().catch?.(() => {});
-      } else if (typeof viewport.requestFullscreen === 'function') {
-        viewport.requestFullscreen().catch?.(() => {
-          const next = viewport.getAttribute('data-fullscreen') !== '1';
-          viewport.setAttribute('data-fullscreen', next ? '1' : '0');
-        });
+    fsBtn.setAttribute('aria-label', tr('fullscreen'));
+    fsBtn.appendChild(mkSvgIcon(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7']));
+    fsBtn.onclick = () => {
+      if (typeof document !== 'undefined' && document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
+      else if (typeof viewport.requestFullscreen === 'function') {
+        viewport.requestFullscreen().catch?.(() => viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') !== '1' ? '1' : '0'));
       } else {
-        const next = viewport.getAttribute('data-fullscreen') !== '1';
-        viewport.setAttribute('data-fullscreen', next ? '1' : '0');
+        viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') !== '1' ? '1' : '0');
       }
     };
-    fsBtn.onclick = toggleFullscreen;
-    toolsEl.append(btnPng2x, cpBtn, fsBtn);
+    toolsEl.append(modeSeg, btnAnnotate, dropWrap, fsBtn);
 
-    // 2. Centered floating bottom translucent HUD
+    // 2. Centered bottom translucent HUD ONLY (zero topbar duplication, 4 distinct backdrop dots)
     const dotGroup = el('div', 'wb-hud-group');
     for (const [dotId, dotTitleKey] of [
-      ['light', 'bgLight'],
       ['checker-light', 'bgCheckerLight'],
       ['checker-dark', 'bgCheckerDark'],
+      ['light', 'bgLight'],
       ['dark', 'bgDark'],
     ]) {
       const dot = el('button', 'wb-hud-dot');
       dot.type = 'button';
       dot.title = tr(dotTitleKey);
       dot.setAttribute('data-hud-bg', dotId);
-      dot.setAttribute('data-active', dotId === 'checker-light' ? '1' : '0');
+      dot.setAttribute('data-active', dotId === backdrop ? '1' : '0');
       dot.onclick = () => setBackdrop(dotId);
       hudDotBtns.push(dot);
       dotGroup.appendChild(dot);
@@ -300,96 +267,68 @@ export function createWorkbenchSvgStage({
     const hudZoom = el('div', 'wb-hud-group');
     const hOut = el('button', 'wb-hud-btn', '−');
     const hIn = el('button', 'wb-hud-btn', '+');
-    const h100 = el('button', 'wb-hud-btn', tr('zoom100'));
     const hFit = el('button', 'wb-hud-btn', tr('fitWin'));
-    hOut.type = hIn.type = h100.type = hFit.type = 'button';
+    const h100 = el('button', 'wb-hud-btn', tr('zoom100'));
+    hOut.type = hIn.type = hFit.type = h100.type = 'button';
     hOut.onclick = () => zoomAroundPoint(scale / 1.25, (viewport.clientWidth || 400) * 0.5, (viewport.clientHeight || 300) * 0.5);
     hIn.onclick = () => zoomAroundPoint(scale * 1.25, (viewport.clientWidth || 400) * 0.5, (viewport.clientHeight || 300) * 0.5);
-    h100.onclick = setZoomOneToOne;
     hFit.onclick = fitToViewport;
-    hudZoom.append(hOut, zoomReadoutHud, hIn, h100, hFit);
-
-    const hudExport = el('div', 'wb-hud-group');
-    const bgFillBtn = el('button', 'wb-hud-btn', tr('exportAlpha'));
-    bgFillBtn.type = 'button';
-    bgFillBtn.setAttribute('data-active', '0');
-    bgFillBtn.onclick = () => {
-      exportWithBg = !exportWithBg;
-      bgFillBtn.setAttribute('data-active', exportWithBg ? '1' : '0');
-      bgFillBtn.textContent = exportWithBg ? tr('exportWithBg') : tr('exportAlpha');
-    };
-    const copyPngBtn = el('button', 'wb-hud-btn', tr('copyPng'));
-    copyPngBtn.type = 'button';
-    copyPngBtn.onclick = () => exportArtboardPng({ svgMarkup, scaleMul: 2, backdropMode: backdrop, withBackdrop: exportWithBg, baseName: state.name || 'diagram', copyToClipboard: true });
-    hudExport.append(bgFillBtn, copyPngBtn);
+    h100.onclick = setZoomOneToOne;
+    hudZoom.append(hOut, zoomReadoutHud, hIn, hFit, h100);
 
     const metaLabel = `${natW}×${natH}` + (state.meta?.size ? ` · ${formatBytes(state.meta.size)}` : '');
-    hud.append(dotGroup, hudZoom, el('span', 'wb-hud-meta', metaLabel), hudExport);
-
+    hud.append(dotGroup, hudZoom, el('span', 'wb-hud-meta', metaLabel));
     setMetaPills([`${natW}×${natH}`, viewBoxStr ? `viewBox ${viewBoxStr}` : '', state.meta?.size ? formatBytes(state.meta.size) : '']);
 
-    // Pointer pan & wheel zoom with full teardown tracking
     const onWheel = (ev) => {
       ev.preventDefault();
       const rect = viewport.getBoundingClientRect ? viewport.getBoundingClientRect() : { left: 0, top: 0 };
-      const cx = ev.clientX - rect.left;
-      const cy = ev.clientY - rect.top;
-      const factor = ev.deltaY < 0 ? 1.14 : 1 / 1.14;
-      zoomAroundPoint(scale * factor, cx, cy);
+      zoomAroundPoint(scale * (ev.deltaY < 0 ? 1.14 : 1 / 1.14), ev.clientX - rect.left, ev.clientY - rect.top);
     };
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
+    let dragging = false, lastX = 0, lastY = 0;
     const onDown = (ev) => {
       if (ev.button !== 0 && ev.button !== 1) return;
       if (hud.contains?.(ev.target)) return;
-      dragging = true;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      userTransformed = true;
+      dragging = true; lastX = ev.clientX; lastY = ev.clientY; userTransformed = true;
       viewport.setPointerCapture?.(ev.pointerId);
     };
     const onMove = (ev) => {
       if (!dragging) return;
-      panX += ev.clientX - lastX;
-      panY += ev.clientY - lastY;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
+      panX += ev.clientX - lastX; panY += ev.clientY - lastY; lastX = ev.clientX; lastY = ev.clientY;
       applyTransform();
     };
     const onUp = (ev) => {
       if (!dragging) return;
-      dragging = false;
-      viewport.releasePointerCapture?.(ev.pointerId);
+      dragging = false; viewport.releasePointerCapture?.(ev.pointerId);
     };
+    const onDocClick = (ev) => { if (!dropMenu.hidden && !dropWrap.contains?.(ev?.target)) dropMenu.hidden = true; };
     viewport.addEventListener('wheel', onWheel, { passive: false });
     viewport.addEventListener('pointerdown', onDown);
     viewport.addEventListener('pointermove', onMove);
     viewport.addEventListener('pointerup', onUp);
     viewport.addEventListener('pointercancel', onUp);
+    document.addEventListener?.('click', onDocClick);
 
     let ro = null;
     if (typeof ResizeObserver === 'function') {
-      ro = new ResizeObserver(() => {
-        if (!userTransformed && viewMode === 'canvas') fitToViewport();
-      });
+      ro = new ResizeObserver(() => { if (!userTransformed && viewMode === 'canvas') fitToViewport(); });
       ro.observe(viewport);
     }
     requestAnimationFrame(fitToViewport);
 
-    return () => {
+    const cleanup = () => {
       viewport.removeEventListener('wheel', onWheel);
       viewport.removeEventListener('pointerdown', onDown);
       viewport.removeEventListener('pointermove', onMove);
       viewport.removeEventListener('pointerup', onUp);
       viewport.removeEventListener('pointercancel', onUp);
-      if (ro) {
-        try { ro.disconnect(); } catch {}
-      }
-      if (typeof document !== 'undefined' && document.fullscreenElement === viewport) {
-        document.exitFullscreen?.().catch?.(() => {});
-      }
+      document.removeEventListener?.('click', onDocClick);
+      if (ro) { try { ro.disconnect(); } catch {} }
+      if (typeof document !== 'undefined' && document.fullscreenElement === viewport) document.exitFullscreen?.().catch?.(() => {});
     };
+    cleanup.setMode = (next) => setMode(next);
+    cleanup.getState = () => ({ mode: viewMode, canAnnotate: viewMode === 'canvas', rawText: rawSource || svgMarkup || '' });
+    return cleanup;
   }
 
   return { mountSvgStage, exportArtboardPng };

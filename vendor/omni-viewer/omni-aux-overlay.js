@@ -1,4 +1,4 @@
-// Obsidian Prism — Omni Aux View Overlay & Auto-Preview Layer Helpers (Ch2)
+// Obsidian Prism — Omni Aux View Overlay, Frameless Header Toggle & Stacking Isolation (Ch2)
 (function (root, factory) {
   'use strict';
   const api = factory();
@@ -7,6 +7,12 @@
   if (typeof module !== 'undefined' && module.exports) module.exports = api;
 })(typeof window !== 'undefined' ? window : globalThis, function () {
   'use strict';
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const AUX_PANE_ANCHOR_SEL = '[data-testid="aux-pane-split"], [data-side-panel-body], [data-side-panel-maximized]';
+  const AUX_DUAL_SWITCH_EXTS = new Set(['md', 'mdx', 'json', 'jsonc', 'yaml', 'yml', 'png', 'jpg', 'jpeg', 'webp', 'gif']);
+  const AUTO_DATA_EXTS = new Set(['json', 'jsonc', 'yaml', 'yml']);
+  const ARTIFACT_OPT_IN_EXTS = new Set(['svg', 'json', 'jsonc', 'yaml', 'yml', 'png', 'jpg', 'jpeg', 'webp', 'gif']);
+
   function createOmniAuxOverlay(ctx) {
     const {
       W, D, isEnabled, isDestroyed, getServerMeta, isRemote, getStrings, markNoTranslate, getAuxPortal,
@@ -15,20 +21,21 @@
       readFiberFileHint, readFiberSizeHint, findClosest, matchesShallowHostError,
       parseFileUriToPath, getFileExt, AUTO_PREVIEW_MAX_BYTES, AUX_SWITCHABLE_EXTS, AUTO_PREVIEW_EXTS, AUX_FILE_VIEW_SELECTOR,
     } = ctx;
-    const AUX_PANE_ANCHOR_SEL = '[data-testid="aux-pane-split"], [data-side-panel-body], [data-side-panel-maximized]';
-    const AUX_DUAL_SWITCH_EXTS = new Set(['md', 'mdx', 'json', 'jsonc', 'yaml', 'yml']);
+
     let auxResizeObserver = null;
+    let composerObserver = null;
     let auxLayoutRaf = null;
     let auxTransitionRaf = null;
     let auxTransitionFrames = 0;
     let auxScrollTimer = null;
+
     function extractAuxFileRef(viewEl) {
       if (!viewEl) return '';
       const directAttr = firstAttr(viewEl, ['data-omni-aux-file', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path']);
       if (directAttr) return directAttr;
-      const subNode = viewEl.querySelector?.('[data-active-file-uri], [data-file-uri], [data-uri]');
-      const subAttr = firstAttr(subNode, ['data-active-file-uri', 'data-file-uri', 'data-uri']);
-      if (subAttr) return subAttr;
+      const activeNode = viewEl.querySelector?.('[data-active-file-uri]');
+      const activeAttr = firstAttr(activeNode, ['data-active-file-uri']);
+      if (activeAttr) return activeAttr;
       const fromSelf = readFiberFileHint(viewEl, 20);
       if (fromSelf) return fromSelf;
       if (viewEl.firstElementChild) {
@@ -36,8 +43,12 @@
         if (fromChild) return fromChild;
       }
       if (viewEl.parentElement && viewEl.parentElement !== D?.body && viewEl.parentElement !== D?.documentElement) {
-        return readFiberFileHint(viewEl.parentElement, 20);
+        const fromParent = readFiberFileHint(viewEl.parentElement, 20);
+        if (fromParent) return fromParent;
       }
+      const subNode = viewEl.querySelector?.('[data-file-uri]:not(a):not(.ag-omni-pill), [data-uri]:not(a):not(.ag-omni-pill)');
+      const subAttr = firstAttr(subNode, ['data-file-uri', 'data-uri']);
+      if (subAttr) return subAttr;
       return '';
     }
 
@@ -66,9 +77,7 @@
       if (hasRpc) {
         const res = await callOmniRpc('resolvePath', { rawPath: rec.filePath }, 1500);
         if (isRecStale(rec, opGen)) return null;
-        if (res?.ok && res.exists !== false && typeof res.size === 'number' && Number.isFinite(res.size) && res.size >= 0) {
-          return res.size;
-        }
+        if (res?.ok && res.exists !== false && typeof res.size === 'number' && Number.isFinite(res.size) && res.size >= 0) return res.size;
       }
       const fetchFn = typeof W?.fetch === 'function' ? W.fetch.bind(W) : (typeof fetch === 'function' ? fetch : null);
       if (fetchFn && getServerMeta()?.baseUrl && getServerMeta()?.token) {
@@ -95,14 +104,10 @@
 
     function resolveAuxMountHost(viewEl) {
       const tid = String(viewEl.getAttribute?.('data-testid') || '');
-      if (viewEl.classList?.contains?.('relative') && viewEl.classList?.contains?.('h-full') && isValidAuxShell(viewEl)) {
-        return viewEl;
-      }
+      if (viewEl.classList?.contains?.('relative') && viewEl.classList?.contains?.('h-full') && isValidAuxShell(viewEl)) return viewEl;
       const isChildLeaf =
-        tid === 'binary-file-no-preview' ||
-        tid === 'artifact-pdf-no-preview' ||
-        viewEl.hasAttribute?.('data-omni-aux-error') ||
-        viewEl.hasAttribute?.('data-omni-aux-file') ||
+        tid === 'binary-file-no-preview' || tid === 'artifact-pdf-no-preview' ||
+        viewEl.hasAttribute?.('data-omni-aux-error') || viewEl.hasAttribute?.('data-omni-aux-file') ||
         matchesShallowHostError(viewEl);
       if (isChildLeaf && viewEl.parentElement) {
         const shell = findClosest(viewEl.parentElement, '.relative.h-full.w-full');
@@ -116,17 +121,19 @@
       return viewEl;
     }
 
-    function isAutoPreviewFilePath(filePath) {
+    function isArtifactShell(shell) {
+      return Boolean(findClosest(shell, '[data-testid="artifact-view"]') || shell?.querySelector?.('[data-testid="artifact-view"]'));
+    }
+
+    function isAutoPreviewFilePath(filePath, isArt) {
+      if (isArt) return false;
       const ext = getFileExt(filePath);
-      return Boolean(ext && AUTO_PREVIEW_EXTS.has(ext));
+      return Boolean(ext && (AUTO_PREVIEW_EXTS.has(ext) || AUTO_DATA_EXTS.has(ext)));
     }
 
     function isNodeAncestorOf(ancestor, node) {
       let cur = node?.parentElement;
-      while (cur) {
-        if (cur === ancestor) return true;
-        cur = cur.parentElement;
-      }
+      while (cur) { if (cur === ancestor) return true; cur = cur.parentElement; }
       return false;
     }
 
@@ -139,6 +146,117 @@
       return false;
     }
 
+    function createToggleSvg() {
+      if (!D || typeof D.createElementNS !== 'function') return D?.createElement?.('span');
+      const svg = D.createElementNS(SVG_NS, 'svg');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('width', '18');
+      svg.setAttribute('height', '18');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '1.8');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      const r = D.createElementNS(SVG_NS, 'rect');
+      r.setAttribute('x', '3'); r.setAttribute('y', '4'); r.setAttribute('width', '18'); r.setAttribute('height', '16'); r.setAttribute('rx', '2.5');
+      const l = D.createElementNS(SVG_NS, 'path');
+      l.setAttribute('d', 'M3 9h18M9 9v11');
+      svg.append(r, l);
+      return svg;
+    }
+
+    function findHeaderOverflowAnchor(rec) {
+      if (!D || !rec) return null;
+      const tabContainer = findClosest(rec.hostEl, '.h-full.w-full') || rec.hostEl;
+      const localMore = tabContainer?.querySelector?.('[data-testid="more-actions-overflow"]');
+      if (localMore) return localMore;
+      const sideRoot = findClosest(rec.hostEl, '[data-side-panel-maximized], [data-testid="aux-pane-split"]') || D;
+      const stripMore = sideRoot.querySelector?.('[data-side-panel-strip] [data-testid="more-actions-overflow"]') ||
+        D.querySelector?.('[data-side-panel-strip] [data-testid="more-actions-overflow"]');
+      if (stripMore) return stripMore;
+      const stripMax = D.querySelector?.('[data-side-panel-strip] [data-testid="toggle-maximize-pane"]');
+      if (stripMax) return stripMax;
+      const anyMore = D.querySelector?.('[data-side-panel-body] [data-testid="more-actions-overflow"]');
+      return anyMore || null;
+    }
+
+    function mountOrSyncHeaderToggle(rec) {
+      if (!D || !rec) return;
+      const anchor = findHeaderOverflowAnchor(rec);
+      const targetParent = anchor?.parentNode || null;
+      if (!targetParent) return;
+      if (!rec.toggleBtn) {
+        const btn = markNoTranslate(D.createElement('button'));
+        btn.type = 'button';
+        btn.className = 'ag-omni-hdr-toggle';
+        btn.setAttribute('data-testid', 'ag-omni-aux-toggle');
+        btn.setAttribute('data-ag-prism-omni-owned', '1');
+        btn.setAttribute('data-ag-owned', '1');
+        btn.appendChild(createToggleSvg());
+        btn.addEventListener('click', (e) => {
+          e?.preventDefault?.(); e?.stopPropagation?.();
+          void rec.switchMode?.(rec.activeMode !== 'workbench');
+        });
+        rec.toggleBtn = btn;
+      }
+      if (rec.toggleBtn.parentNode !== targetParent || rec.toggleBtn.nextSibling !== anchor) {
+        try { targetParent.insertBefore(rec.toggleBtn, anchor); } catch (_) {}
+      }
+    }
+
+    function measureFloatingComposerOverlay(hostRect) {
+      if (!D || !hostRect || !(hostRect.width > 0) || !(hostRect.height > 0)) return { inset: 0, cutoutRect: null };
+      const host = D.querySelector?.('[data-testid="aux-pane-floating-composer-host"]');
+      if (!host) return { inset: 0, cutoutRect: null };
+      const presence = host.querySelector?.('[data-testid="aux-pane-floating-composer-presence"]');
+      if (presence && presence.getAttribute?.('data-visible') === 'false') return { inset: 0, cutoutRect: null };
+      const nodes = [];
+      const base = (presence && presence.firstElementChild) || host.firstElementChild || host;
+      if (base) nodes.push(base);
+      host.querySelectorAll?.('[role="listbox"], [role="menu"]')?.forEach?.((el) => nodes.push(el));
+      let minL = Infinity, minT = Infinity, maxR = -Infinity, maxB = -Infinity;
+      for (const el of nodes) {
+        const r = el?.getBoundingClientRect?.();
+        if (!r || r.width <= 0 || r.height <= 0) continue;
+        if (r.left < minL) minL = r.left;
+        if (r.top < minT) minT = r.top;
+        if (r.right > maxR) maxR = r.right;
+        if (r.bottom > maxB) maxB = r.bottom;
+      }
+      if (!Number.isFinite(minL) || maxR <= minL || maxB <= minT) return { inset: 0, cutoutRect: null };
+      const cr = { left: minL, top: minT, right: maxR, bottom: maxB, width: maxR - minL, height: maxB - minT };
+      const overlapX = Math.min(hostRect.right, cr.right) - Math.max(hostRect.left, cr.left);
+      const overlapY = Math.min(hostRect.bottom, cr.bottom) - Math.max(hostRect.top, cr.top);
+      if (overlapX <= 0 || overlapY <= 0) return { inset: 0, cutoutRect: null };
+      const inset = Math.max(0, Math.round(hostRect.bottom - cr.top));
+      return { inset, cutoutRect: cr };
+    }
+
+    function applyFloatingCutout(rec, hostRect) {
+      const layer = rec?.layer;
+      if (!layer || !layer.style) return;
+      const { inset, cutoutRect } = measureFloatingComposerOverlay(hostRect);
+      if (rec.floatingComposerInset !== inset) {
+        rec.floatingComposerInset = inset;
+        if (rec.iframe?.contentWindow && rec.activeMode === 'workbench') {
+          pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath, floatingComposerInset: inset });
+        }
+      }
+      if (!cutoutRect || rec.activeMode !== 'workbench') {
+        layer.style.clipPath = '';
+        return;
+      }
+      const x1 = Math.max(0, Math.floor(cutoutRect.left - hostRect.left) - 4);
+      const y1 = Math.max(0, Math.floor(cutoutRect.top - hostRect.top) - 4);
+      const x2 = Math.min(Math.round(hostRect.width), Math.ceil(cutoutRect.right - hostRect.left) + 4);
+      const y2 = Math.min(Math.round(hostRect.height), Math.ceil(cutoutRect.bottom - hostRect.top) + 4);
+      if (x2 <= x1 || y2 <= y1) { layer.style.clipPath = ''; return; }
+      const Wp = `${Math.round(hostRect.width)}px`;
+      const Hp = `${Math.round(hostRect.height)}px`;
+      layer.style.clipPath = `polygon(evenodd, 0 0, ${Wp} 0, ${Wp} ${Hp}, 0 ${Hp}, 0 0, ${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px)`;
+    }
+
     function syncAllAuxLayerRects() {
       auxLayoutRaf = null;
       if (!mountedAuxSwitches.size) return;
@@ -149,7 +267,8 @@
         rects[i] = h && h.isConnected && typeof h.getBoundingClientRect === 'function' ? h.getBoundingClientRect() : null;
       }
       for (let i = 0; i < list.length; i++) {
-        const layer = list[i].layer;
+        const rec = list[i];
+        const layer = rec.layer;
         if (!layer || !layer.style) continue;
         const r = rects[i];
         if (!r || !(r.width > 0) || !(r.height > 0)) {
@@ -160,6 +279,7 @@
           layer.style.top = `${Math.round(r.top)}px`;
           layer.style.width = `${Math.round(r.width)}px`;
           layer.style.height = `${Math.round(r.height)}px`;
+          applyFloatingCutout(rec, r);
         }
       }
     }
@@ -179,9 +299,7 @@
         if (!mountedAuxSwitches.size) return;
         syncAllAuxLayerRects();
         const active = Boolean(D?.querySelector?.('[data-split-transition]:not([data-split-transition="false"])'));
-        if (active && ++auxTransitionFrames < 60) {
-          auxTransitionRaf = W.requestAnimationFrame(step);
-        }
+        if (active && ++auxTransitionFrames < 60) auxTransitionRaf = W.requestAnimationFrame(step);
       };
       auxTransitionRaf = W.requestAnimationFrame(step);
     }
@@ -191,106 +309,80 @@
       if (trackTransition) { trackSplitTransitionRaf(); return; }
       if (throttled) {
         if (auxScrollTimer) return;
-        auxScrollTimer = setTimeout(() => {
-          auxScrollTimer = null;
-          scheduleAuxLayoutSync(false);
-        }, 48);
+        auxScrollTimer = setTimeout(() => { auxScrollTimer = null; scheduleAuxLayoutSync(false); }, 48);
         return;
       }
       if (auxLayoutRaf !== null) return;
-      if (typeof W?.requestAnimationFrame === 'function') {
-        auxLayoutRaf = W.requestAnimationFrame(syncAllAuxLayerRects);
-      } else {
-        syncAllAuxLayerRects();
-      }
+      if (typeof W?.requestAnimationFrame === 'function') auxLayoutRaf = W.requestAnimationFrame(syncAllAuxLayerRects);
+      else syncAllAuxLayerRects();
     }
 
     function ensureAuxResizeObserver() {
       if (!auxResizeObserver && typeof W?.ResizeObserver === 'function') {
-        try {
-          auxResizeObserver = new W.ResizeObserver(() => scheduleAuxLayoutSync(false));
-        } catch (_) {}
+        try { auxResizeObserver = new W.ResizeObserver(() => scheduleAuxLayoutSync(false)); } catch (_) {}
+      }
+      if (!composerObserver && typeof W?.MutationObserver === 'function' && D) {
+        const host = D.querySelector?.('[data-testid="aux-pane-floating-composer-host"]');
+        if (host) {
+          try {
+            composerObserver = new W.MutationObserver(() => scheduleAuxLayoutSync(false));
+            composerObserver.observe(host, { attributes: true, childList: true, subtree: true });
+            auxResizeObserver?.observe?.(host);
+          } catch (_) {}
+        }
       }
       return auxResizeObserver;
     }
 
     function syncAuxBarUi(rec, strings) {
-      if (!rec || !rec.bar) return;
+      if (!rec) return;
       const s = strings || getStrings();
-      const isAuto = isAutoPreviewFilePath(rec.filePath);
-      const hideOuterBar = Boolean(isAuto && rec.activeMode === 'workbench');
-      rec.bar.hidden = hideOuterBar;
-      if (hideOuterBar) rec.layer?.setAttribute?.('data-aux-single-bar', '1');
-      else rec.layer?.removeAttribute?.('data-aux-single-bar');
-      if (rec.btnWb) rec.btnWb.textContent = isAuto ? s.omniViewPreview : s.omniViewWorkbench;
-      if (rec.btnRaw) rec.btnRaw.textContent = isAuto ? s.omniViewSource : s.omniViewRaw;
-      if (rec.sizeBlocked && rec.activeMode === 'raw') {
-        if (!rec.noticeEl && D) {
-          const notice = markNoTranslate(D.createElement('span'));
-          notice.className = 'ag-omni-aux-notice';
-          notice.setAttribute('data-testid', 'ag-omni-large-file-notice');
-          notice.setAttribute('data-ag-prism-omni-owned', '1');
-          rec.noticeEl = notice;
-        }
-        if (rec.noticeEl) {
-          rec.noticeEl.textContent = s.omniLargeAutoPreviewSkipped;
-          rec.noticeEl.title = s.omniLargeAutoPreviewSkipped;
-          if (rec.noticeEl.parentNode !== rec.bar) {
-            if (rec.sandboxBadge && rec.sandboxBadge.parentNode === rec.bar) rec.bar.insertBefore(rec.noticeEl, rec.sandboxBadge);
-            else rec.bar.appendChild(rec.noticeEl);
-          }
-        }
-      } else if (rec.noticeEl) {
-        try { rec.noticeEl.remove?.(); } catch (_) {}
-        rec.noticeEl = null;
+      mountOrSyncHeaderToggle(rec);
+      if (rec.toggleBtn) {
+        const isWb = rec.activeMode === 'workbench';
+        rec.toggleBtn.setAttribute('data-active', isWb ? '1' : '0');
+        rec.toggleBtn.setAttribute('aria-pressed', isWb ? 'true' : 'false');
+        const label = isWb ? s.omniViewRaw : s.omniViewWorkbench;
+        rec.toggleBtn.title = rec.sizeBlocked ? `${label} · ${s.omniLargeAutoPreviewSkipped}` : label;
+        rec.toggleBtn.setAttribute('aria-label', rec.toggleBtn.title);
       }
-      if (isAuto) {
-        if (!rec.sandboxBadge && D) {
-          const badge = markNoTranslate(D.createElement('span'));
-          badge.className = 'ag-omni-sandbox-badge';
-          badge.setAttribute('data-testid', 'ag-omni-sandbox-badge');
-          badge.setAttribute('data-ag-prism-omni-owned', '1');
-          rec.sandboxBadge = badge;
-        }
-        if (rec.sandboxBadge) {
-          rec.sandboxBadge.textContent = s.omniSandboxIsolated;
-          rec.sandboxBadge.title = s.omniSandboxIsolated;
-          if (rec.sandboxBadge.parentNode !== rec.bar) rec.bar.appendChild(rec.sandboxBadge);
-        }
-      } else if (rec.sandboxBadge) {
-        try { rec.sandboxBadge.remove?.(); } catch (_) {}
-        rec.sandboxBadge = null;
+      if (rec.layer) {
+        if (rec.activeMode === 'workbench') rec.layer.setAttribute('data-active-mode', 'workbench');
+        else rec.layer.removeAttribute('data-active-mode');
       }
     }
 
-    function isDualSwitchFilePath(filePath) {
+    function isDualSwitchFilePath(filePath, isArt) {
       const ext = getFileExt(filePath);
-      return Boolean(ext && (AUTO_PREVIEW_EXTS.has(ext) || AUX_DUAL_SWITCH_EXTS.has(ext)));
+      if (!ext) return false;
+      if (isArt) return ARTIFACT_OPT_IN_EXTS.has(ext);
+      return Boolean(AUTO_PREVIEW_EXTS.has(ext) || AUX_DUAL_SWITCH_EXTS.has(ext));
     }
 
     function isAutoPreviewAuxShell(shell) {
       if (!isValidAuxShell(shell)) return false;
       if (!findClosest(shell, AUX_PANE_ANCHOR_SEL)) return false;
-      if (findClosest(shell, '[data-testid="csv-file-viewer"], video, [data-testid="artifact-view"]')) return false;
-      if (shell.querySelector?.('[data-testid="conversation-view"], aside, .agy-home, [data-testid="csv-file-viewer"], video, [data-testid="artifact-view"]')) return false;
+      if (findClosest(shell, '[data-testid="csv-file-viewer"], video')) return false;
+      if (shell.querySelector?.('[data-testid="conversation-view"], aside, .agy-home, [data-testid="csv-file-viewer"], video')) return false;
       const rawRef = extractAuxFileRef(shell);
       if (!rawRef) return false;
-      return isDualSwitchFilePath(parseFileUriToPath(rawRef).filePath);
+      return isDualSwitchFilePath(parseFileUriToPath(rawRef).filePath, isArtifactShell(shell));
     }
 
     function unmountSingleAuxSwitch(rec) {
       if (!rec) return;
       rec.gen += 1;
       try { auxResizeObserver?.unobserve?.(rec.hostEl); } catch (_) {}
+      try { rec.toggleBtn?.remove?.(); } catch (_) {}
       try { rec.layer?.remove?.(); } catch (_) {}
       auxSwitchByHost.delete(rec.hostEl);
       auxSwitchByView.delete(rec.viewEl);
-      rec.sandboxBadge = null;
-      rec.noticeEl = null;
+      rec.toggleBtn = null;
       mountedAuxSwitches.delete(rec);
       if (!mountedAuxSwitches.size) {
         cancelAuxLayoutSync();
         if (auxResizeObserver) { try { auxResizeObserver.disconnect(); } catch (_) {} auxResizeObserver = null; }
+        if (composerObserver) { try { composerObserver.disconnect(); } catch (_) {} composerObserver = null; }
       }
     }
 
@@ -300,231 +392,220 @@
       const tid = String(viewEl?.getAttribute?.('data-testid') || '');
       if (
         viewEl?.isConnected &&
-        (tid === 'binary-file-no-preview' ||
-          tid === 'artifact-pdf-no-preview' ||
-          viewEl.hasAttribute?.('data-omni-aux-error') ||
-          viewEl.hasAttribute?.('data-omni-aux-file'))
-      ) {
-        return true;
-      }
+        (tid === 'binary-file-no-preview' || tid === 'artifact-pdf-no-preview' ||
+          viewEl.hasAttribute?.('data-omni-aux-error') || viewEl.hasAttribute?.('data-omni-aux-file'))
+      ) return true;
       if (root.querySelector?.(AUX_FILE_VIEW_SELECTOR)) return true;
       return matchesShallowHostError(root);
     }
 
-async function maybeAutoActivateAux(rec) {
-if (isRemote()) return;
-const opGen = rec.gen;
-if (hasHostUnsupportedState(rec.viewEl, rec.hostEl)) {
-if (rec.activeMode === 'workbench' && rec.iframe && getServerMeta()?.baseUrl && getServerMeta()?.token) {
-const nextSrc = buildViewerUrl(getServerMeta(), { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath), embed: 'aux' });
-if (rec.iframe.src !== nextSrc) { rec.iframe.removeAttribute('data-wb-ready'); rec.iframe.src = nextSrc; }
-pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath });
-} else {
-await rec.switchMode(true, { auto: true, gen: opGen });
-}
-return;
-}
-if (!isAutoPreviewFilePath(rec.filePath)) return;
-let size = readSyncFileSizeHint(rec.viewEl, rec.hostEl);
-if (size === null) {
-size = await resolveAutoPreviewFileSize(rec, opGen);
-if (isRecStale(rec, opGen) || rec.userToggled) return;
-}
-rec.fileSize = size;
-if (size !== null && size > AUTO_PREVIEW_MAX_BYTES) {
-rec.sizeBlocked = true;
-if (rec.activeMode === 'workbench') await rec.switchMode(false, { auto: true, gen: opGen });
-else syncAuxBarUi(rec, getStrings());
-return;
-}
-rec.sizeBlocked = false;
-await rec.switchMode(true, { auto: true, gen: opGen });
-}
+    async function maybeAutoActivateAux(rec) {
+      if (isRemote()) return;
+      const opGen = rec.gen;
+      if (hasHostUnsupportedState(rec.viewEl, rec.hostEl)) {
+        if (rec.activeMode === 'workbench' && rec.iframe && getServerMeta()?.baseUrl && getServerMeta()?.token) {
+          const nextSrc = buildViewerUrl(getServerMeta(), { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath), embed: 'aux' });
+          if (rec.iframe.src !== nextSrc) { rec.iframe.removeAttribute('data-wb-ready'); rec.iframe.src = nextSrc; }
+          pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath, floatingComposerInset: rec.floatingComposerInset || 0 });
+        } else {
+          await rec.switchMode(true, { auto: true, gen: opGen });
+        }
+        return;
+      }
+      if (!isAutoPreviewFilePath(rec.filePath, rec.isArtifact)) {
+        if (rec.activeMode === 'workbench') await rec.switchMode(false, { auto: true, gen: opGen });
+        return;
+      }
+      let size = readSyncFileSizeHint(rec.viewEl, rec.hostEl);
+      if (size === null) {
+        size = await resolveAutoPreviewFileSize(rec, opGen);
+        if (isRecStale(rec, opGen) || rec.userToggled) return;
+      }
+      rec.fileSize = size;
+      if (size !== null && size > AUTO_PREVIEW_MAX_BYTES) {
+        rec.sizeBlocked = true;
+        if (rec.activeMode === 'workbench') await rec.switchMode(false, { auto: true, gen: opGen });
+        else syncAuxBarUi(rec, getStrings());
+        return;
+      }
+      rec.sizeBlocked = false;
+      await rec.switchMode(true, { auto: true, gen: opGen });
+    }
 
-function reconcileMountedAuxSwitches() {
-if (!mountedAuxSwitches.size) return;
-for (const rec of Array.from(mountedAuxSwitches)) {
-if (!rec.hostEl || !rec.hostEl.isConnected) {
-unmountSingleAuxSwitch(rec);
-continue;
-}
-const hostUnsupported = hasHostUnsupportedState(rec.viewEl, rec.hostEl);
-if (!hostUnsupported && rec.hostEl.querySelector?.('[data-testid="csv-file-viewer"], video')) {
-unmountSingleAuxSwitch(rec);
-continue;
-}
-const curRaw = extractAuxFileRef(rec.hostEl) || extractAuxFileRef(rec.viewEl);
-if (!curRaw) continue;
-const curPath = parseFileUriToPath(curRaw).filePath;
-if (curPath && curPath !== rec.filePath) {
-const nextExt = getFileExt(curPath);
-const keepUnsupported = Boolean(nextExt && AUX_SWITCHABLE_EXTS.has(nextExt) && hostUnsupported);
-const keepAutoPreview = Boolean(nextExt && (AUTO_PREVIEW_EXTS.has(nextExt) || AUX_DUAL_SWITCH_EXTS.has(nextExt)) && isAutoPreviewAuxShell(rec.hostEl));
-if (keepUnsupported || keepAutoPreview) {
-rec.filePath = curPath;
-rec.userToggled = false;
-rec.sizeBlocked = false;
-rec.fileSize = null;
-rec.gen += 1;
-syncAuxBarUi(rec, getStrings());
-void maybeAutoActivateAux(rec);
-} else {
-unmountSingleAuxSwitch(rec);
-}
-}
-}
-if (mountedAuxSwitches.size) syncAllAuxLayerRects();
-}
+    function reconcileMountedAuxSwitches() {
+      if (!mountedAuxSwitches.size) return;
+      for (const rec of Array.from(mountedAuxSwitches)) {
+        if (!rec.hostEl || !rec.hostEl.isConnected) { unmountSingleAuxSwitch(rec); continue; }
+        const hostUnsupported = hasHostUnsupportedState(rec.viewEl, rec.hostEl);
+        if (!hostUnsupported && rec.hostEl.querySelector?.('[data-testid="csv-file-viewer"], video')) {
+          unmountSingleAuxSwitch(rec);
+          continue;
+        }
+        mountOrSyncHeaderToggle(rec);
+        const curRaw = extractAuxFileRef(rec.hostEl) || extractAuxFileRef(rec.viewEl);
+        if (!curRaw) { if (!hostUnsupported) unmountSingleAuxSwitch(rec); continue; }
+        const curPath = parseFileUriToPath(curRaw).filePath;
+        if (curPath && curPath !== rec.filePath) {
+          const nextExt = getFileExt(curPath);
+          const isArt = isArtifactShell(rec.hostEl);
+          const keepUnsupported = Boolean(nextExt && AUX_SWITCHABLE_EXTS.has(nextExt) && hostUnsupported);
+          const keepDual = Boolean(nextExt && isDualSwitchFilePath(curPath, isArt) && isAutoPreviewAuxShell(rec.hostEl));
+          if (keepUnsupported || keepDual) {
+            rec.filePath = curPath;
+            rec.isArtifact = isArt;
+            rec.userToggled = false;
+            rec.sizeBlocked = false;
+            rec.fileSize = null;
+            rec.gen += 1;
+            syncAuxBarUi(rec, getStrings());
+            void maybeAutoActivateAux(rec);
+          } else {
+            unmountSingleAuxSwitch(rec);
+          }
+        }
+      }
+      if (mountedAuxSwitches.size) syncAllAuxLayerRects();
+    }
 
-function collectAuxCandidateViews(scopeEl) {
-const seen = new Set();
-const candidates = [];
-const pushUnique = (el) => {
-if (el && el.nodeType === 1 && !seen.has(el)) { seen.add(el); candidates.push(el); }
-};
-if (typeof scopeEl.matches === 'function' && scopeEl.matches(AUX_FILE_VIEW_SELECTOR)) pushUnique(scopeEl);
-for (const el of scopeEl.querySelectorAll(AUX_FILE_VIEW_SELECTOR)) pushUnique(el);
+    function collectAuxCandidateViews(scopeEl) {
+      const seen = new Set();
+      const candidates = [];
+      const pushUnique = (el) => { if (el && el.nodeType === 1 && !seen.has(el)) { seen.add(el); candidates.push(el); } };
+      if (typeof scopeEl.matches === 'function' && scopeEl.matches(AUX_FILE_VIEW_SELECTOR)) pushUnique(scopeEl);
+      for (const el of scopeEl.querySelectorAll(AUX_FILE_VIEW_SELECTOR)) pushUnique(el);
 
-const shellPool = new Set();
-if (scopeEl !== D.body && scopeEl !== D.documentElement) {
-const ancShell = findClosest(scopeEl, '.relative.h-full.w-full');
-if (isValidAuxShell(ancShell)) shellPool.add(ancShell);
-}
-for (const sh of scopeEl.querySelectorAll('.relative.h-full.w-full')) {
-if (isValidAuxShell(sh)) shellPool.add(sh);
-}
+      const shellPool = new Set();
+      if (scopeEl !== D.body && scopeEl !== D.documentElement) {
+        const ancShell = findClosest(scopeEl, '.relative.h-full.w-full');
+        if (isValidAuxShell(ancShell)) shellPool.add(ancShell);
+      }
+      for (const sh of scopeEl.querySelectorAll('.relative.h-full.w-full')) {
+        if (isValidAuxShell(sh)) shellPool.add(sh);
+      }
+      const autoShells = [];
+      for (const sh of shellPool) {
+        if (sh.querySelector?.(AUX_FILE_VIEW_SELECTOR)) continue;
+        if (matchesShallowHostError(sh)) pushUnique(sh);
+        else if (isAutoPreviewAuxShell(sh)) autoShells.push(sh);
+      }
+      for (const sh of autoShells) {
+        if (!autoShells.some((other) => other !== sh && isNodeAncestorOf(sh, other))) pushUnique(sh);
+      }
+      return candidates;
+    }
 
-const autoShells = [];
-for (const sh of shellPool) {
-if (sh.querySelector?.(AUX_FILE_VIEW_SELECTOR)) continue;
-if (matchesShallowHostError(sh)) pushUnique(sh);
-else if (isAutoPreviewAuxShell(sh)) autoShells.push(sh);
-}
-for (const sh of autoShells) {
-if (!autoShells.some((other) => other !== sh && isNodeAncestorOf(sh, other))) pushUnique(sh);
-}
-return candidates;
-}
-
-function decorateAuxUnsupportedViews(scopeEl) {
-if (isRemote()) {
-for (const rec of Array.from(mountedAuxSwitches)) unmountSingleAuxSwitch(rec);
-return;
-}
-if (!D || !scopeEl || typeof scopeEl.querySelectorAll !== 'function') return;
-reconcileMountedAuxSwitches();
+    function decorateAuxUnsupportedViews(scopeEl) {
+      if (isRemote()) {
+        for (const rec of Array.from(mountedAuxSwitches)) unmountSingleAuxSwitch(rec);
+        return;
+      }
+      if (!D || !scopeEl || typeof scopeEl.querySelectorAll !== 'function') return;
+      reconcileMountedAuxSwitches();
       const candidates = collectAuxCandidateViews(scopeEl);
       for (const viewEl of candidates) {
-if (hasMountedAuxAncestor(viewEl)) continue;
-const rawAttr = extractAuxFileRef(viewEl);
-if (!rawAttr) continue;
-const { filePath } = parseFileUriToPath(rawAttr);
-const ext = getFileExt(filePath);
-if (!ext || !AUX_SWITCHABLE_EXTS.has(ext)) continue;
-const hostEl = resolveAuxMountHost(viewEl);
-if (auxSwitchByHost.has(hostEl) || hasMountedAuxAncestor(hostEl)) continue;
-const portal = getAuxPortal();
-if (!portal) continue;
-const layer = markNoTranslate(D.createElement('div'));
-layer.className = 'ag-omni-aux-layer';
-layer.setAttribute('data-testid', 'ag-omni-aux-layer');
-layer.setAttribute('data-ag-prism-omni-owned', '1');
-if (layer.style) {
-layer.style.position = 'fixed';
-layer.style.display = 'flex';
-layer.style.flexDirection = 'column';
-layer.style.pointerEvents = 'none';
-layer.style.overflow = 'hidden';
-}
-const bar = markNoTranslate(D.createElement('div'));
-bar.className = 'ag-omni-aux-bar';
-bar.setAttribute('data-testid', 'ag-omni-aux-switcher');
-bar.setAttribute('data-ag-prism-omni-owned', '1');
-if (bar.style) bar.style.pointerEvents = 'auto';
-const btnWb = D.createElement('button');
-btnWb.type = 'button'; btnWb.className = 'ag-omni-btn';
-const btnRaw = D.createElement('button');
-btnRaw.type = 'button'; btnRaw.className = 'ag-omni-btn';
-btnRaw.setAttribute('data-active', '1');
-bar.appendChild(btnWb); bar.appendChild(btnRaw);
-layer.appendChild(bar);
-portal.appendChild(layer);
-const rec = {
-viewEl, hostEl, layer, bar, btnWb, btnRaw,
-sandboxBadge: null, noticeEl: null, iframe: null,
-filePath, activeMode: 'raw', userToggled: false, sizeBlocked: false, fileSize: null, gen: 1,
-};
-syncAuxBarUi(rec, getStrings());
-const switchMode = async (toWorkbench, opts = {}) => {
-const isAuto = Boolean(opts.auto);
-const opGen = opts.gen ?? rec.gen;
-if (!isAuto) rec.userToggled = true;
-if (toWorkbench) {
-const meta = await ensureServerMeta();
-if (isRecStale(rec, opGen)) return;
-if (isAuto && rec.userToggled) return;
-if (!meta) { if (!isAuto) void openFile(rec.filePath, { mode: 'workbench' }); return; }
-btnWb.setAttribute('data-active', '1');
-btnRaw.removeAttribute('data-active');
-rec.activeMode = 'workbench';
-rec.layer.setAttribute('data-active-mode', 'workbench');
-if (!rec.iframe) {
-const ifr = markNoTranslate(D.createElement('iframe'));
-ifr.className = 'ag-omni-aux-overlay';
-ifr.setAttribute('data-testid', 'ag-omni-aux-iframe');
-ifr.setAttribute('data-ag-prism-omni-owned', '1');
-ifr.setAttribute('referrerpolicy', 'no-referrer');
-ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
-if (ifr.style) {
-ifr.style.backgroundColor = 'var(--ag-cs-tonal-0,var(--background,#0B0B0E))';
-ifr.style.opacity = '1';
-ifr.style.pointerEvents = 'auto';
-}
-ifr.addEventListener('load', () => {
-if (!mountedAuxSwitches.has(rec)) return;
-pushWorkbenchSyncToIframe(ifr, { filePath: rec.filePath });
-if (!ifr.hasAttribute('data-wb-ready')) ifr.setAttribute('data-wb-ready', '1');
-});
-rec.iframe = ifr;
-rec.layer.appendChild(ifr);
-}
-const nextSrc = buildViewerUrl(meta, { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath), embed: 'aux' });
-rec.iframe.hidden = false;
-if (rec.iframe.style) {
-rec.iframe.style.opacity = '1';
-rec.iframe.style.pointerEvents = 'auto';
-rec.iframe.style.backgroundColor = 'var(--ag-cs-tonal-0,var(--background,#0B0B0E))';
-}
-if (rec.iframe.src !== nextSrc) { rec.iframe.removeAttribute('data-wb-ready'); rec.iframe.src = nextSrc; }
-pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath });
-syncAuxBarUi(rec, getStrings());
-syncAllAuxLayerRects();
-} else {
-btnRaw.setAttribute('data-active', '1');
-btnWb.removeAttribute('data-active');
-rec.activeMode = 'raw';
-rec.layer.removeAttribute('data-active-mode');
-if (rec.iframe) {
-rec.iframe.hidden = true;
-if (rec.iframe.style) rec.iframe.style.pointerEvents = 'none';
-}
-syncAuxBarUi(rec, getStrings());
-}
-};
-rec.switchMode = switchMode;
-btnWb.addEventListener('click', () => void switchMode(true));
-btnRaw.addEventListener('click', () => void switchMode(false));
-auxSwitchByHost.set(hostEl, rec);
-auxSwitchByView.set(viewEl, rec);
-mountedAuxSwitches.add(rec);
-try { ensureAuxResizeObserver()?.observe?.(hostEl); } catch (_) {}
-syncAllAuxLayerRects();
-void maybeAutoActivateAux(rec);
-}
-}
+        if (hasMountedAuxAncestor(viewEl)) continue;
+        const rawAttr = extractAuxFileRef(viewEl);
+        if (!rawAttr) continue;
+        const { filePath } = parseFileUriToPath(rawAttr);
+        const ext = getFileExt(filePath);
+        if (!ext || !AUX_SWITCHABLE_EXTS.has(ext)) continue;
+        const hostEl = resolveAuxMountHost(viewEl);
+        if (auxSwitchByHost.has(hostEl) || hasMountedAuxAncestor(hostEl)) continue;
+        const portal = getAuxPortal();
+        if (!portal) continue;
+
+        const isArt = isArtifactShell(hostEl);
+        const isHostErr = hasHostUnsupportedState(viewEl, hostEl);
+        const layer = markNoTranslate(D.createElement('div'));
+        layer.className = 'ag-omni-aux-layer';
+        layer.setAttribute('data-testid', 'ag-omni-aux-layer');
+        layer.setAttribute('data-ag-prism-omni-owned', '1');
+        if (layer.style) {
+          layer.style.position = 'fixed';
+          layer.style.display = 'flex';
+          layer.style.flexDirection = 'column';
+          layer.style.pointerEvents = 'none';
+          layer.style.overflow = 'hidden';
+        }
+        portal.appendChild(layer);
+
+        const rec = {
+          viewEl, hostEl, layer, toggleBtn: null, iframe: null,
+          filePath, isArtifact: isArt, isHostError: isHostErr,
+          activeMode: 'raw', userToggled: false, sizeBlocked: false, fileSize: null,
+          floatingComposerInset: 0, annotatable: false, gen: 1,
+        };
+        const switchMode = async (toWorkbench, opts = {}) => {
+          const isAuto = Boolean(opts.auto);
+          const opGen = opts.gen ?? rec.gen;
+          if (!isAuto) rec.userToggled = true;
+          if (toWorkbench) {
+            const meta = await ensureServerMeta();
+            if (isRecStale(rec, opGen)) return;
+            if (isAuto && rec.userToggled) return;
+            if (!meta) { if (!isAuto) void openFile(rec.filePath, { mode: 'workbench' }); return; }
+            rec.activeMode = 'workbench';
+            rec.layer.setAttribute('data-active-mode', 'workbench');
+            if (!rec.iframe) {
+              const ifr = markNoTranslate(D.createElement('iframe'));
+              ifr.className = 'ag-omni-aux-overlay';
+              ifr.setAttribute('data-testid', 'ag-omni-aux-iframe');
+              ifr.setAttribute('data-ag-prism-omni-owned', '1');
+              ifr.setAttribute('referrerpolicy', 'no-referrer');
+              ifr.setAttribute('sandbox', 'allow-scripts allow-same-origin allow-forms');
+              if (ifr.style) {
+                ifr.style.backgroundColor = 'var(--ag-cs-tonal-0,var(--background,#0B0B0E))';
+                ifr.style.opacity = '1';
+                ifr.style.pointerEvents = 'auto';
+              }
+              ifr.addEventListener('load', () => {
+                if (!mountedAuxSwitches.has(rec)) return;
+                pushWorkbenchSyncToIframe(ifr, { filePath: rec.filePath, floatingComposerInset: rec.floatingComposerInset || 0 });
+                if (!ifr.hasAttribute('data-wb-ready')) ifr.setAttribute('data-wb-ready', '1');
+              });
+              rec.iframe = ifr;
+              rec.layer.appendChild(ifr);
+            }
+            const nextSrc = buildViewerUrl(meta, { filePath: rec.filePath, kind: detectPreviewKind(rec.filePath), embed: 'aux' });
+            rec.iframe.hidden = false;
+            if (rec.iframe.style) {
+              rec.iframe.style.opacity = '1';
+              rec.iframe.style.pointerEvents = 'auto';
+              rec.iframe.style.backgroundColor = 'var(--ag-cs-tonal-0,var(--background,#0B0B0E))';
+            }
+            if (rec.iframe.src !== nextSrc) { rec.iframe.removeAttribute('data-wb-ready'); rec.iframe.src = nextSrc; }
+            pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath, floatingComposerInset: rec.floatingComposerInset || 0 });
+            syncAuxBarUi(rec, getStrings());
+            syncAllAuxLayerRects();
+          } else {
+            rec.activeMode = 'raw';
+            rec.layer.removeAttribute('data-active-mode');
+            rec.layer.removeAttribute('data-wb-annotatable');
+            if (rec.iframe) {
+              rec.iframe.hidden = true;
+              if (rec.iframe.style) rec.iframe.style.pointerEvents = 'none';
+            }
+            syncAuxBarUi(rec, getStrings());
+            syncAllAuxLayerRects();
+          }
+          try { (W?.__agPrismSideStage || globalThis.__agPrismSideStage)?.syncStageNow?.(); } catch (_) {}
+        };
+        rec.switchMode = switchMode;
+        auxSwitchByHost.set(hostEl, rec);
+        auxSwitchByView.set(viewEl, rec);
+        mountedAuxSwitches.add(rec);
+        syncAuxBarUi(rec, getStrings());
+        try { ensureAuxResizeObserver()?.observe?.(hostEl); } catch (_) {}
+        syncAllAuxLayerRects();
+        void maybeAutoActivateAux(rec);
+      }
+    }
+
     function disconnectAuxObserver() {
       if (auxResizeObserver) { try { auxResizeObserver.disconnect(); } catch (_) {} auxResizeObserver = null; }
+      if (composerObserver) { try { composerObserver.disconnect(); } catch (_) {} composerObserver = null; }
     }
+
     return { syncAllAuxLayerRects, cancelAuxLayoutSync, scheduleAuxLayoutSync, syncAuxBarUi, unmountSingleAuxSwitch, decorateAuxUnsupportedViews, disconnectAuxObserver };
   }
   return { createOmniAuxOverlay };

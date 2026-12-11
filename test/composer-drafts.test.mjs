@@ -2421,3 +2421,67 @@ test('35. Round 3: appendEditorPlainText never duplicates existing draft and att
   assert.equal(pasted[1].clipboardData._files[0].name, 'shot.png');
   assert.equal(pasted[1].clipboardData._files[0].type, 'image/png');
 });
+
+test('36. Round 5: insertNativeQuotePill inserts native contextScopeItemMention node without touching draft & falls back cleanly on non-Lexical', () => {
+  const domMod = require(path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js'));
+  const nodeMap = new Map();
+  const existingTextNode = { type: 'text', text: 'My existing draft' };
+  const para = {
+    children: [existingTextNode],
+    getChildren() { return this.children; },
+    append(...nodes) { this.children.push(...nodes); },
+  };
+  const root = {
+    children: [para],
+    getChildren() { return this.children; },
+    append(n) { this.children.push(n); },
+  };
+  nodeMap.set('root', root);
+
+  class FakeTextNode { constructor(t) { this.type = 'text'; this.text = t; this.selectedEnd = false; } selectEnd() { this.selectedEnd = true; } }
+  class FakeParaNode { constructor() { this.children = []; } getChildren() { return this.children; } append(...n) { this.children.push(...n); } }
+  class FakeMentionNode {
+    constructor(data) { this.__key = 'mention_1'; this.__data = data; nodeMap.set(this.__key, this); }
+    static importJSON(json) { return new FakeMentionNode(json.data); }
+    getKey() { return this.__key; }
+  }
+  const nodesReg = new Map([
+    ['contextScopeItemMention', { klass: FakeMentionNode }],
+    ['text', { klass: FakeTextNode }],
+    ['paragraph', { klass: FakeParaNode }],
+  ]);
+  const lexEditor = {
+    tagName: 'DIV',
+    isContentEditable: true,
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    querySelectorAll: () => [],
+    __lexicalEditor: {
+      _nodes: nodesReg,
+      _editorState: { _nodeMap: nodeMap },
+      getEditorState() { return this._editorState; },
+      update(fn) { fn(); },
+    },
+  };
+  const fakeDoc = {
+    activeElement: null,
+    createRange: () => ({ selectNodeContents() {}, collapse() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+  };
+  const fakeWin = { Event: class FakeEv { constructor(t) { this.type = t; } } };
+
+  assert.equal(domMod.insertNativeQuotePill(fakeWin, fakeDoc, lexEditor, 'Quoted line 1\nQuoted line 2', 'Quote'), true);
+  assert.equal(para.children.length, 3, 'Existing draft must stay intact + mention node + trailing space');
+  assert.equal(para.children[0], existingTextNode);
+  assert.equal(para.children[1].__key, 'mention_1');
+  const parsedScope = JSON.parse(para.children[1].__data.data);
+  assert.equal(parsedScope.textBlock.label, 'Quote');
+  assert.equal(parsedScope.textBlock.content, 'Quoted line 1\nQuoted line 2');
+  assert.equal(para.children[2].text, ' ');
+  assert.equal(para.children[2].selectedEnd, true);
+
+  // Non-Lexical fallback appends '> ...' cleanly
+  const ta = { tagName: 'TEXTAREA', value: 'Draft', focus() {}, dispatchEvent() {} };
+  assert.equal(domMod.insertNativeQuotePill(fakeWin, fakeDoc, ta, 'Fallback line', 'Quote'), true);
+  assert.equal(ta.value, 'Draft\n\n> Fallback line\n\n');
+});

@@ -121,6 +121,8 @@
 
     function isVisualCaptureSurface() {
       if (hasBrowserHole()) return true;
+      const auxWb = doc?.querySelector?.('#ag-prism-aux-portal .ag-omni-aux-layer[data-active-mode="workbench"]');
+      if (auxWb) return auxWb.getAttribute?.('data-wb-annotatable') === '1';
       const body = doc?.querySelector?.('[data-side-panel-body]');
       if (!body) return false;
       const hits = body.querySelectorAll?.(VISUAL_SEL) || [];

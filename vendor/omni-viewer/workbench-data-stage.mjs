@@ -1,5 +1,22 @@
 // Obsidian Prism — M5 Node-Side Structured Data (JSON/JSONC/YAML) & Bitmap Image Stage (<= 500 lines)
-export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes }) {
+export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes, onStartCapture }) {
+  const SVG_NS = 'http://www.w3.org/2000/svg';
+  const mkIconSvg = (paths, sz = 16) => {
+    if (typeof document === 'undefined' || typeof document.createElementNS !== 'function') return el('span', '', '•');
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'wb-btn-svg');
+    for (const [k, v] of [['width', String(sz)], ['height', String(sz)], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+    for (const d of paths) { const p = document.createElementNS(SVG_NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); }
+    return svg;
+  };
+  const mkFramelessBtn = (paths, title, sz = 16) => {
+    const b = el('button', 'wb-btn wb-icon-btn');
+    b.type = 'button';
+    b.title = title;
+    b.setAttribute('aria-label', title);
+    b.appendChild(mkIconSvg(paths, sz));
+    return b;
+  };
   function stripJsonComments(raw) {
     const src = String(raw || '').replace(/^\uFEFF/, '');
     let out = '';
@@ -174,17 +191,14 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
     bTree.type = bSrc.type = 'button';
 
     const treeWrap = el('div', 'wb-data-wrap');
-    const filterBar = el('div', 'wb-data-bar');
     const filterInput = el('input', 'wb-input wb-data-filter');
     filterInput.type = 'search';
     filterInput.placeholder = tr('filterPh');
-    const expandAllBtn = el('button', 'wb-btn', tr('expandAll'));
-    const collapseAllBtn = el('button', 'wb-btn', tr('collapseAll'));
-    expandAllBtn.type = collapseAllBtn.type = 'button';
-    filterBar.append(filterInput, expandAllBtn, collapseAllBtn);
+    const expandAllBtn = mkFramelessBtn(['M7 10l5-5 5 5', 'M7 14l5 5 5-5'], tr('expandAll'));
+    const collapseAllBtn = mkFramelessBtn(['M7 19l5-5 5 5', 'M7 5l5 5 5-5'], tr('collapseAll'));
     const treeScroll = el('div', 'wb-data-tree');
     if (!parsed.ok) treeWrap.appendChild(el('div', 'wb-data-warn', `${tr('loadError')}: ${parsed.error}`));
-    treeWrap.append(filterBar, treeScroll);
+    treeWrap.append(treeScroll);
     const sourcePane = el('pre', 'wb-source-pane');
     sourcePane.style.borderLeft = '0';
     sourcePane.setAttribute('data-wrap', '1');
@@ -209,8 +223,11 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
           : Object.entries(val).some(([k, v]) => matchesFilter(v, `${keyPath}.${k}`));
       };
       const mkPathBtn = (jsonPath) => {
-        const b = el('button', 'wb-dt-copy', tr('copyPath'));
+        const b = el('button', 'wb-dt-copy');
         b.type = 'button';
+        b.title = `${tr('copyPath')}: ${jsonPath}`;
+        b.setAttribute('aria-label', b.title);
+        b.appendChild(mkIconSvg(['M9 9h11v11H9z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'], 13));
         b.onclick = () => void copyPlainText(jsonPath);
         return b;
       };
@@ -247,10 +264,7 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
           if (label !== '') rowHead.appendChild(el('span', 'wb-dt-key', `${label}:`));
           const vType = val === null ? 'null' : typeof val;
           rowHead.appendChild(el('span', `wb-dt-val wb-dt-${vType}`, vType === 'string' ? `"${val}"` : String(val)));
-          const pathBtn = el('button', 'wb-dt-copy', tr('copyPath'));
-          pathBtn.type = 'button';
-          pathBtn.onclick = () => void copyPlainText(jsonPath);
-          rowHead.appendChild(pathBtn);
+          rowHead.appendChild(mkPathBtn(jsonPath));
           rowWrap.appendChild(rowHead);
         }
         return rowWrap;
@@ -265,10 +279,13 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
     filterInput.oninput = () => { filterQuery = filterInput.value || ''; renderTree(); };
 
     const setMode = (next) => {
-      viewMode = next;
-      const isTree = next === 'tree';
+      viewMode = next || (viewMode === 'tree' ? 'source' : 'tree');
+      const isTree = viewMode === 'tree';
       treeWrap.hidden = !isTree;
       sourcePane.hidden = isTree;
+      filterInput.hidden = !isTree;
+      expandAllBtn.hidden = !isTree;
+      collapseAllBtn.hidden = !isTree;
       bTree.setAttribute('data-active', isTree ? '1' : '0');
       bSrc.setAttribute('data-active', isTree ? '0' : '1');
     };
@@ -276,10 +293,9 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
     bSrc.onclick = () => setMode('source');
     seg.append(bTree, bSrc);
 
-    const btnCopyFmt = el('button', 'wb-btn', tr('copyText'));
-    btnCopyFmt.type = 'button';
+    const btnCopyFmt = mkFramelessBtn(['M9 9h11v11H9z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'], tr('copyText'));
     btnCopyFmt.onclick = () => void copyPlainText(parsed.ok ? JSON.stringify(parsed.data, null, 2) : (sourcePane.textContent || ''));
-    toolsEl.append(seg, btnCopyFmt);
+    toolsEl.append(filterInput, seg, expandAllBtn, collapseAllBtn, btnCopyFmt);
 
     if (state.truncated && state.nextOffset > 0 && typeof loadMoreFn === 'function') {
       const btnMore = el('button', 'wb-btn', tr('loadMore'));
@@ -295,11 +311,14 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
     if (state.meta?.size) pills.push(formatBytes(state.meta.size));
     setMetaPills(pills);
     stageEl.append(treeWrap, sourcePane);
-    return () => { filterInput.oninput = null; };
+    const cleanup = () => { filterInput.oninput = null; };
+    cleanup.setMode = (next) => setMode(next);
+    cleanup.getState = () => ({ mode: viewMode, canAnnotate: false, rawText: rawText || '' });
+    return cleanup;
   }
 
   function mountImageStage({ imgUrl, state, toolsEl, stageEl, setMetaPills }) {
-    let backdrop = 'checker';
+    let backdrop = 'checker-light';
     let scale = 1;
     let panX = 0;
     let panY = 0;
@@ -317,13 +336,10 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
     viewport.append(layer, hud);
     stageEl.appendChild(viewport);
 
-    const zoomReadoutTop = el('span', 'wb-mono-readout wb-top-hide-embed', '100%');
     const zoomReadoutHud = el('span', 'wb-mono-readout', '100%');
     const applyTransform = () => {
       layer.style.transform = `translate3d(${panX.toFixed(2)}px, ${panY.toFixed(2)}px, 0) scale(${scale.toFixed(4)})`;
-      const pct = `${Math.round(scale * 100)}%`;
-      zoomReadoutTop.textContent = pct;
-      zoomReadoutHud.textContent = pct;
+      zoomReadoutHud.textContent = `${Math.round(scale * 100)}%`;
     };
 
     const fitToViewport = () => {
@@ -375,26 +391,12 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
     img.src = imgUrl;
     layer.appendChild(img);
 
-    const topBgBtns = [];
     const hudDotBtns = [];
     const setBackdrop = (nextBg) => {
-      backdrop = nextBg;
-      viewport.setAttribute('data-backdrop', nextBg);
-      for (const b of topBgBtns) b.setAttribute('data-active', b.getAttribute('data-bg-id') === nextBg ? '1' : '0');
-      for (const d of hudDotBtns) d.setAttribute('data-active', d.getAttribute('data-hud-bg') === nextBg ? '1' : '0');
+      backdrop = nextBg === 'checker' ? 'checker-light' : nextBg;
+      viewport.setAttribute('data-backdrop', backdrop);
+      for (const d of hudDotBtns) d.setAttribute('data-active', d.getAttribute('data-hud-bg') === backdrop ? '1' : '0');
     };
-
-    const bgSeg = el('div', 'wb-seg wb-top-hide-embed');
-    for (const [id, k] of [['checker', 'bgChecker'], ['dark', 'bgDark'], ['light', 'bgLight']]) {
-      const b = el('button', 'wb-seg-btn', tr(k));
-      b.type = 'button';
-      b.setAttribute('data-bg-id', id);
-      b.setAttribute('data-active', id === backdrop ? '1' : '0');
-      b.onclick = () => setBackdrop(id);
-      topBgBtns.push(b);
-      bgSeg.appendChild(b);
-    }
-    toolsEl.appendChild(bgSeg);
 
     const buildZoomCluster = (btnCls, readoutEl, wrapCls) => {
       const box = el('div', wrapCls);
@@ -411,23 +413,22 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
       return box;
     };
 
-    toolsEl.appendChild(buildZoomCluster('wb-btn wb-top-hide-embed', zoomReadoutTop, 'wb-top-right wb-top-hide-embed'));
-    const fsBtn = el('button', 'wb-btn', '⛶');
-    fsBtn.type = 'button';
-    fsBtn.title = tr('fullscreen');
+    const btnAnnotate = mkFramelessBtn(['M12 3v3', 'M12 18v3', 'M3 12h3', 'M18 12h3', 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z'], tr('annotateBtn'));
+    btnAnnotate.setAttribute('data-testid', 'wb-annotate-btn');
+    btnAnnotate.onclick = () => onStartCapture?.();
+    const fsBtn = mkFramelessBtn(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'], tr('fullscreen'));
     fsBtn.onclick = () => {
-      if (typeof document !== 'undefined' && document.fullscreenElement) {
-        document.exitFullscreen?.().catch?.(() => {});
-      } else if (typeof viewport.requestFullscreen === 'function') {
+      if (typeof document !== 'undefined' && document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
+      else if (typeof viewport.requestFullscreen === 'function') {
         viewport.requestFullscreen().catch?.(() => viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') === '1' ? '0' : '1'));
       } else {
         viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') === '1' ? '0' : '1');
       }
     };
-    toolsEl.appendChild(fsBtn);
+    toolsEl.append(btnAnnotate, fsBtn);
 
     const dotGroup = el('div', 'wb-hud-group');
-    for (const [dotId, dotTitleKey] of [['light', 'bgLight'], ['checker', 'bgChecker'], ['checker-dark', 'bgCheckerDark'], ['dark', 'bgDark']]) {
+    for (const [dotId, dotTitleKey] of [['checker-light', 'bgCheckerLight'], ['checker-dark', 'bgCheckerDark'], ['light', 'bgLight'], ['dark', 'bgDark']]) {
       const dot = el('button', 'wb-hud-dot');
       dot.type = 'button';
       dot.title = tr(dotTitleKey);
@@ -444,30 +445,21 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
       const rect = viewport.getBoundingClientRect ? viewport.getBoundingClientRect() : { left: 0, top: 0 };
       zoomAroundPoint(scale * (ev.deltaY < 0 ? 1.14 : 1 / 1.14), ev.clientX - rect.left, ev.clientY - rect.top);
     };
-    let dragging = false;
-    let lastX = 0;
-    let lastY = 0;
+    let dragging = false, lastX = 0, lastY = 0;
     const onDown = (ev) => {
       if (ev.button !== 0 && ev.button !== 1) return;
       if (hud.contains?.(ev.target)) return;
-      dragging = true;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
-      userTransformed = true;
+      dragging = true; lastX = ev.clientX; lastY = ev.clientY; userTransformed = true;
       viewport.setPointerCapture?.(ev.pointerId);
     };
     const onMove = (ev) => {
       if (!dragging) return;
-      panX += ev.clientX - lastX;
-      panY += ev.clientY - lastY;
-      lastX = ev.clientX;
-      lastY = ev.clientY;
+      panX += ev.clientX - lastX; panY += ev.clientY - lastY; lastX = ev.clientX; lastY = ev.clientY;
       applyTransform();
     };
     const onUp = (ev) => {
       if (!dragging) return;
-      dragging = false;
-      viewport.releasePointerCapture?.(ev.pointerId);
+      dragging = false; viewport.releasePointerCapture?.(ev.pointerId);
     };
     viewport.addEventListener('wheel', onWheel, { passive: false });
     viewport.addEventListener('pointerdown', onDown);
@@ -482,7 +474,7 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
     }
     requestAnimationFrame(fitToViewport);
 
-    return () => {
+    const cleanup = () => {
       unmounted = true;
       viewport.removeEventListener('wheel', onWheel);
       viewport.removeEventListener('pointerdown', onDown);
@@ -491,6 +483,8 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes })
       viewport.removeEventListener('pointercancel', onUp);
       if (ro) { try { ro.disconnect(); } catch {} }
     };
+    cleanup.getState = () => ({ mode: 'canvas', canAnnotate: true });
+    return cleanup;
   }
 
   return { stripJsonComments, parseLightweightYaml, parseStructuredData, mountDataStage, mountImageStage };

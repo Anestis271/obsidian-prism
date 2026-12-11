@@ -99,7 +99,7 @@
     mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', mkv: 'video', ogv: 'video',
     mp3: 'audio', wav: 'audio', ogg: 'audio', flac: 'audio', m4a: 'audio', aac: 'audio', opus: 'audio',
     svg: 'svg', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', avif: 'image', bmp: 'image', ico: 'image',
-    html: 'html', htm: 'html', pdf: 'pdf',
+    html: 'html', htm: 'html', xhtml: 'html', pdf: 'pdf',
     csv: 'table', tsv: 'table', jsonl: 'table', ndjson: 'table',
     ttf: 'font', otf: 'font', woff: 'font', woff2: 'font',
     mmd: 'mermaid', mermaid: 'mermaid',
@@ -109,7 +109,7 @@
   const AUX_PANE_ANCHOR_SEL = '[data-testid="aux-pane-split"], [data-side-panel-body], [data-side-panel-maximized]';
 
   const AUX_SWITCHABLE_EXTS = new Set(Object.keys(PREVIEW_KIND_BY_EXT));
-  const AUTO_PREVIEW_EXTS = new Set(['html', 'htm', 'svg']);
+  const AUTO_PREVIEW_EXTS = new Set(['html', 'htm', 'xhtml', 'svg']);
 
   const KNOWN_FILE_EXTS = new Set([
     ...AUX_SWITCHABLE_EXTS,
@@ -236,9 +236,11 @@
     `.ag-omni-mermaid-zoom-btn:hover{opacity:1!important;background:color-mix(in srgb,${ACC} 18%,var(--card,#1e293b))}`,
     '.ag-omni-aux-layer{position:fixed;display:flex;flex-direction:column;pointer-events:none;overflow:hidden;z-index:20}',
     '.ag-omni-aux-layer[data-active-mode="workbench"]{background:var(--ag-cs-tonal-0,var(--background,#0B0B0E))}',
-    '.ag-omni-aux-bar{display:flex;align-items:center;gap:6px;padding:4px 10px;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.16)));background:var(--ag-cs-tonal-2,var(--card,var(--ag-cs-panel-bg,rgba(20,23,30,.94))));font-size:11.5px;flex-shrink:0;pointer-events:auto}',
-    '.ag-omni-aux-notice{font-size:11px;color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}',
-    '.ag-omni-sandbox-badge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.2)));background:var(--ag-cs-tonal-1,rgba(255,255,255,.04));color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));font-size:10.5px;font-weight:500;letter-spacing:.01em;line-height:1;white-space:nowrap;user-select:none;opacity:.86}',
+    '.ag-omni-hdr-toggle{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--secondary-foreground,#c4c4ce);opacity:1;cursor:pointer;flex:none;transition:background-color .11s ease,color .11s ease,transform .11s ease}',
+    '.ag-omni-hdr-toggle:hover{background:var(--secondary,rgba(255,255,255,.08));color:var(--foreground,#fff)}',
+    '.ag-omni-hdr-toggle[data-active="1"]{background:transparent;color:var(--ag-cs-accent,var(--primary,#669DF6))}',
+    '.ag-omni-hdr-toggle:active{transform:scale(.95)}',
+    '.ag-omni-hdr-toggle svg{width:18px;height:18px;display:block;flex:none}',
     '.ag-omni-aux-overlay{width:100%;flex:1 1 0%;min-height:0;border:0;display:block;pointer-events:auto;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));opacity:0;transition:opacity 140ms ease}',
     '.ag-omni-aux-overlay[data-wb-ready="1"]{opacity:1}',
     '.ag-omni-aux-overlay[hidden]{display:none!important;pointer-events:none!important}',
@@ -531,10 +533,40 @@
     }
 
     function openHostSidePanel(reduxStore, hasV2, st, treeId) {
-      reduxStore.dispatch({ type: 'sidePanel/setSidePanelOpen', payload: { treeId, isOpen: true } });
+      reduxStore.dispatch({
+        type: 'sidePanel/setSidePanelOpen',
+        payload: { ...(hasV2 ? { panelScope: treeId } : {}), treeId, isOpen: true },
+      });
       if (hasV2 && treeId?.kind === 'cascadeId' && st.sidePanelV2?.overviewPanelOpen?.[treeId.cascadeId]) {
         reduxStore.dispatch({ type: 'sidePanelV2/setOverviewPanelOpen', payload: { cascadeId: treeId.cascadeId, open: false } });
       }
+    }
+
+    function scheduleHostTabActivate(reduxStore, treeId, tabId, wantName) {
+      if (!D?.querySelectorAll || !W?.setTimeout) return;
+      const syncTab = (triesLeft) => {
+        if (destroyed) return;
+        try {
+          const curUrlTab = new URLSearchParams(W.location?.search || '').get('tab') || '';
+          const curSt = reduxStore.getState?.() || {};
+          const curPane = getSidePanelPaneSlice(curSt.sidePanelV2, treeId);
+          if (curUrlTab === tabId && curPane?.activeTabId === tabId) return;
+          const split = D.querySelector('[data-testid="aux-pane-split"]') || D;
+          const byId = Array.from(split.querySelectorAll('button[data-tab-id], [data-tab-id]')).find(
+            (el) => el.getAttribute?.('data-tab-id') === tabId
+          );
+          const tabBtn = byId || (() => {
+            if (!wantName) return null;
+            const leaf = Array.from(split.querySelectorAll('span, div, button')).find(
+              (el) => el.children.length === 0 && String(el.textContent || '').trim() === wantName
+            );
+            return leaf && (findClosest(leaf, '[role="tab"], [draggable="true"], button') || leaf);
+          })();
+          if (tabBtn?.click) { tabBtn.click(); return; }
+        } catch (_) {}
+        if (triesLeft > 0) W.setTimeout(() => syncTab(triesLeft - 1), 60);
+      };
+      W.setTimeout(() => syncTab(6), 40);
     }
 
     function openInHostNativeBrowserTab(rawUrl, opts = {}) {
@@ -650,6 +682,7 @@
             type: hasV2 ? 'sidePanelV2/setActiveTab' : 'sidePanel/setActiveTab',
             payload: hasV2 ? { panelScope: treeId, treeId, tabId } : { treeId, tabId },
           });
+          if (hasV2) scheduleHostTabActivate(reduxStore, treeId, tabId, title);
           recordNativeTabOpen({ method: 'redux', url, tabId, title, treeId });
           return true;
         } catch (_) {}
@@ -805,6 +838,7 @@
         theme, palette, lightPreset, accent, corners, lang,
         cssVariables: readHostCssVariables(),
         path: sessionOverride?.filePath || '',
+        ...(typeof sessionOverride?.floatingComposerInset === 'number' ? { floatingComposerInset: sessionOverride.floatingComposerInset } : {}),
         ...(sessionOverride?.lineStart ? { lineStart: sessionOverride.lineStart } : {}),
         ...(sessionOverride?.lineEnd ? { lineEnd: sessionOverride.lineEnd } : {}),
         ...(sessionOverride?.rawContent ? { rawContent: sessionOverride.rawContent } : {}),
@@ -852,6 +886,44 @@
       return openInHostNativeBrowserTab(url);
     }
 
+    function openLocalFileInHostPanel(absPath, opts = {}) {
+      const clean = String(absPath || '').trim();
+      if (!clean) return false;
+      const fileUri = toFileUri(clean);
+      if (!fileUri) return false;
+      const { reduxStore } = discoverHostBridge();
+      if (reduxStore && typeof reduxStore.dispatch === 'function') {
+        try {
+          const st = reduxStore.getState?.() || {};
+          const hasV2 = Boolean(st.sidePanelV2);
+          const treeId = resolveHostTreeId(reduxStore, null);
+          const cascadeId = treeId?.kind === 'cascadeId' ? treeId.cascadeId : undefined;
+          const baseUri = fileUri.split('#')[0];
+          const tabId = `file__${baseUri}`;
+          openHostSidePanel(reduxStore, hasV2, st, treeId);
+          reduxStore.dispatch({
+            type: hasV2 ? 'sidePanelV2/setContent' : 'sidePanel/setContent',
+            payload: {
+              ...(hasV2 ? { panelScope: treeId } : {}),
+              treeId,
+              tabId,
+              keepOpen: true,
+              background: false,
+              content: { type: 'fileView', fileView: { fileUri: baseUri, ...(cascadeId ? { cascadeId } : {}) } },
+            },
+          });
+          reduxStore.dispatch({
+            type: hasV2 ? 'sidePanelV2/setActiveTab' : 'sidePanel/setActiveTab',
+            payload: hasV2 ? { panelScope: treeId, treeId, tabId } : { treeId, tabId },
+          });
+          if (hasV2) scheduleHostTabActivate(reduxStore, treeId, tabId, opts.title || getBaseName(clean));
+          recordNativeTabOpen({ method: 'fileView', url: baseUri, tabId, title: opts.title || getBaseName(clean), treeId });
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
     async function openFile(rawFilePath, opts = {}) {
       const parsed = parseFileUriToPath(rawFilePath);
       const cleanPath = parsed.filePath;
@@ -870,15 +942,29 @@
         if (res?.ok && res.absPath) finalPath = res.absPath;
         else if (wsHint) finalPath = normalizeSlashes(wsHint).replace(/\/$/, '') + '/' + finalPath.replace(/^\.\//, '');
       }
+
+      const baseTitle = opts.title || (finalPath ? getBaseName(finalPath) : getStrings().omniZoomDiagram);
+      const resolvedKind = isInlineMermaid ? 'mermaid' : detectPreviewKind(finalPath, opts.kind);
+
+      if (!isInlineMermaid && finalPath) {
+        if (openLocalFileInHostPanel(finalPath, { lineStart, lineEnd, title: baseTitle, kind: resolvedKind })) {
+          return true;
+        }
+        if (typeof env.onNativeTabOpen === 'function') {
+          const fallbackEntry = { method: 'fallback', url: toFileUri(finalPath) || finalPath, tabId: `file__${finalPath}`, title: baseTitle, treeId: null };
+          recordNativeTabOpen(fallbackEntry);
+          try { env.onNativeTabOpen(fallbackEntry); } catch (_) {}
+          return true;
+        }
+        return openExternalTarget(finalPath);
+      }
+
       const meta = await ensureServerMeta();
       if (!meta) return finalPath ? openExternalTarget(finalPath) : false;
-
-      const resolvedKind = isInlineMermaid ? 'mermaid' : detectPreviewKind(finalPath, opts.kind);
-      const baseTitle = opts.title || (finalPath ? getBaseName(finalPath) : getStrings().omniZoomDiagram);
       const rangeSuffix = lineStart ? (lineEnd ? ` #L${lineStart}-L${lineEnd}` : ` #L${lineStart}`) : '';
-      const preferredTabId = isInlineMermaid ? 'prism-omni__mermaid' : `prism-omni__${shortStableHash(normalizeSlashes(finalPath).toLowerCase())}`;
+      const preferredTabId = 'prism-omni__mermaid';
       const viewerUrl = buildViewerUrl(meta, {
-        filePath: finalPath, kind: resolvedKind, name: baseTitle, lineStart, lineEnd, rawContent: isInlineMermaid ? opts.rawContent || '' : '',
+        filePath: finalPath, kind: resolvedKind, name: baseTitle, lineStart, lineEnd, rawContent: opts.rawContent || '',
       });
       return openInHostNativeBrowserTab(viewerUrl, { title: `${baseTitle}${rangeSuffix}`, preferredTabId });
     }
@@ -1274,7 +1360,7 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         if (fp) { void openExternalTarget(fp); return true; }
         return false;
       }
-      if (action === 'toggle-source' || action === 'toggle-toc' || action === 'toggle-width') {
+      if (action === 'toggle-source' || action === 'toggle-toc' || action === 'toggle-width' || action === 'reload') {
         if (rec?.iframe?.contentWindow && serverMeta?.baseUrl) {
           try {
             rec.iframe.contentWindow.postMessage({ type: 'ag-prism-workbench-command', action }, serverMeta.baseUrl);
@@ -1301,7 +1387,26 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
       if (!matchedRec) return;
       if (ev.data.type === 'ag-prism-workbench-ready') {
         matchedRec.iframe.setAttribute('data-wb-ready', '1');
-        pushWorkbenchSyncToIframe(matchedRec.iframe, { filePath: matchedRec.filePath });
+        matchedRec.annotatable = Boolean(ev.data.canAnnotate);
+        if (matchedRec.layer) {
+          if (matchedRec.annotatable) matchedRec.layer.setAttribute('data-wb-annotatable', '1');
+          else matchedRec.layer.removeAttribute('data-wb-annotatable');
+        }
+        try { (W?.__agPrismSideStage || G.__agPrismSideStage)?.syncStageNow?.(); } catch (_) {}
+        pushWorkbenchSyncToIframe(matchedRec.iframe, { filePath: matchedRec.filePath, floatingComposerInset: matchedRec.floatingComposerInset || 0 });
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-state') {
+        matchedRec.annotatable = Boolean(ev.data.canAnnotate);
+        if (matchedRec.layer) {
+          if (matchedRec.annotatable) matchedRec.layer.setAttribute('data-wb-annotatable', '1');
+          else matchedRec.layer.removeAttribute('data-wb-annotatable');
+        }
+        try { (W?.__agPrismSideStage || G.__agPrismSideStage)?.syncStageNow?.(); } catch (_) {}
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-start-capture') {
+        (W?.__agPrismSideStage || G.__agPrismSideStage)?.startCapture?.();
         return;
       }
       if (ev.data.type === 'ag-prism-workbench-aux-action') {
@@ -1314,11 +1419,21 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         const ir = matchedRec.iframe.getBoundingClientRect?.() || { left: 0, top: 0 };
         const hostX = Math.round((ir.left || 0) + (Number(ev.data.clientX) || 0));
         const hostY = Math.round((ir.top || 0) + (Number(ev.data.clientY) || 0));
-        const kind = ev.data.contextKind === 'code-block' ? 'aux-code' : ev.data.contextKind === 'link' ? 'aux-link' : 'aux-preview';
+        const wbKind = String(ev.data.workbenchKind || detectPreviewKind(matchedRec.filePath) || '');
+        const kind = ev.data.contextKind === 'code-block'
+          ? 'aux-code'
+          : ev.data.contextKind === 'link'
+            ? 'aux-link'
+            : (wbKind === 'image' && ev.data.contextKind === 'image')
+              ? 'aux-image'
+              : 'aux-preview';
         const ctx = {
           zone: 'aux',
           kind,
-          isWorkbenchMd: true,
+          workbenchKind: wbKind,
+          isCanvasMode: Boolean(ev.data.isCanvasMode),
+          canAnnotate: Boolean(ev.data.canAnnotate),
+          isWorkbenchMd: wbKind === 'markdown',
           isWorkspaceFile: Boolean(matchedRec.filePath),
           filePath: matchedRec.filePath,
           tabTitle: ev.data.title || getBaseName(matchedRec.filePath),

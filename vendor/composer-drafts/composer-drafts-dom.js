@@ -403,6 +403,58 @@
     } catch { return false; }
   }
 
+  function insertNativeQuotePill(win, doc, ed, text, label) {
+    var raw = String(text || '').trim();
+    if (!ed || !raw) return false;
+    var quoteMd = raw.split(/\r?\n/).map((l) => '> ' + l).join('\n') + '\n\n';
+    try {
+      allowAndFocus(win, doc, ed);
+      var lex = ed.__lexicalEditor;
+      var mEntry = lex && lex._nodes && isFn(lex._nodes.get) ? lex._nodes.get('contextScopeItemMention') : null;
+      var MentionCls = typeof mEntry === 'function' ? mEntry : mEntry && mEntry.klass;
+      var tEntry = lex && lex._nodes && isFn(lex._nodes.get) ? lex._nodes.get('text') : null;
+      var TextCls = typeof tEntry === 'function' ? tEntry : tEntry && tEntry.klass;
+      var pEntry = lex && lex._nodes && isFn(lex._nodes.get) ? lex._nodes.get('paragraph') : null;
+      var ParaCls = typeof pEntry === 'function' ? pEntry : pEntry && pEntry.klass;
+      if (lex && isFn(lex.update) && MentionCls && isFn(MentionCls.importJSON) && TextCls) {
+        var lbl = isStr(label) && label.trim() && label.trim() !== 'Quote' ? label.trim() : '';
+        var content = lbl ? '[' + lbl + ']\n' + raw : raw;
+        var payload = { textBlock: { content: content, label: 'Quote' } };
+        var scope = (isFn(ed.closest) && ed.closest('[data-testid="agent-input-box"], .surface-composer-card')) || ed;
+        var beforePills = isFn(scope.querySelectorAll) ? scope.querySelectorAll('[data-testid="quote-scope-pill"]').length : 0;
+        var mentionKey = '';
+        lex.update(() => {
+          var st = lex._pendingEditorState || (isFn(lex.getEditorState) ? lex.getEditorState() : null);
+          var root = st && st._nodeMap && isFn(st._nodeMap.get) ? st._nodeMap.get('root') : null;
+          if (!root) return;
+          root = isFn(root.getWritable) ? root.getWritable() : root;
+          var kids = isFn(root.getChildren) ? root.getChildren() : [];
+          var para = kids.length ? kids[kids.length - 1] : null;
+          if (!para || !isFn(para.append)) {
+            if (!ParaCls) return;
+            para = new ParaCls();
+            if (isFn(root.append)) root.append(para);
+          } else if (isFn(para.getWritable)) {
+            para = para.getWritable();
+          }
+          var mNode = MentionCls.importJSON({
+            trigger: '@', value: 'contextScopeItemMention',
+            data: { data: JSON.stringify(payload) }, type: 'contextScopeItemMention', version: 1,
+          });
+          var spNode = new TextCls(' ');
+          para.append(mNode, spNode);
+          if (isFn(spNode.selectEnd)) spNode.selectEnd();
+          mentionKey = isFn(mNode.getKey) ? mNode.getKey() : (mNode.__key || '');
+        }, { discrete: true });
+        var curMap = (isFn(lex.getEditorState) && lex.getEditorState()?._nodeMap) || lex._editorState?._nodeMap;
+        var hasKey = Boolean(mentionKey && curMap && isFn(curMap.has) && curMap.has(mentionKey));
+        var afterPills = isFn(scope.querySelectorAll) ? scope.querySelectorAll('[data-testid="quote-scope-pill"]').length : 0;
+        if (hasKey || afterPills > beforePills) { collapseEnd(win, doc, ed); return true; }
+      }
+    } catch {}
+    return appendEditorPlainText(win, doc, ed, quoteMd);
+  }
+
   function attachImageFileToEditor(win, doc, ed, pngBlob, filename) {
     if (!ed || !pngBlob) return false;
     try {
@@ -416,6 +468,7 @@
   var domApi = {
     readEditorPlainText: readEditorPlainText, writeEditorPlainText: writeEditorPlainText,
     appendEditorPlainText: appendEditorPlainText, attachImageFileToEditor: attachImageFileToEditor,
+    insertNativeQuotePill: insertNativeQuotePill,
     stripForSave: stripForSave, isEmptyText: isEmptyText, sanitizeScopeId: sanitizeScopeId,
     safeLocation: safeLocation, resolveDraftScopeKey: resolveDraftScopeKey,
     findComposers: findComposers, findComposer: findComposer, findActiveComposerEditor: findActiveComposerEditor,

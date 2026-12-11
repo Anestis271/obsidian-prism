@@ -287,7 +287,8 @@ export class OmniServer {
       'Access-Control-Expose-Headers': 'Accept-Ranges, Content-Range, Content-Length',
       'X-Content-Type-Options': 'nosniff',
     };
-    if (isSandbox && (ext === '.html' || ext === '.htm')) {
+    const isSandboxHtmlDoc = isSandbox && (ext === '.html' || ext === '.htm' || ext === '.xhtml');
+    if (isSandboxHtmlDoc) {
       delete baseHeaders['X-Content-Type-Options'];
       baseHeaders['Content-Security-Policy'] = SANDBOX_HTML_CSP;
     } else if (ext === '.html' || ext === '.htm' || ext === '.xhtml' || ext === '.svg') {
@@ -306,6 +307,23 @@ export class OmniServer {
     }
 
     const isHead = req.method === 'HEAD';
+    if (isSandboxHtmlDoc && !isHead && !rangeInfo && st.size <= 2 * 1024 * 1024) {
+      try {
+        const rawHtml = await fs.promises.readFile(realTarget, 'utf8');
+        const bridgeTag = '<script>(function(){if(window.__agPrismSandboxBridge)return;window.__agPrismSandboxBridge=1;var post=function(m){try{window.parent&&window.parent!==window&&window.parent.postMessage(m,"*")}catch(_){}};var origErr=console.error;console.error=function(){try{var msg=Array.prototype.slice.call(arguments).map(function(a){return typeof a==="string"?a:JSON.stringify(a)}).join(" ");post({type:"ag-prism-sandbox-console",level:"error",message:msg.slice(0,500)})}catch(_){}return origErr.apply(console,arguments)};window.addEventListener("error",function(e){post({type:"ag-prism-sandbox-console",level:"error",message:String((e&&e.message)||"Uncaught error").slice(0,500)})});window.addEventListener("unhandledrejection",function(e){var r=e&&e.reason;post({type:"ag-prism-sandbox-console",level:"error",message:String((r&&r.message)||r||"Unhandled rejection").slice(0,500)})});window.addEventListener("contextmenu",function(e){if(!e||e.shiftKey)return;e.preventDefault();var sel="";try{sel=String((window.getSelection&&window.getSelection().toString())||"").trim()}catch(_){}post({type:"ag-prism-sandbox-contextmenu",clientX:e.clientX,clientY:e.clientY,selectedText:sel})});})();</script>';
+        const injected = /<head[^>]*>/i.test(rawHtml)
+          ? rawHtml.replace(/<head[^>]*>/i, (m) => m + bridgeTag)
+          : /<html[^>]*>/i.test(rawHtml)
+            ? rawHtml.replace(/<html[^>]*>/i, (m) => m + bridgeTag)
+            : /^\s*<!doctype\b[^>]*>/i.test(rawHtml)
+              ? rawHtml.replace(/^\s*<!doctype\b[^>]*>/i, (m) => m + bridgeTag)
+              : bridgeTag + rawHtml;
+        const buf = Buffer.from(injected, 'utf8');
+        res.writeHead(200, { ...baseHeaders, 'Content-Length': buf.length });
+        res.end(buf);
+        return;
+      } catch {}
+    }
     if (rangeInfo) {
       res.writeHead(206, {
         ...baseHeaders,
