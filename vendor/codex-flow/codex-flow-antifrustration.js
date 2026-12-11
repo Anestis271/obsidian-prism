@@ -187,7 +187,8 @@
     let dead = false, styleEl = null, dotEl = null;
     // #267 state
     const lru = new Map();
-    let curVp = null, curCid = '', locked = false, lockedTop = 0, lastTop = 0, lastScrollH = 0;
+    let curVp = null, curCid = '', locked = false, lockedTop = 0, lastTop = 0, lastScrollH = 0, lastDist = 0;
+    let pendingTopShiftH = 0, pendingTopShiftTs = 0;
     let userScrollDownTs = 0, userPtrDownTs = 0, restoringScroll = false, hasNewOutput = false, restoreRaf = 0;
     const vpUnsubs = [];
     // #270 state
@@ -216,6 +217,26 @@
     }
 
     const distFromBottom = (vp) => Math.max(0, (Number(vp?.scrollHeight) || 0) - (Number(vp?.scrollTop) || 0) - (Number(vp?.clientHeight) || 0));
+    const isActiveStreaming = () => Boolean(doc?.querySelector?.('[data-testid="status-loading-spinner"], [data-ag-turn-running="1"]'));
+
+    function consumeTopPrependShift(sh, top, dist) {
+      const rawDH = sh - lastScrollH;
+      const pendingDH = (nowFn() - pendingTopShiftTs < 800) ? pendingTopShiftH : 0;
+      const dH = rawDH > 8 ? rawDH : pendingDH;
+      const dTop = top - lockedTop;
+      if (dH > 8 && dTop > 0 && Math.abs(dTop - dH) <= Math.max(120, dH * 0.2) && dist > SCROLL_UNLOCK_DIST_PX && lastDist > SCROLL_UNLOCK_DIST_PX) {
+        lockedTop = top;
+        lastTop = top;
+        lastScrollH = sh;
+        lastDist = dist;
+        pendingTopShiftH = 0;
+        hasNewOutput = false;
+        lruSet(curCid, { scrollTop: top, locked: true });
+        updateNewOutputDot();
+        return true;
+      }
+      return false;
+    }
 
     function updateNewOutputDot() {
       if (dead || !doc) return;
@@ -249,7 +270,9 @@
       const dy = Number(ev?.deltaY) || 0;
       if (dy > 0) userScrollDownTs = nowFn();
       else if (dy < 0 && distFromBottom(curVp) > SCROLL_LOCK_DIST_PX) {
-        locked = true; lockedTop = curVp.scrollTop; lruSet(curCid, { scrollTop: lockedTop, locked: true });
+        locked = true; lockedTop = Number(curVp.scrollTop) || 0;
+        lastScrollH = Number(curVp.scrollHeight) || 0; lastDist = distFromBottom(curVp);
+        lruSet(curCid, { scrollTop: lockedTop, locked: true });
       }
     }
 
@@ -258,10 +281,12 @@
     function onViewportScroll() {
       if (dead || !curVp || restoringScroll) return;
       const top = Number(curVp.scrollTop) || 0;
+      const sh = Number(curVp.scrollHeight) || 0;
       const dist = distFromBottom(curVp);
       const userDriving = (nowFn() - userScrollDownTs < 400) || (nowFn() - userPtrDownTs < 1500);
       if (locked) {
         if (!userDriving && top > lockedTop + 24) {
+          if (consumeTopPrependShift(sh, top, dist)) return;
           restoringScroll = true;
           try { curVp.scrollTop = lockedTop; } finally { restoringScroll = false; }
           hasNewOutput = true;
@@ -269,12 +294,12 @@
           return;
         }
         if (dist <= SCROLL_UNLOCK_DIST_PX) {
-          locked = false; hasNewOutput = false; lastTop = top;
+          locked = false; hasNewOutput = false; lastTop = top; lastScrollH = sh; lastDist = dist; pendingTopShiftH = 0;
           lruSet(curCid, { scrollTop: top, locked: false });
           updateNewOutputDot();
           return;
         }
-        lockedTop = top; lastTop = top;
+        lockedTop = top; lastTop = top; lastScrollH = sh; lastDist = dist;
         lruSet(curCid, { scrollTop: top, locked: true });
         return;
       }
@@ -284,7 +309,7 @@
       } else {
         lruSet(curCid, { scrollTop: top, locked: false });
       }
-      lastTop = top;
+      lastTop = top; lastScrollH = sh; lastDist = dist;
     }
 
     function syncScrollGuard() {
@@ -298,6 +323,8 @@
         curVp = vp;
         lastTop = Number(vp.scrollTop) || 0;
         lastScrollH = Number(vp.scrollHeight) || 0;
+        lastDist = distFromBottom(vp);
+        pendingTopShiftH = 0;
         if (isFn(vp.addEventListener)) {
           vp.addEventListener('scroll', onViewportScroll, { passive: true });
           vp.addEventListener('wheel', onViewportWheel, { passive: true });
@@ -321,6 +348,9 @@
             lastTop = curVp.scrollTop;
             locked = Boolean(saved.locked && distFromBottom(curVp) > SCROLL_LOCK_DIST_PX);
             lockedTop = curVp.scrollTop;
+            lastScrollH = Number(curVp.scrollHeight) || 0;
+            lastDist = distFromBottom(curVp);
+            pendingTopShiftH = 0;
             hasNewOutput = false;
             updateNewOutputDot();
           };
@@ -329,12 +359,23 @@
           else applySaved();
         } else {
           locked = false; hasNewOutput = false; lockedTop = Number(vp.scrollTop) || 0; lastTop = lockedTop;
+          lastScrollH = Number(vp.scrollHeight) || 0; lastDist = distFromBottom(vp); pendingTopShiftH = 0;
           updateNewOutputDot();
         }
       } else {
         const sh = Number(vp.scrollHeight) || 0;
-        if (locked && sh > lastScrollH + 8) { hasNewOutput = true; updateNewOutputDot(); }
-        lastScrollH = sh;
+        const top = Number(vp.scrollTop) || 0;
+        const dist = distFromBottom(vp);
+        if (locked && sh > lastScrollH + 8) {
+          if (top > lockedTop + 24 && consumeTopPrependShift(sh, top, dist)) return;
+          if (!isActiveStreaming() && dist > SCROLL_UNLOCK_DIST_PX) {
+            pendingTopShiftH = (nowFn() - pendingTopShiftTs < 800 ? pendingTopShiftH : 0) + (sh - lastScrollH);
+            pendingTopShiftTs = nowFn();
+          } else {
+            hasNewOutput = true; updateNewOutputDot();
+          }
+        }
+        lastScrollH = sh; lastDist = dist;
       }
     }
 

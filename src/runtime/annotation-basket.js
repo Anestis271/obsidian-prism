@@ -329,7 +329,6 @@
       const head = mk('div', 'ag-ab-head');
       const titleBtn = mk('button', 'ag-ab-title-btn'); titleBtn.type = 'button';
       titleBtn.setAttribute('aria-label', tr(collapsed ? 'expand' : 'collapse'));
-      titleBtn.appendChild(mk('span', 'ag-ab-count', items.length));
       titleBtn.appendChild(mk('span', '', tr('title', { n: items.length })));
       titleBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); collapsed = !collapsed; renderDock(scopeKey); });
       const clrBtn = mk('button', 'ag-ab-icon-btn', '×'); clrBtn.type = 'button';

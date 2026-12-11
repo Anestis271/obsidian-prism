@@ -122,7 +122,7 @@
         if (dead) return;
         if (isFn(win?.requestAnimationFrame)) syncRaf = win.requestAnimationFrame(() => { syncRaf = 0; syncNow(); });
         else syncNow();
-      }, 80);
+      }, 160);
     }
 
     function startObserver() {
@@ -131,8 +131,17 @@
       observer = new MO((records) => {
         if (dead) return;
         for (let i = 0; i < records.length; i++) {
-          const t = records[i]?.target;
-          if (t && (t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]'))) continue;
+          const r = records[i], t = r?.target;
+          if (!t || t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]')) continue;
+          if (r.type === 'childList') {
+            const nodes = r.addedNodes || [];
+            let nonOwned = !nodes.length && (r.removedNodes?.length || 0) > 0;
+            for (let j = 0; j < nodes.length; j++) {
+              const n = nodes[j];
+              if (n && n.nodeType !== 3 && n.getAttribute?.('data-ag-owned') !== '1') { nonOwned = true; break; }
+            }
+            if (!nonOwned) continue;
+          }
           scheduleSync(); return;
         }
       });

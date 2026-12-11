@@ -64,14 +64,8 @@
   function mkSvg(doc, paths, sz = 14) {
     if (!isFn(doc?.createElementNS)) return doc.createElement('span');
     const svg = doc.createElementNS(SVG_NS, 'svg');
-    for (const [k, v] of [['width', sz], ['height', sz], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.65'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) {
-      svg.setAttribute(k, String(v));
-    }
-    for (let i = 0; i < paths.length; i++) {
-      const p = doc.createElementNS(SVG_NS, 'path');
-      p.setAttribute('d', paths[i]);
-      svg.appendChild(p);
-    }
+    for (const [k, v] of [['width', sz], ['height', sz], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.65'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, String(v));
+    for (let i = 0; i < paths.length; i++) { const p = doc.createElementNS(SVG_NS, 'path'); p.setAttribute('d', paths[i]); svg.appendChild(p); }
     return svg;
   }
 
@@ -95,7 +89,9 @@
     const tr = (k, v) => (i18n ? i18n.t(getLang(), k, v) : k);
 
     let dead = false, reqSeq = 1, lastCascadeId = '', lightboxCleanup = null;
-    const pendingRpc = new Map(), mediaCache = new Map(), registeredIds = new Set(), trackedBlobs = new Set(), turnState = new WeakMap();
+    const pendingRpc = new Map(), mediaCache = new Map(), registeredIds = new Set(), trackedBlobs = new Set();
+    const getCreateBmp = () => win?.createImageBitmap || (typeof createImageBitmap === 'function' ? createImageBitmap : null);
+    const cvToBlob = (cv, mime, q) => new Promise((r) => { try { cv.toBlob((b) => r(b || null), mime, q); } catch { r(null); } });
 
     const mk = (tag, cls, txt) => {
       const el = doc.createElement(tag);
@@ -279,7 +275,7 @@
       let blob = inlineBlob || (srcUrl ? await fetchBlob(srcUrl) : null);
       if (isSvg) return (blob ? createTrackedBlobUrl(blob) : '') || srcUrl || '';
       if (!blob) return srcUrl || '';
-      const createBmp = win?.createImageBitmap || (typeof createImageBitmap === 'function' ? createImageBitmap : null);
+      const createBmp = getCreateBmp();
       if (!isFn(createBmp) || !isFn(doc?.createElement)) return createTrackedBlobUrl(blob) || srcUrl;
       let bmp = null;
       try {
@@ -293,13 +289,14 @@
         ctx.drawImage(bmp, 0, 0, w, h);
         try { bmp.close?.(); } catch {}
         bmp = null;
-        const tb = await new Promise((res) => { try { cv.toBlob((b) => res(b || null), 'image/webp', 0.86); } catch { res(null); } });
-        return createTrackedBlobUrl(tb || blob) || srcUrl;
+        return createTrackedBlobUrl((await cvToBlob(cv, 'image/webp', 0.86)) || blob) || srcUrl;
       } catch {
         try { bmp?.close?.(); } catch {}
         return createTrackedBlobUrl(blob) || srcUrl;
       }
     }
+
+    const applyHit = (it, h) => Object.assign(it, { mediaId: h.mediaId, httpUrl: h.url, fullUrl: h.thumbUrl || h.url, thumbUrl: h.thumbUrl || h.url, isSvg: h.isSvg, hydrated: true });
 
     async function hydrateItem(item, cascadeId) {
       if (item.hydrated) return item;
@@ -315,16 +312,16 @@
         item.mediaId = 'direct-' + (reqSeq++); item.hydrated = true; return item;
       }
       const effCid = item.cascadeId || cascadeId || '', cacheKey = effCid + '|' + item.path, hit = mediaCache.get(cacheKey);
-      if (hit) { Object.assign(item, { mediaId: hit.mediaId, httpUrl: hit.url, fullUrl: hit.thumbUrl || hit.url, thumbUrl: hit.thumbUrl || hit.url, isSvg: hit.isSvg, hydrated: true }); return item; }
+      if (hit) return applyHit(item, hit);
       const rpcReq = { action: 'register', paths: [item.path], cascadeId: effCid }, wsRoot = item.workspaceRoot || resolveFallbackWsRoot(item.sourceEl);
       if (wsRoot) rpcReq.workspaceRoot = wsRoot;
       const resp = await callMediaRpc(rpcReq), rec = Array.isArray(resp?.items) ? resp.items[0] : null;
       if (!resp?.ok || !rec || rec.ok === false || !rec.mediaId || !rec.url) { item.failed = true; item.hydrated = true; return item; }
       const isSvg = Boolean(rec.isSvg || item.isSvg), thumbUrl = await compressToSafeThumbBlobUrl(rec.url, isSvg, null);
       if (mediaCache.size >= MAX_CACHE) { const fk = mediaCache.keys().next().value; if (fk !== undefined) mediaCache.delete(fk); }
-      mediaCache.set(cacheKey, { mediaId: rec.mediaId, url: rec.url, mimeType: rec.mimeType, isSvg, thumbUrl }); registeredIds.add(rec.mediaId);
-      Object.assign(item, { mediaId: rec.mediaId, httpUrl: rec.url, fullUrl: thumbUrl || rec.url, thumbUrl: thumbUrl || rec.url, isSvg, hydrated: true });
-      return item;
+      const recObj = { mediaId: rec.mediaId, url: rec.url, mimeType: rec.mimeType, isSvg, thumbUrl };
+      mediaCache.set(cacheKey, recObj); registeredIds.add(rec.mediaId);
+      return applyHit(item, recObj);
     }
 
     function ensurePortal() {
@@ -374,17 +371,14 @@
         let blob = await fetchBlob(src);
         if (!blob) return false;
         if (blob.type !== 'image/png' && isFn(doc?.createElement)) {
-          const createBmp = win?.createImageBitmap || (typeof createImageBitmap === 'function' ? createImageBitmap : null);
+          const createBmp = getCreateBmp();
           if (isFn(createBmp)) {
-            const bmp = await createBmp(blob);
-            const cv = doc.createElement('canvas');
-            cv.width = Math.max(1, bmp.width || 1);
-            cv.height = Math.max(1, bmp.height || 1);
+            const bmp = await createBmp(blob), cv = doc.createElement('canvas');
+            cv.width = Math.max(1, bmp.width || 1); cv.height = Math.max(1, bmp.height || 1);
             const ctx = cv.getContext?.('2d');
             if (ctx && isFn(cv.toBlob)) {
-              ctx.drawImage(bmp, 0, 0);
-              bmp.close?.();
-              const png = await new Promise((r) => cv.toBlob((b) => r(b || null), 'image/png'));
+              ctx.drawImage(bmp, 0, 0); bmp.close?.();
+              const png = await cvToBlob(cv, 'image/png');
               if (png) blob = png;
             } else bmp.close?.();
           }
@@ -517,12 +511,13 @@
       const onPtrMove = (ev) => { if (dragState?.onMove) { wasDragging = true; dragState.onMove(ev); } };
       const onPtrUp = () => { if (dragState?.img) dragState.img.removeAttribute('data-dragging'); dragState = null; };
       const onKey = (ev) => {
-        if (ev?.key === 'Escape') { stopEv(ev); closeLightbox(); }
-        else if (ev?.key === 'ArrowLeft' && items.length > 1) { stopEv(ev); stepIdx(-1); }
-        else if (ev?.key === 'ArrowRight' && items.length > 1) { stopEv(ev); stepIdx(1); }
-        else if (ev?.key === '+' || ev?.key === '=') { stopEv(ev); applyZoom(zoom * 1.25); }
-        else if (ev?.key === '-') { stopEv(ev); applyZoom(zoom / 1.25); }
-        else if (ev?.key === '0') { stopEv(ev); applyZoom(1); }
+        const k = ev?.key;
+        if (k === 'Escape') { stopEv(ev); closeLightbox(); }
+        else if (k === 'ArrowLeft' && items.length > 1) { stopEv(ev); stepIdx(-1); }
+        else if (k === 'ArrowRight' && items.length > 1) { stopEv(ev); stepIdx(1); }
+        else if (k === '+' || k === '=') { stopEv(ev); applyZoom(zoom * 1.25); }
+        else if (k === '-') { stopEv(ev); applyZoom(zoom / 1.25); }
+        else if (k === '0') { stopEv(ev); applyZoom(1); }
       };
       overlay.addEventListener('pointerdown', (ev) => { downTarget = ev.target; wasDragging = false; });
       overlay.addEventListener('click', (ev) => {
@@ -576,17 +571,17 @@
       };
       const dropThumb = (b, it) => { it.failed = true; try { b.remove(); } catch {} b.hidden = true; syncRootVis(); };
       for (let i = 0; i < limit; i++) {
-        const item = items[i], btn = mk('button', 'ag-cf-thumb');
-        btn.type = 'button'; btn.setAttribute('aria-label', item.displayName || 'image'); btn.setAttribute('title', item.displayName || 'image');
+        const item = items[i], btn = mk('button', 'ag-cf-thumb'), nm = item.displayName || 'image';
+        btn.type = 'button'; btn.setAttribute('aria-label', nm); btn.setAttribute('title', nm);
         const mount = () => {
           while (btn.firstChild) btn.removeChild(btn.firstChild);
           if (item.mediaId) btn.setAttribute('data-ag-cf-media-id', item.mediaId);
           if (item.failed || !(item.thumbUrl || item.fullUrl)) { dropThumb(btn, item); return; }
           btn.hidden = false;
           const im = mk('img', '');
-          im.src = item.thumbUrl || item.fullUrl; im.alt = item.displayName || 'image'; im.setAttribute('decoding', 'async');
+          im.src = item.thumbUrl || item.fullUrl; im.alt = nm; im.setAttribute('decoding', 'async');
           im.addEventListener?.('error', () => dropThumb(btn, item));
-          btn.appendChild(im); btn.appendChild(mk('span', 'ag-cf-thumb-name', item.displayName || 'image'));
+          btn.appendChild(im); btn.appendChild(mk('span', 'ag-cf-thumb-name', nm));
           syncRootVis();
         };
         if (item.hydrated) mount();
@@ -614,22 +609,26 @@
       rootEl.appendChild(body);
     }
 
+    const ts = new WeakMap(), stM = new WeakMap();
     function syncTurns(turns, opts) {
       if (dead || !Array.isArray(turns)) return;
-      const cid = checkConversationSwitch(), excl = opts?.excludeMap, procOnly = Boolean(opts?.processOnly);
+      const cid = checkConversationSwitch(), ex = opts?.excludeMap, po = Boolean(opts?.processOnly), lK = String(getLang() || 'en');
       for (let i = 0; i < turns.length; i++) {
-        const turnEl = turns[i], fromEnd = turns.length - 1 - i, exSet = excl?.get?.(turnEl);
-        const raw = collectTurnImages(turnEl), collected = exSet?.size ? raw.filter((c) => !exSet.has(c.canonKey)) : raw, prev = turnState.get(turnEl);
-        if (!collected.length) { if (prev?.rootEl) { try { prev.rootEl.remove(); } catch {} prev.rootEl = null; prev.items = []; prev.sig = ''; } continue; }
-        const sig = (procOnly ? 'P::' : '') + String(getLang() || 'en') + '::' + collected.map((c) => c.path || c.directUrl || (c.data ? c.data.slice(0, 24) : '')).join('|');
-        const defExp = procOnly ? false : (fromEnd < AUTO_EXPAND_RECENT_TURNS);
-        if (prev && prev.sig === sig && prev.rootEl?.isConnected !== false) {
-          if (!prev.userTouched && prev.expanded !== defExp) { prev.expanded = defExp; renderTurnGallery(turnEl, prev, cid); }
+        const te = turns[i], fe = turns.length - 1 - i, xs = ex?.get?.(te), p = ts.get(te);
+        const sK = po + ':' + lK + ':' + (te?.children?.length || 0);
+        if (fe >= AUTO_EXPAND_RECENT_TURNS && p && p.rootEl?.isConnected !== false && stM.get(te) === sK && !te.querySelector?.('[data-testid="status-loading-spinner"]')) continue;
+        const raw = collectTurnImages(te), col = xs?.size ? raw.filter((c) => !xs.has(c.canonKey)) : raw;
+        if (!col.length) { if (p?.rootEl) { try { p.rootEl.remove(); } catch {} p.rootEl = null; p.items = []; p.sig = ''; } if (fe >= AUTO_EXPAND_RECENT_TURNS) stM.set(te, sK); continue; }
+        const sig = (po ? 'P::' : '') + lK + '::' + col.map((c) => c.path || c.directUrl || (c.data ? c.data.slice(0, 24) : '')).join('|');
+        const defExp = po ? false : (fe < AUTO_EXPAND_RECENT_TURNS);
+        if (p && p.sig === sig && p.rootEl?.isConnected !== false) {
+          if (!p.userTouched && p.expanded !== defExp) { p.expanded = defExp; renderTurnGallery(te, p, cid); }
+          if (fe >= AUTO_EXPAND_RECENT_TURNS) stM.set(te, sK);
           continue;
         }
-        const next = { expanded: prev?.userTouched ? prev.expanded : defExp, showAll: Boolean(prev?.showAll), userTouched: Boolean(prev?.userTouched), processOnly: procOnly, sig, rootEl: prev?.rootEl || null, items: collected };
-        turnState.set(turnEl, next);
-        renderTurnGallery(turnEl, next, cid);
+        const nx = { expanded: p?.userTouched ? p.expanded : defExp, showAll: Boolean(p?.showAll), userTouched: Boolean(p?.userTouched), processOnly: po, sig, rootEl: p?.rootEl || null, items: col };
+        ts.set(te, nx); renderTurnGallery(te, nx, cid);
+        if (fe >= AUTO_EXPAND_RECENT_TURNS) stM.set(te, sK);
       }
     }
     function destroy() {
@@ -673,11 +672,7 @@
 
   const lightboxApi = { openSingle };
   const api = { createCodexFlowGallery, openSingle, safeBasename, isLocalImagePath, normalizePathUri, canonPathKey, BARE_IMG_RE, MAX_VISIBLE_THUMBS, AUTO_EXPAND_RECENT_TURNS, MAX_THUMB_PIXELS };
-  G.__agPrismCodexFlowGallery = api;
-  G.__agPrismGalleryLightbox = lightboxApi;
-  if (typeof window !== 'undefined' && window && window !== G) {
-    window.__agPrismCodexFlowGallery = api;
-    window.__agPrismGalleryLightbox = lightboxApi;
-  }
+  G.__agPrismCodexFlowGallery = api; G.__agPrismGalleryLightbox = lightboxApi;
+  if (typeof window !== 'undefined' && window && window !== G) { window.__agPrismCodexFlowGallery = api; window.__agPrismGalleryLightbox = lightboxApi; }
   if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

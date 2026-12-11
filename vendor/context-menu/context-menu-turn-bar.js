@@ -234,12 +234,17 @@
       return { host: toolbarEl, before: null };
     }
 
+    const settledBars = new WeakMap();
+
     function syncToolbar(toolbarEl) {
       if (dead || !toolbarEl || toolbarEl.isConnected === false) return;
       const { host, before } = resolveToolbarMount(toolbarEl);
-      const hasDiff = hasTurnFileChanges(toolbarEl, win);
       let diffBtn = toolbarEl.querySelector?.('[data-ag-turn-act="turn-diff"]');
       let moreBtn = toolbarEl.querySelector?.('[data-ag-turn-act="more"]');
+      const turnNode = toolbarEl.closest?.(TURN_SCOPE_SEL) || toolbarEl.parentElement;
+      const sig = String(getLang() || 'en') + ':' + Boolean(diffBtn && diffBtn.parentNode === host) + ':' + Boolean(moreBtn && moreBtn.parentNode === host) + ':' + (turnNode?.children?.length || 0);
+      if (settledBars.get(toolbarEl) === sig && moreBtn) return;
+      const hasDiff = hasTurnFileChanges(toolbarEl, win);
 
       const mountNode = (node, ref) => {
         if (ref && ref.parentNode === host && isFn(host.insertBefore)) host.insertBefore(node, ref);
@@ -297,6 +302,7 @@
         moreBtn.setAttribute('title', tr('moreActions'));
         moreBtn.setAttribute('aria-label', tr('moreActions'));
       }
+      settledBars.set(toolbarEl, String(getLang() || 'en') + ':' + Boolean(hasDiff) + ':' + Boolean(moreBtn && moreBtn.parentNode === host) + ':' + (turnNode?.children?.length || 0));
     }
 
     function syncNow() {
@@ -312,7 +318,7 @@
         if (dead) return;
         if (isFn(win?.requestAnimationFrame)) syncRaf = win.requestAnimationFrame(() => { syncRaf = 0; syncNow(); });
         else syncNow();
-      }, 60);
+      }, 150);
     }
 
     function startObserver() {
@@ -321,8 +327,15 @@
       observer = new MO((records) => {
         if (dead) return;
         for (let i = 0; i < records.length; i++) {
-          const t = records[i]?.target;
-          if (t && (t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]'))) continue;
+          const r = records[i], t = r?.target;
+          if (!t || t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]')) continue;
+          const nodes = r.addedNodes || [];
+          let nonOwned = !nodes.length && (r.removedNodes?.length || 0) > 0;
+          for (let j = 0; j < nodes.length; j++) {
+            const n = nodes[j];
+            if (n && n.nodeType !== 3 && n.getAttribute?.('data-ag-owned') !== '1') { nonOwned = true; break; }
+          }
+          if (!nonOwned) continue;
           scheduleSync(); return;
         }
       });

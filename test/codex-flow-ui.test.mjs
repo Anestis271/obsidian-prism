@@ -11,6 +11,7 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const i18nMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-i18n.js'));
 const stylesMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-styles.js'));
 const galleryMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-gallery.js'));
+const inlineMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-inline.js'));
 const clientMod = require(path.join(ROOT, 'vendor', 'codex-flow', 'codex-flow-client.js'));
 const basketMod = require(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'));
 
@@ -575,6 +576,48 @@ test('P2-4: codex-flow-gallery re-renders localized header/more copy immediately
     assert.equal(/图片/.test(headEn), false);
     assert.ok(/more/i.test(moreEn), `Expected en more tooltip after lang switch, got: ${moreEn}`);
   } finally {
+    gal.destroy();
+  }
+});
+
+test('Perf regression: fromEnd >= 2 settled historical turns skip eager hydrateItem RPCs and re-scans on top-prepended turns', () => {
+  const { doc, win, makeEl, rpcCalls } = createTestEnv();
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  const inl = inlineMod.createCodexFlowInline({ win, doc, gallery: gal });
+  try {
+    const mkTurn = (idx) => {
+      const turn = makeEl('div');
+      turn.setAttribute('data-testid', 'conversation-turn');
+      const step = makeEl('div');
+      step.setAttribute('data-testid', 'view-file-step');
+      const pill = makeEl('span');
+      pill.className = 'inline-pill';
+      pill.setAttribute('data-uri', `file:///C:/proj/hist_${idx}.png`);
+      step.appendChild(pill);
+      turn.appendChild(step);
+      doc.body.appendChild(turn);
+      return turn;
+    };
+    const oldTurn = mkTurn(0); // fromEnd = 2 once 2 newer turns exist
+    const midTurn = mkTurn(1); // fromEnd = 1
+    const newTurn = mkTurn(2); // fromEnd = 0
+    inl.syncTurns([oldTurn, midTurn, newTurn]);
+
+    // Only newest 2 turns (hist_1, hist_2) trigger eager register RPC; oldTurn (fromEnd=2) MUST NOT eagerly hydrate
+    const registeredPaths = rpcCalls.flatMap((c) => c.paths || []);
+    assert.equal(registeredPaths.some((p) => p.includes('hist_0.png')), false, 'fromEnd >= 2 historical turn must NOT eagerly call hydrateItem');
+    assert.equal(registeredPaths.some((p) => p.includes('hist_1.png')), true);
+    assert.equal(registeredPaths.some((p) => p.includes('hist_2.png')), true);
+
+    // Prepending an even older turn and re-running syncTurns must skip settled oldTurn with zero extra RPCs
+    const countBefore = rpcCalls.length;
+    const prependedTurn = mkTurn(99);
+    doc.body.insertBefore(prependedTurn, oldTurn);
+    inl.syncTurns([prependedTurn, oldTurn, midTurn, newTurn]);
+    const newPaths = rpcCalls.slice(countBefore).flatMap((c) => c.paths || []);
+    assert.equal(newPaths.some((p) => p.includes('hist_0.png') || p.includes('hist_99.png')), false);
+  } finally {
+    inl.destroy();
     gal.destroy();
   }
 });

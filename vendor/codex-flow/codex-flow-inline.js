@@ -45,7 +45,7 @@
     const bareRe = galMod?.BARE_IMG_RE || /(?:[A-Za-z]:[\\/][^\s<>"'|?*:\r\n]+\.(?:png|jpe?g|webp|gif|bmp|avif|svg))/gi;
 
     let dead = false, hoverTimer = 0, hideTimer = 0, hoverPop = null, hoverTarget = null;
-    const blockCards = new WeakMap(), mountedCards = new Set(), pillItems = new WeakMap(), boundPills = new WeakSet();
+    const blockCards = new WeakMap(), mountedCards = new Set(), pillItems = new WeakMap(), boundPills = new WeakSet(), settledTurns = new WeakMap();
     const pillCleanups = [], ioImgSrc = new WeakMap(), ioCardMap = new WeakMap(), stepStrips = new WeakMap();
 
     const IO = win?.IntersectionObserver || (typeof IntersectionObserver === 'function' ? IntersectionObserver : null);
@@ -101,7 +101,7 @@
       return { kind: 'path', path: p, canonKey: ck, workspaceRoot: wsRoot || '', cascadeId: cid || '', displayName: safeBase(p), isSvg: /\.svg(?:$|[?#])/i.test(p), sourceEl };
     }
 
-    function scanElImages(rootEl, turnEl, turnCid, wsRoot) {
+    function scanElImages(rootEl, turnEl, turnCid, wsRoot, eager = true) {
       const out = [], seen = new Set();
       const push = (it) => { if (it && !seen.has(it.canonKey)) { seen.add(it.canonKey); out.push(it); } };
       const bridge = win?.__agPrismHostLsBridge;
@@ -123,7 +123,7 @@
         }
         const raw = el.getAttribute?.('data-uri') || el.getAttribute?.('data-path') || el.getAttribute?.('href') || el.getAttribute?.('title') || '';
         const it = makeItem(raw, wsRoot, el, stepCid);
-        if (it) { push(it); bindPillMiniAndHover(el, it, stepCid); }
+        if (it) { push(it); bindPillMiniAndHover(el, it, stepCid, eager); }
       }
       const txt = String(rootEl.textContent || '');
       if (txt && txt.length <= 16000 && /\.(?:png|jpe?g|webp|gif|bmp|avif|svg)\b/i.test(txt)) {
@@ -177,7 +177,7 @@
       hoverPop = pop; hoverTarget = pillEl;
     }
 
-    function bindPillMiniAndHover(pillEl, item, cid) {
+    function bindPillMiniAndHover(pillEl, item, cid, eager = true) {
       if (!pillEl || pillEl.closest?.(USER_EXCL)) return;
       pillItems.set(pillEl, item);
       if (!boundPills.has(pillEl)) {
@@ -208,7 +208,7 @@
           try { pillEl.style?.removeProperty?.('--ag-cf-mini-thumb'); } catch {}
         });
       }
-      if (isFn(gallery?.hydrateItem)) {
+      if ((eager || item.hydrated) && isFn(gallery?.hydrateItem)) {
         gallery.hydrateItem(item, cid).then(() => {
           if (dead || item.failed || pillEl.isConnected === false) return;
           const u = item.thumbUrl || item.fullUrl || '';
@@ -353,13 +353,13 @@
       card.appendChild(grid);
     }
 
-    function syncStepMiniThumbs(turnEl, cid, wsRoot) {
+    function syncStepMiniThumbs(turnEl, cid, wsRoot, eager = true) {
       const steps = turnEl.querySelectorAll?.('[data-testid="view-file-step"],[data-step-index]') || [];
       for (let i = 0; i < steps.length; i++) {
         const step = steps[i];
         if (!step || step.closest?.('[data-ag-owned="1"]') || step.closest?.(USER_EXCL)) continue;
         if (step.querySelector?.(MD_ROOT_SEL) || step.querySelector?.(PROSE_FALLBACK_SEL)) continue;
-        const found = scanElImages(step, turnEl, cid, wsRoot);
+        const found = scanElImages(step, turnEl, cid, wsRoot, eager);
         const prev = stepStrips.get(step);
         if (!found.length) {
           if (prev?.strip) { try { prev.strip.remove(); } catch {} mountedCards.delete(prev.strip); stepStrips.delete(step); }
@@ -412,21 +412,29 @@
             syncStripVis();
           };
           if (item.hydrated) mountStepImg();
-          else gallery?.hydrateItem?.(item, item.cascadeId || cid)?.then(() => { if (!dead && btn.isConnected !== false) mountStepImg(); });
+          else if (eager) gallery?.hydrateItem?.(item, item.cascadeId || cid)?.then(() => { if (!dead && btn.isConnected !== false) mountStepImg(); });
           strip.appendChild(btn);
         }
+        if (!eager) syncStripVis();
       }
     }
 
     function syncTurns(turns) {
       const excludeMap = new Map();
       if (dead || !Array.isArray(turns)) return excludeMap;
+      const langKey = String(getLang() || 'en');
       for (let t = 0; t < turns.length; t++) {
-        const turnEl = turns[t], fromEnd = turns.length - 1 - t;
+        const turnEl = turns[t], fromEnd = turns.length - 1 - t, eager = fromEnd < AUTO_EXPAND_TURNS;
         if (!turnEl || turnEl.closest?.(USER_EXCL)) continue;
+        const isStreaming = Boolean(turnEl.getAttribute?.('data-ag-turn-running') === '1' || turnEl.querySelector?.('[data-testid="status-loading-spinner"]'));
+        const sKey = langKey + ':' + (turnEl.children?.length || 0);
+        const settled = settledTurns.get(turnEl);
+        if (!eager && !isStreaming && settled && settled.key === sKey) {
+          excludeMap.set(turnEl, settled.excludeSet);
+          continue;
+        }
         const cid = getTurnCid(turnEl), wsRoot = getWsRoot(turnEl), turnSeen = new Set();
         excludeMap.set(turnEl, turnSeen);
-        const isStreaming = Boolean(turnEl.getAttribute?.('data-ag-turn-running') === '1' || turnEl.querySelector?.('[data-testid="status-loading-spinner"]'));
 
         // Scan step pills (outside prose blocks) for zero-intrusion 18px mini-thumb + hover popover
         const bridge = win?.__agPrismHostLsBridge;
@@ -441,13 +449,13 @@
           const sWs = isStr(meta?.workspaceRoot) ? meta.workspaceRoot : wsRoot;
           const raw = el.getAttribute?.('data-uri') || el.getAttribute?.('data-path') || el.getAttribute?.('href') || el.getAttribute?.('title') || meta?.uri || meta?.absolutePathUri || '';
           const it = makeItem(raw, sWs, el, sCid);
-          if (it) bindPillMiniAndHover(el, it, sCid);
+          if (it) bindPillMiniAndHover(el, it, sCid, eager);
         }
 
         const blocks = collectMarkdownBlocks(turnEl);
         for (let b = 0; b < blocks.length; b++) {
           const blk = blocks[b], isLiveTail = isStreaming && b === blocks.length - 1;
-          const found = scanElImages(blk, turnEl, cid, wsRoot);
+          const found = scanElImages(blk, turnEl, cid, wsRoot, eager);
           if (isLiveTail) continue; // Active typing tail: rely on 0-intrusion pill mini-thumb + popover until settled
           const uniqueForBlock = [];
           for (let j = 0; j < found.length; j++) {
@@ -459,7 +467,7 @@
             if (prev?.card) { try { prev.card.remove(); } catch {} mountedCards.delete(prev.card); blockCards.delete(blk); }
             continue;
           }
-          const sig = String(getLang() || 'en') + '::' + uniqueForBlock.map((c) => c.canonKey).join('|');
+          const sig = langKey + '::' + uniqueForBlock.map((c) => c.canonKey).join('|');
           const defExp = fromEnd < AUTO_EXPAND_TURNS;
           if (prev && prev.sig === sig && prev.card?.isConnected !== false) {
             if (!prev.userTouched && prev.expanded !== defExp) { prev.expanded = defExp; renderInlineCard(blk, prev, cid); }
@@ -469,7 +477,8 @@
           blockCards.set(blk, next);
           renderInlineCard(blk, next, cid);
         }
-        syncStepMiniThumbs(turnEl, cid, wsRoot);
+        syncStepMiniThumbs(turnEl, cid, wsRoot, eager);
+        if (!eager && !isStreaming) settledTurns.set(turnEl, { key: sKey, excludeSet: turnSeen });
       }
       return excludeMap;
     }

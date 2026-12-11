@@ -621,3 +621,58 @@ test('S3 #225 & codex-flow-client integration: /customizations detail [<- Back] 
   assert.equal(win.location.pathname, '/customizations/after-destroy');
   win.history.pushState = origPush;
 });
+
+test('S3 #267 top-prepend regression: loading older messages at top shifts scrollTop (+dH) without yanking back to 30 or lighting newOutput dot', () => {
+  const { win, doc } = createMiniDom('/conversations/conv-long');
+  let now = 1000;
+  const conv = doc.createElement('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  conv.setAttribute('data-cascade-id', 'conv-long');
+  const vp = doc.createElement('div');
+  vp.setAttribute('data-testid', 'autoscroll-viewport');
+  vp.scrollHeight = 2000;
+  vp.clientHeight = 600;
+  vp.scrollTop = 1400;
+  const scrollBtn = doc.createElement('button');
+  scrollBtn.className = 'agy-scroll-bottom';
+  conv.appendChild(vp);
+  conv.appendChild(scrollBtn);
+  doc.body.appendChild(conv);
+
+  const ctl = antiMod.createAntiFrustrationController({ win, doc, getLang: () => 'zh-CN', now: () => now });
+  try {
+    // 1) User wheels up near top (scrollTop = 30) -> locks at lockedTop = 30
+    vp.dispatchEvent({ type: 'wheel', deltaY: -240 });
+    vp.scrollTop = 30;
+    vp.dispatchEvent({ type: 'scroll' });
+    assert.equal(ctl.getDebugState().locked, true);
+
+    // 2) Host prepends 2500px of older messages at top & native overflow-anchor shifts scrollTop from 30 -> 2530
+    now += 300;
+    vp.scrollHeight = 4500;
+    vp.scrollTop = 2530;
+    vp.dispatchEvent({ type: 'scroll' });
+    assert.equal(vp.scrollTop, 2530, 'Top pagination scroll shift must NOT be yanked back to 30');
+    assert.equal(ctl.getDebugState().hasNewOutput, false, 'Top pagination must NOT light hasNewOutput dot');
+    assert.equal(doc.querySelector('.ag-af-new-out-dot'), null);
+
+    // 3) Even if syncScrollGuard ticks right before the scroll event, pending top shift still prevents yank-back
+    now += 300;
+    vp.scrollHeight = 7000;
+    ctl.sync();
+    vp.scrollTop = 5030;
+    vp.dispatchEvent({ type: 'scroll' });
+    assert.equal(vp.scrollTop, 5030, 'Async syncScrollGuard + scroll top shift must NOT yank scrollTop back');
+    assert.equal(ctl.getDebugState().hasNewOutput, false);
+
+    // 4) Subsequent real auto-scroll hijack at bottom (without wheel) snaps back to shifted lockedTop=5030, NOT 30
+    now += 300;
+    vp.scrollHeight = 7400;
+    vp.scrollTop = 6800;
+    vp.dispatchEvent({ type: 'scroll' });
+    assert.equal(vp.scrollTop, 5030, 'lockedTop must have advanced to 5030 so bottom hijack restores 5030');
+    assert.equal(ctl.getDebugState().hasNewOutput, true);
+  } finally {
+    ctl.destroy();
+  }
+});
