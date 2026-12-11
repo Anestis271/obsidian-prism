@@ -303,7 +303,7 @@ test('S109-2: TrajectoryJson, RPC adapter, normalizers, MetricsStore, metrics-de
   );
   assert.notEqual(mutatedReply.unchanged, true);
 
-  // 6) usage.mjs & usage-core.js prioritize responseModelFull over responseModel/modelDisplayName
+  // 6) usage.mjs normalizes slug via formatModelName (#403) while usage-core preserves raw key & coalesces on aggregateUsageRollup
   const uRows = usageRecords({
     trajectory: {
       steps: [{ type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', metadata: { createdAt: '2026-12-07T00:00:00.000Z' } }],
@@ -318,7 +318,7 @@ test('S109-2: TrajectoryJson, RPC adapter, normalizers, MetricsStore, metrics-de
       }],
     },
   }, CID);
-  assert.equal(uRows[0].model, 'claude-sonnet-4-6-20250514');
+  assert.equal(uRows[0].model, 'Claude Sonnet 4.6');
   const ucRec = usageCore.analyzeTrajectoryForUsage({
     trajectory: {
       steps: [{ type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', metadata: { createdAt: '2026-12-07T00:00:00.000Z' } }],
@@ -334,6 +334,39 @@ test('S109-2: TrajectoryJson, RPC adapter, normalizers, MetricsStore, metrics-de
     },
   }, {}, CID);
   assert.ok(ucRec.days['2026-12-07'].models['claude-sonnet-4-6-20250514']);
+  const coalesced = usageCore.aggregateUsageRollup(
+    [
+      {
+        cascadeId: 'coalesce-1',
+        stepCount: 2,
+        lastModifiedSec: 1765065600,
+        subagent: false,
+        calls: 2,
+        days: {
+          '2026-12-07': {
+            calls: 2,
+            input: 100,
+            output: 20,
+            cacheRead: 0,
+            cacheWrite: 0,
+            total: 120,
+            hours: new Array(24).fill(0),
+            models: {
+              'gemini-4-neon': { input: 60, output: 10, cacheRead: 0, cacheWrite: 0, total: 70, calls: 1 },
+              'Gemini 4 Neon': { input: 40, output: 10, cacheRead: 0, cacheWrite: 0, total: 50, calls: 1 },
+            },
+          },
+        },
+      },
+    ],
+    'all',
+    0.1,
+    false,
+    new Date('2026-12-07T12:00:00Z')
+  );
+  assert.equal(coalesced.models.length, 1);
+  assert.equal(coalesced.models[0].id, 'Gemini 4 Neon');
+  assert.equal(coalesced.models[0].tokens, 120);
 
   // 7) MetricsStore caches knownModelEnums from GetUserStatus across transports
   const tmpDir = await fs.mkdtemp(path.join(os.tmpdir(), 'prism-store-enum-'));
@@ -658,4 +691,23 @@ test('Secondary-account switch via trajectoryMetrics: missing higher-tier Gemini
     { knownModelEnums: lowerEnums, knownModelLabels: lowerLabels }
   );
   assert.equal(grayRes.routeMismatch, true, 'gray suffix must still flag routeMismatch even on secondary account');
+});
+
+test('-tiered 3-gate routing: non-fixed-tier same-family -tiered passes, while explicit tier drops, cross-family, used_claude, and canary/exp stay flagged', () => {
+  assert.equal(detectRouteMismatch({ selectedModel: null, routedModel: 'gemini-4-neon-tiered' }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon', routedModel: 'gemini-4-neon-tiered' }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon', modelEnum: 'MODEL_GEMINI_4_NEON_TIERED' }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (Default)', routedModel: 'gemini-4-carbon-tiered' }), false);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon', routedModel: 'gemini-4-neon-tiered', customMetadata: [{ key: 'used_gemini', value: 'true' }] }), false);
+
+  // Explicit fixed tier dropped to -tiered MUST still warn
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Carbon (High)', routedModel: 'gemini-4-carbon-tiered' }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon (Low)', routedModel: 'gemini-4-neon-tiered' }), true);
+
+  // Cross-family, used_claude downgrade, and gray -canary/-exp/-preview/-ab MUST still warn
+  assert.equal(detectRouteMismatch({ selectedModel: 'Claude Opus 4.6', routedModel: 'gemini-4-neon-tiered' }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon', routedModel: 'claude-sonnet-4-6', customMetadata: { used_claude: 'true' } }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon', routedModel: '', customMetadata: { used_claude: 'true' } }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon', routedModel: 'gemini-4-neon-canary' }), true);
+  assert.equal(detectRouteMismatch({ selectedModel: 'Gemini 4 Neon', routedModel: 'gemini-4-neon-exp' }), true);
 });

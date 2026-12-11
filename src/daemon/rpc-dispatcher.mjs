@@ -323,8 +323,10 @@ async function handleUsageBinding(rpc, entry, payload, executionContextId) {
     tel.beginActivity();
     try {
       const scopeKey = typeof parsed.scopeKey === 'string' ? parsed.scopeKey.trim() : '';
+      const action = parsed.action || 'fetch-batch';
       result = await tel.fetchUsageRollupBatch(parsed.items, {
-        action: parsed.action || 'fetch-batch', includeSummaries: Boolean(parsed.includeSummaries), entry,
+        action, includeSummaries: Boolean(parsed.includeSummaries), entry,
+        ...(action !== 'list-summaries' ? { cachedOnly: parsed.allowRemoteFetch !== true } : {}),
         ...(scopeKey ? { scopeKey } : {}),
       });
     } catch (err) {

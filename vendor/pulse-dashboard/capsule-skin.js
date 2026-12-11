@@ -15,8 +15,8 @@
   const WP_EVENT = 'ag-prism-wp-vars-updated';
   const WP_ATTRS = Object.freeze(['data-ag-wp-live', 'data-ag-wp-tint']);
   const OFF = Object.freeze({ on: false, sig: 'off', base: null, glow: null, hex: null, f32: null });
-  const cache = new WeakMap();
-  const isN = (v) => typeof v === 'number' && Number.isFinite(v), isS = (v) => typeof v === 'string', mx = Math.max, mn = Math.min, rd = Math.round, formatDecimal = (v, n = 1) => v.toFixed(n);
+  const cache = new WeakMap(), FN_TYPE = 'function', SPAN_TAG = 'span', WARN_ATTR = 'data-warn', CACHE_KEY = 'cache';
+  const isN = (v) => typeof v === 'number' && Number.isFinite(v), isS = (v) => typeof v === 'string', isFn = (v) => typeof v === FN_TYPE, mx = Math.max, mn = Math.min, rd = Math.round, formatDecimal = (v, n = 1) => v.toFixed(n);
   const gA = (e, k) => e?.getAttribute?.(k), sA = (e, k, v) => e?.setAttribute?.(k, String(v)), rA = (e, k) => e?.removeAttribute?.(k);
   const cl = (n) => mx(0, mn(255, rd(n)));
   const toHex = (c) => '#' + c.map((n) => cl(n).toString(16).padStart(2, '0')).join('');
@@ -43,7 +43,7 @@
   const SPECS = ['prism-0,vibrant,vibrant-hex', 'prism-1,prism-0,vibrant', 'glow-0,prism-2,prism-0', 'glow-1,prism-1', 'glow-2,prism-2'];
   const pick = (st, spec) => {
     if (!st) return null;
-    const gp = typeof st.getPropertyValue === 'function';
+    const gp = isFn(st.getPropertyValue);
     for (const k of spec.split(',')) {
       for (const sfx of k.endsWith('-hex') ? [''] : ['-rgb', '']) {
         try { const p = parseRgb(gp ? st.getPropertyValue('--ag-wp-' + k + sfx) : st['--ag-wp-' + k + sfx]); if (p) return p; } catch {}
@@ -64,8 +64,8 @@
 
     const o = SPECS.map((sp) => pick(h.style, sp));
     if (o.some((x) => !x)) {
-      const gcs = (win || d.defaultView || (typeof window !== 'undefined' ? window : null))?.getComputedStyle || (typeof getComputedStyle === 'function' ? getComputedStyle : null);
-      if (typeof gcs === 'function') {
+      const gcs = (win || d.defaultView || (typeof window !== 'undefined' ? window : null))?.getComputedStyle || (typeof getComputedStyle === FN_TYPE ? getComputedStyle : null);
+      if (isFn(gcs)) {
         try { const cs = gcs(h); for (let i = 0; i < 5; i++) if (!o[i]) o[i] = pick(cs, SPECS[i]); } catch {}
       }
     }
@@ -118,48 +118,33 @@
   const WCAP = '#context-ring{box-shadow:0 0 0 1px var(--capsule-em),0 0 8px -1px var(--capsule-tint)!important}#context-ring::after{background:' + DIAG.replace(/\$t/g, 'transparent') + ' 0 0/7px 7px,linear-gradient(90deg,var(--capsule-base),var(--capsule-tint),var(--capsule-em))!important}';
 
   const TIER_CSS = [
-    '[hidden]{display:none!important}',
-    ':host{--e:cubic-bezier(.22,1,.36,1);--pt-c:var(--pv-tint,var(--pulse-ring,#3186ff))}',
-    '.bar{transition:gap .28s var(--e)}',
-    '.bar>:is(.chip,.dot){overflow:hidden;white-space:nowrap;max-width:132px;opacity:1;transform-origin:right;transition:max-width .28s var(--e),opacity .17s ease-out,padding .28s var(--e),margin .28s var(--e),gap .28s var(--e),transform .28s var(--e),background .16s,border-color .22s,box-shadow .22s}',
-    '.bar>[data-card="cache"]{max-width:240px}',
-    '.bar>[data-card="context"]{max-width:136px}',
-    '.bar>.dot{max-width:16px}',
+    '[hidden]{display:none!important}:host{--e:cubic-bezier(.22,1,.36,1);--pt-c:var(--pv-tint,var(--pulse-ring,#3186ff))}',
+    '.bar{transition:gap .28s var(--e)}.bar>:is(.chip,.dot){overflow:hidden;white-space:nowrap;max-width:132px;opacity:1;transform-origin:right;transition:max-width .28s var(--e),opacity .17s ease-out,padding .28s var(--e),margin .28s var(--e),gap .28s var(--e),transform .28s var(--e),background .16s,border-color .22s,box-shadow .22s}',
+    '.bar>[data-card="cache"]{max-width:240px}.bar>[data-card="context"]{max-width:136px}.bar>.dot{max-width:16px}',
     ':where(.bar>.chip>*:not(.context-ring):not(svg)){overflow:hidden;white-space:nowrap;max-width:108px;flex-shrink:0;opacity:1;transform-origin:right;transition:max-width .28s var(--e),opacity .17s ease-out,margin .28s var(--e),padding .28s var(--e),transform .28s var(--e)}',
-    '.context-ring{transition:transform .28s var(--e)}',
-    '.context-ring[data-anim="1"]{will-change:transform}',
+    '.context-ring{transition:transform .28s var(--e)}.context-ring[data-anim="1"]{will-change:transform}',
     ':host(:not([data-show-tok="1"])[data-t~="1"]) :is(.cache-total,.sub-badge,[data-card="cache"] .dim,.countdown),:host([data-t~="4"]) [data-card="context"] .context-label,:host([data-t~="5"]) [data-card="context"]>:not(.context-ring){max-width:0!important;flex-shrink:1!important;opacity:0!important;margin:0!important;padding:0!important;transform:scale(.9) translateX(4px);pointer-events:none!important}',
     ':host(:not([data-show-speed="1"])[data-t~="1"]) .bar>:is([data-card="speed"],.dot),:host([data-t~="4"]) .bar>:is([data-card="speed"],[data-card="ttft"]),:host([data-t~="2"]) .bar>[data-card="cache"],:host([data-t~="3"]) .bar>:is([data-card="week"],[data-card="five"]){max-width:0!important;min-width:0!important;flex-shrink:1!important;opacity:0!important;padding:0!important;margin:0!important;gap:0!important;border:0!important;transform:scale(.9) translateX(4px);pointer-events:none!important}',
     ':host(:not([data-show-speed="1"])[data-t~="1"]) .bar>[data-card="speed"]::before,:host([data-t~="4"]) .bar>[data-card="speed"]::before,:host([data-t~="4"]) .bar>[data-card="ttft"]::before,:host([data-t~="2"]) .bar>[data-card="cache"]::before,:host([data-t~="3"]) .bar>[data-card="week"]::before,:host([data-t~="3"]) .bar>[data-card="five"]::before,:host([data-t~="3"]) .bar>[data-card="context"]::before,:host([data-no-q="1"][data-t~="1"]) .bar>[data-card="cache"]::before,:host([data-no-q="1"][data-t~="2"]) .bar>[data-card="context"]::before{opacity:0!important;content:none!important}',
-    ':host([data-t~="3"]) .bar>[data-card="context"],:host([data-no-q="1"][data-t~="1"]) .bar>[data-card="cache"],:host([data-no-q="1"][data-t~="2"]) .bar>[data-card="context"]{margin-left:0!important}',
-    ':host([data-t~="3"]) .bar{gap:0}',
+    ':host([data-t~="3"]) .bar>[data-card="context"],:host([data-no-q="1"][data-t~="1"]) .bar>[data-card="cache"],:host([data-no-q="1"][data-t~="2"]) .bar>[data-card="context"]{margin-left:0!important}:host([data-t~="3"]) .bar{gap:0}',
     ':host([data-t~="5"]) [data-card="context"]{width:28px!important;min-width:28px!important;height:28px!important;padding:0!important;gap:0!important;border-radius:999px!important;justify-content:center!important;background:color-mix(in srgb,var(--pt-c) 9%,transparent);border:1px solid color-mix(in srgb,var(--pt-c) 28%,rgba(148,163,184,.28))}',
     ':host([data-t~="5"]) [data-card="context"]:is(:hover,[aria-expanded="true"]){background:color-mix(in srgb,var(--pt-c) 17%,transparent);border-color:color-mix(in srgb,var(--pt-c) 48%,rgba(148,163,184,.4));box-shadow:0 0 10px -2px color-mix(in srgb,var(--pt-c) 45%,transparent)}',
     ':host([data-t~="5"][data-pv-wp="1"][data-pv-crit="1"]) [data-card="context"]{border-color:var(--em,var(--pt-c));box-shadow:0 0 11px -1px color-mix(in srgb,var(--pt-c) 64%,transparent)}',
     ':host([data-pv-wp="1"][data-pv-crit="1"]) .track>i{background:linear-gradient(-45deg,rgba(8,10,16,.44) 25%,transparent 25% 50%,rgba(8,10,16,.44) 50% 75%,transparent 75%) 0 0/7px 7px,linear-gradient(90deg,var(--g0),var(--pt-c),var(--em))}',
-    ':host([data-t~="5"]) .context-ring{transform:scale(1.27)}',
-    ':host(:is([data-pv-motion="off"],[data-pv-resizing="1"])) :is(.bar,.bar *){transition:none!important}',
-    '@media (prefers-reduced-motion:reduce){:host(:not([data-pv-ignore-rm="1"])) :is(.bar,.bar *){transition:none!important}}',
+    ':host([data-t~="5"]) .context-ring{transform:scale(1.27)}:host(:is([data-pv-motion="off"],[data-pv-resizing="1"])) :is(.bar,.bar *){transition:none!important}@media (prefers-reduced-motion:reduce){:host(:not([data-pv-ignore-rm="1"])) :is(.bar,.bar *){transition:none!important}}',
   ].join('');
 
   const SHADOW_BASE_CSS = [
-    ':host,*,::before,::after{box-sizing:border-box}',
-    ':host,.bar,.chip{display:inline-flex;align-items:center}',
+    ':host,*,::before,::after{box-sizing:border-box}:host,.bar,.chip{display:inline-flex;align-items:center}',
     ':host{--ch:#dae2f0db;--mu:#94a0b6b8;--f:#eef1f7;--pv-tint:#3186ff;flex:0 0 auto;position:relative;font:11px/16px Inter,system-ui,-apple-system,"Segoe UI",sans-serif;font-variant-numeric:tabular-nums;color:var(--ch);user-select:none;z-index:20}',
     ':host([data-pv-light="1"]){--ch:#1e293b;--mu:#475569;--f:#0f172a;--pv-tint:#2563eb;--pv-w1:#d97706;--pv-w2:#dc2626}',
     ':host([hidden]),.sub-badge[hidden],:host(:not([data-wide="1"]):not([data-show-tok="1"])) .sub-badge,.card[hidden],.footnote[hidden],.footnote:empty,:host([data-layout="blocked"])>.bar{display:none!important}',
     ':host([data-layout="blocked"]){position:fixed!important;left:-9999px!important;top:-9999px!important;width:0!important;height:0!important;margin:0!important;padding:0!important;overflow:hidden!important;visibility:hidden!important;pointer-events:none!important}',
-    '.bar{gap:2px;flex:none}',
-    '.bar .chip{flex:none;white-space:nowrap;gap:3.5px;height:24px;padding:0 5px;border:0;border-radius:5px;background:transparent;color:var(--ch);font:inherit;line-height:16px;font-size:11px;cursor:pointer;overflow:visible;font-variant-numeric:tabular-nums;transition:background .15s,color .15s}',
-    '.bar .chip:is(:hover,[aria-expanded="true"]){background:rgba(255,255,255,.05);color:var(--f)}',
-    ':host([data-pv-light="1"]) .bar .chip:is(:hover,[aria-expanded="true"]){background:rgba(15,23,42,.05)}',
-    '.bar .chip strong{font-weight:600}',
-    '.bar .chip[data-warn="1"] strong,dd[data-warn="1"]{color:var(--pv-w1,#f59e0b)}',
-    '.bar .chip[data-warn="2"] strong,dd[data-warn="2"]{color:var(--pv-w2,#f87171)}',
-    '.chip svg{width:12px;height:12px;stroke:currentColor;stroke-width:1.5;fill:none;opacity:.75;flex:none}',
-    '.bar .chip .dim{color:var(--mu);opacity:.66;font-size:9.5px}',
-    '.bar .chip :is([data-i18n="cache"],[data-i18n="five"],[data-i18n="week"],[data-i18n="ttft"]){opacity:.62}',
-    '.bar .chip[data-card="speed"]>span:last-child{opacity:.66;font-size:10px}',
+    '.bar{gap:2px;flex:none}.bar .chip{flex:none;white-space:nowrap;gap:3.5px;height:24px;padding:0 5px;border:0;border-radius:5px;background:transparent;color:var(--ch);font:inherit;line-height:16px;font-size:11px;cursor:pointer;overflow:visible;font-variant-numeric:tabular-nums;transition:background .15s,color .15s}',
+    '.bar .chip:is(:hover,[aria-expanded="true"]){background:rgba(255,255,255,.05);color:var(--f)}:host([data-pv-light="1"]) .bar .chip:is(:hover,[aria-expanded="true"]){background:rgba(15,23,42,.05)}',
+    '.bar .chip strong{font-weight:600}.bar .chip[data-warn="1"] strong,dd[data-warn="1"]{color:var(--pv-w1,#f59e0b)}.bar .chip[data-warn="2"] strong,dd[data-warn="2"]{color:var(--pv-w2,#f87171)}',
+    '.chip svg{width:12px;height:12px;stroke:currentColor;stroke-width:1.5;fill:none;opacity:.75;flex:none}.bar .chip .dim{color:var(--mu);opacity:.66;font-size:9.5px}',
+    '.bar .chip :is([data-i18n="cache"],[data-i18n="five"],[data-i18n="week"],[data-i18n="ttft"]){opacity:.62}.bar .chip[data-card="speed"]>span:last-child{opacity:.66;font-size:10px}',
     ':host(:not(.icons-only)) :is(.chip[data-card="speed"]>:is(svg,.rounds),.chip[data-card="cache"]>svg:first-child,.chip[data-card="context"]>.context-label){display:none!important}',
     ':host(:not(.icons-only):not([data-show-tok="1"])) .chip[data-card="cache"]>:is(.cache-total,.dim){display:none!important}',
     ':host([data-show-tok="1"]:not(.icons-only)) .bar .chip[data-card="cache"]>:is(.cache-total,.sub-badge:not([hidden])){display:inline!important}',
@@ -169,38 +154,30 @@
     ':host(:not(.icons-only)) .bar .chip:not([hidden])~.chip:not([hidden])::before{content:"\\00b7";position:absolute;left:-4px;top:50%;transform:translate(-50%,-50%);color:var(--mu);opacity:.32;pointer-events:none}',
     '.sub-badge{font-size:10px;opacity:.82;color:var(--em,var(--primary,#38bdf8));font-weight:500;margin-right:2px}',
     '.context-ring{width:11px;height:11px;border-radius:50%;background:conic-gradient(var(--pv-tint,#3186ff) var(--used-angle,36deg),rgba(148,163,184,.28) 0);display:inline-block;position:relative;flex:none}',
-    '.context-ring::after{content:"";position:absolute;inset:2.2px;border-radius:50%;background:var(--card,#141720)}',
-    ':host([data-pv-light="1"]) .context-ring::after{background:var(--card,#f8fafc)}',
+    '.context-ring::after{content:"";position:absolute;inset:2.2px;border-radius:50%;background:var(--card,#141720)}:host([data-pv-light="1"]) .context-ring::after{background:var(--card,#f8fafc)}',
     '.card{position:absolute;right:0;left:auto;bottom:calc(100% + 10px);width:min(304px,calc(100vw - 24px));padding:12px 13px;border-radius:10px;border:1px solid rgba(148,163,184,.22);background:var(--card,#12151ef5);color:var(--foreground,#eef1f7);box-shadow:0 16px 40px rgba(0,0,0,.36);z-index:9999}',
-    '.card::after{content:"";position:absolute;left:0;right:0;top:100%;height:12px}',
-    ':host([data-t~="4"]) .card{right:-84px;width:min(296px,calc(100vw - 32px))}',
-    '.heading{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:600;margin-bottom:6px}',
-    '.heading>span:first-child{white-space:nowrap}',
-    '#context-summary{display:block;font-size:13px;font-weight:600;margin-bottom:2px}',
-    '#context-tokens{margin:0 0 8px;font-size:11px;opacity:.76}',
-    '.track{height:5px;border-radius:999px;background:rgba(148,163,184,.18);overflow:hidden;margin:6px 0 10px}',
-    '.track>i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--g0,#2563eb),var(--pv-tint,#38bdf8))}',
-    'dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0;font-size:11px}',
-    'dt{opacity:.64}',
-    'dd{margin:0;text-align:right;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}',
-    '.footnote{margin:6px 0 0;font-size:10px;opacity:.58}',
+    '.card::after{content:"";position:absolute;left:0;right:0;top:100%;height:12px}:host([data-t~="4"]) .card{right:-84px;width:min(296px,calc(100vw - 32px))}',
+    '.heading{display:flex;align-items:center;justify-content:space-between;gap:6px;font-size:11px;font-weight:600;margin-bottom:6px}.heading>span:first-child{white-space:nowrap}',
+    '#context-summary{display:block;font-size:13px;font-weight:600;margin-bottom:2px}#context-tokens{margin:0 0 8px;font-size:11px;opacity:.76}',
+    '.track{height:5px;border-radius:999px;background:rgba(148,163,184,.18);overflow:hidden;margin:6px 0 10px}.track>i{display:block;height:100%;width:0%;border-radius:999px;background:linear-gradient(90deg,var(--g0,#2563eb),var(--pv-tint,#38bdf8))}',
+    'dl{display:grid;grid-template-columns:auto 1fr;gap:4px 10px;margin:8px 0;font-size:11px}dt{opacity:.64}dd{margin:0;text-align:right;font-weight:500;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}.footnote{margin:6px 0 0;font-size:10px;opacity:.58}',
   ].join('');
 
   const RM_CSS = '.route-mm{color:#f59e0b;background:rgba(245,158,11,.15);border:1px solid rgba(245,158,11,.36);border-radius:4px;padding:0 3px;margin-left:2px;font:600 9.5px/1.25 var(--ui,inherit);display:inline-flex;align-items:center;flex:none}:host([data-pv-light="1"]) .route-mm{color:#b45309;background:rgba(217,119,6,.12);border-color:rgba(180,83,9,.32)}.route-mm[hidden]{display:none!important}#context-model[data-mismatch="1"]{color:var(--wn,#f59e0b)}:host([data-pv-light="1"]) #context-model[data-mismatch="1"]{color:var(--pv-w1,#b45309)}';
   const SHADOW_CSS = SHADOW_BASE_CSS + RM_CSS + TIER_CSS;
 
   const FB_ROWS = {
-    'zh-CN': '缓存|吞吐速率|首字延迟|最近速率|上下文窗口|当前模型|已用|剩余|代理|5h|周|5h 配额|周配额|累计',
-    'zh-TW': '快取|吞吐速率|首字延遲|最近速率|上下文視窗|目前模型|已用|剩餘|代理|5h|週|5h 額度|週額度|累計',
-    en: 'Cache|Throughput|TTFT|Latest Rate|Context Window|Active Model|used|free| sub|5h|Wk|5h Quota|Weekly Quota|avg',
-    ja: 'キャッシュ|スループット|初回応答|最新速度|コンテキスト|現在のモデル|使用|残り| サブ|5h|週|5h 枠|週間枠|累計',
-    ko: '캐시|처리 속도|첫 토큰 지연|최근 속도|컨텍스트 창|현재 모델|사용|여유| 서브|5h|주|5h 할당|주간 할당|누적',
-    es: 'Caché|Rendimiento|TTFT|Velocidad rec.|Ventana de ctx|Modelo activo|usado|libre| sub|5h|Sem|Cuota 5h|Cuota sem.|acum.',
-    fr: 'Cache|Débit|TTFT|Dernier débit|Fenêtre ctx|Modèle actif|utilisé|libre| sous|5h|Heb|Quota 5h|Quota hebdo|cum.',
-    de: 'Cache|Durchsatz|TTFT|Akt. Rate|Kontextfenster|Aktives Modell|belegt|frei| Sub|5h|W|5h-Kontingent|Wochenkontingent|ges.',
-    tr: 'Önbellek|Verim|TTFT|Son Hız|Bağlam|Aktif Model|dolu|boş| alt|5h|Hf|5s Kota|Haftalık Kota|ort.',
-    vi: 'Cache|Thông lượng|TTFT|Tốc độ gần nhất|Khung ngữ cảnh|Mô hình chạy|đã dùng|trống| phụ|5h|Tuần|Quota 5h|Quota tuần|TB',
-    'pt-BR': 'Cache|Vazão|TTFT|Taxa recente|Janela de ctx|Modelo ativo|usado|livre| sub|5h|Sem|Cota 5h|Cota sem.|méd.',
+    'zh-CN': '缓存|吞吐速率|首字延迟|最近速率|上下文窗口|当前模型|已用|剩余|代理|5h|周|5h 配额|周配额|累计|当前使用本地 Gemini API Key',
+    'zh-TW': '快取|吞吐速率|首字延遲|最近速率|上下文視窗|目前模型|已用|剩餘|代理|5h|週|5h 額度|週額度|累計|目前使用本機 Gemini API Key',
+    en: 'Cache|Throughput|TTFT|Latest Rate|Context Window|Active Model|used|free| sub|5h|Wk|5h Quota|Weekly Quota|avg|Using local Gemini API Key',
+    ja: 'キャッシュ|スループット|初回応答|最新速度|コンテキスト|現在のモデル|使用|残り| サブ|5h|週|5h 枠|週間枠|累計|ローカル Gemini API Key を使用中',
+    ko: '캐시|처리 속도|첫 토큰 지연|최근 속도|컨텍스트 창|현재 모델|사용|여유| 서브|5h|주|5h 할당|주간 할당|누적|로컬 Gemini API Key 사용 중',
+    es: 'Caché|Rendimiento|TTFT|Velocidad rec.|Ventana de ctx|Modelo activo|usado|libre| sub|5h|Sem|Cuota 5h|Cuota sem.|acum.|Usando API Key local de Gemini',
+    fr: 'Cache|Débit|TTFT|Dernier débit|Fenêtre ctx|Modèle actif|utilisé|libre| sous|5h|Heb|Quota 5h|Quota hebdo|cum.|Clé API Gemini locale active',
+    de: 'Cache|Durchsatz|TTFT|Akt. Rate|Kontextfenster|Aktives Modell|belegt|frei| Sub|5h|W|5h-Kontingent|Wochenkontingent|ges.|Lokaler Gemini-API-Key aktiv',
+    tr: 'Önbellek|Verim|TTFT|Son Hız|Bağlam|Aktif Model|dolu|boş| alt|5h|Hf|5s Kota|Haftalık Kota|ort.|Yerel Gemini API Key etkin',
+    vi: 'Cache|Thông lượng|TTFT|Tốc độ gần nhất|Khung ngữ cảnh|Mô hình chạy|đã dùng|trống| phụ|5h|Tuần|Quota 5h|Quota tuần|TB|Đang dùng Gemini API Key cục bộ',
+    'pt-BR': 'Cache|Vazão|TTFT|Taxa recente|Janela de ctx|Modelo ativo|usado|livre| sub|5h|Sem|Cota 5h|Cota sem.|méd.|Usando API Key local do Gemini',
   };
 
   const FB_I18N = Object.fromEntries(
@@ -208,7 +185,7 @@
       const r = s.split('|');
       return [lk, {
         cache: r[0], speedHeading: r[1], ttft: r[2], latestRate: r[3], ctxHeading: r[4], curModel: r[5],
-        fiveShort: r[9], weekShort: r[10], fiveQuota: r[11], weekQuota: r[12], cum: r[13],
+        fiveShort: r[9], weekShort: r[10], fiveQuota: r[11], weekQuota: r[12], cum: r[13], apiKeyHint: r[14],
         summary: (p, rem) => `${p}% ${r[6]} · ${rem}% ${r[7]}`,
         agents: (n) => `${n}${r[8]}`,
       }];
@@ -240,11 +217,11 @@
   const HIST_SYM = Symbol.for('agPrism.historyHook');
   function hookHistory(w, fn) {
     const h = w?.history, P = 'pushState', R = 'replaceState', ps = h?.[P], rs = h?.[R];
-    if (!h || (typeof ps !== 'function' && typeof rs !== 'function')) return null;
+    if (!h || (!isFn(ps) && !isFn(rs))) return null;
     let hk = w[HIST_SYM];
-    const ok = hk && (typeof ps !== 'function' || ps === hk.wrapPush) && (typeof rs !== 'function' || rs === hk.wrapReplace);
+    const ok = hk && (!isFn(ps) || ps === hk.wrapPush) && (!isFn(rs) || rs === hk.wrapReplace);
     if (!ok) {
-      const oP = typeof ps === 'function' ? ps : null, oR = typeof rs === 'function' ? rs : null;
+      const oP = isFn(ps) ? ps : null, oR = isFn(rs) ? rs : null;
       const em = () => { for (const cb of [...hk.listeners]) try { cb(); } catch {} };
       const mkW = (o) => function () { const r = o.apply(this, arguments); em(); return r; };
       hk = { origPush: oP, origReplace: oR, wrapPush: oP ? mkW(oP) : null, wrapReplace: oR ? mkW(oR) : null, listeners: new Set() };
@@ -269,7 +246,7 @@
   const sOpt = (e, k, v) => (v ? sA(e, k, v) : rA(e, k));
   const routeTip = (rm, sm, me, fb = '—') => ((rm || sm || me) ? `Selected: ${sm || fb} | Routed: ${rm || fb}${me ? ` (${me})` : ''}` : '');
   const sT = (e, v) => { const s = String(v); if (e && e.textContent !== s) e.textContent = s; };
-  const wLvl = (e, r) => (r <= 0.15 ? sA(e, 'data-warn', '2') : r <= 0.35 ? sA(e, 'data-warn', '1') : rA(e, 'data-warn'));
+  const wLvl = (e, r) => (r <= 0.15 ? sA(e, WARN_ATTR, '2') : r <= 0.35 ? sA(e, WARN_ATTR, '1') : rA(e, WARN_ATTR));
   const fmtTok = (n) => (!isN(n) || n < 0 ? '—' : n >= 1e6 ? `${formatDecimal(n / 1e6).replace(/\.0$/, '')}M` : n >= 1e3 ? `${rd(n / 1e3)}K` : String(rd(n)));
   const qRt = (r) => { const ms = typeof r === 'number' ? (r > 1e11 ? r : r * 1e3) : Date.parse(r || ''); return isN(ms) ? ms : NaN; };
   const qEta = (r) => {
@@ -359,24 +336,24 @@
   }
   function createFallbackDom(doc, hostAttrs, str) {
     const E = (t, a, k) => mkFbEl(doc, t, a, k), host = E('div', hostAttrs);
-    if (typeof host.attachShadow !== 'function') return null;
+    if (!isFn(host.attachShadow)) return null;
     const sr = host.attachShadow({ mode: 'open' }), DI = 'data-i18n', FBI = 'data-fb-i18n', C2 = 'context-';
     sr.appendChild(E('style', { text: SHADOW_CSS }));
     const S0 = (id) => E('strong', { id, text: '—' });
     const btn = (c, k, ex) => E('button', { type: 'button', cls: 'chip', 'data-card': c, 'aria-expanded': 'false', ...ex }, k);
     const dl = (rs) => E('dl', null, rs.flatMap(([k, id]) => [E('dt', { [FBI]: k, text: str[k] }), E('dd', { id, text: '—' })]));
-    const qC = (k, k2, id) => btn(k, [E('span', { [DI]: k, [FBI]: k2, text: str[k2] }), S0(id)], { hidden: true });
+    const qC = (k, k2, id) => btn(k, [E(SPAN_TAG, { [DI]: k, [FBI]: k2, text: str[k2] }), S0(id)], { hidden: true });
     const fC = qC('five', 'fiveShort', 'five-balance'), wC = qC('week', 'weekShort', 'week-balance');
-    const sC = btn('speed', [E('span', { cls: 'rounds dim', id: 'rounds', text: '—' }), S0('tps'), E('span', { cls: 'dim', text: 'tok/s' })]);
-    const tC = btn('ttft', [E('span', { [DI]: 'ttft', text: 'TTFT' }), S0('ttft-val')], { hidden: true });
-    const cC = btn('cache', [E('span', { cls: 'cache-total', id: 'cache-total', text: '—' }), E('span', { cls: 'sub-badge', id: 'subagent-badge', hidden: true, text: '' }), E('span', { cls: 'dim', text: '·' }), E('span', { [DI]: 'cache', [FBI]: 'cache', text: str.cache }), S0('cache-rate')]);
-    const xC = btn('context', [E('span', { cls: C2 + 'ring', id: C2 + 'ring' }), E('span', { cls: C2 + 'label dim', [DI]: 'contextShort', text: 'Ctx' }), S0(C2 + 'percent'), E('span', { cls: 'route-mm', id: C2 + 'route-mm', hidden: true, 'aria-hidden': 'true', text: '\u26a1' })]);
-    const sD = E('section', { cls: 'card', id: 'speed-card', hidden: true }, [E('div', { cls: 'heading' }, [E('span', { [FBI]: 'speedHeading', text: str.speedHeading })]), dl([['ttft', 'ttft'], ['latestRate', 'latest-rate']])]);
+    const sC = btn('speed', [E(SPAN_TAG, { cls: 'rounds dim', id: 'rounds', text: '—' }), S0('tps'), E(SPAN_TAG, { cls: 'dim', text: 'tok/s' })]);
+    const tC = btn('ttft', [E(SPAN_TAG, { [DI]: 'ttft', text: 'TTFT' }), S0('ttft-val')], { hidden: true });
+    const cC = btn(CACHE_KEY, [E(SPAN_TAG, { cls: 'cache-total', id: 'cache-total', text: '—' }), E(SPAN_TAG, { cls: 'sub-badge', id: 'subagent-badge', hidden: true, text: '' }), E(SPAN_TAG, { cls: 'dim', text: '·' }), E(SPAN_TAG, { [DI]: CACHE_KEY, [FBI]: CACHE_KEY, text: str.cache }), S0('cache-rate')]);
+    const xC = btn('context', [E(SPAN_TAG, { cls: C2 + 'ring', id: C2 + 'ring' }), E(SPAN_TAG, { cls: C2 + 'label dim', [DI]: 'contextShort', text: 'Ctx' }), S0(C2 + 'percent'), E(SPAN_TAG, { cls: 'route-mm', id: C2 + 'route-mm', hidden: true, 'aria-hidden': 'true', text: '\u26a1' })]);
+    const sD = E('section', { cls: 'card', id: 'speed-card', hidden: true }, [E('div', { cls: 'heading' }, [E(SPAN_TAG, { [FBI]: 'speedHeading', text: str.speedHeading })]), dl([['ttft', 'ttft'], ['latestRate', 'latest-rate']])]);
     const xD = E('section', { cls: 'card ' + C2 + 'card', id: C2 + 'card', hidden: true }, [
-      E('div', { cls: 'heading' }, [E('span', { [FBI]: 'ctxHeading', text: str.ctxHeading })]),
+      E('div', { cls: 'heading' }, [E(SPAN_TAG, { [FBI]: 'ctxHeading', text: str.ctxHeading })]),
       S0(C2 + 'summary'), E('p', { id: C2 + 'tokens', text: '—' }),
       E('div', { cls: 'track', id: C2 + 'track' }, [E('i', { id: C2 + 'fill' })]),
-      dl([['curModel', C2 + 'model'], ['fiveQuota', C2 + 'five-quota'], ['weekQuota', C2 + 'week-quota'], ['speedHeading', C2 + 'speed'], ['cache', C2 + 'cache']]),
+      dl([['curModel', C2 + 'model'], ['fiveQuota', C2 + 'five-quota'], ['weekQuota', C2 + 'week-quota'], ['speedHeading', C2 + 'speed'], [CACHE_KEY, C2 + CACHE_KEY]]),
       E('p', { cls: 'footnote', id: C2 + 'note', hidden: true }),
     ]);
     [E('div', { cls: 'bar' }, [fC, wC, sC, tC, cC, xC]), sD, xD].forEach((n) => sr.appendChild(n));
@@ -390,8 +367,8 @@
     const mT = ctx.maxTokens > 0 ? ctx.maxTokens : null, uT = isN(ctx.usedTokens) ? ctx.usedTokens : null;
     const uf = isN(ctx.usedFraction) ? mx(0, mn(1, ctx.usedFraction)) : (uT !== null && mT ? mn(1, uT / mT) : null);
     const uT0 = uT ?? (uf != null && mT ? rd(uf * mT) : null), pct = uf != null ? rd(uf * 100) : null;
-    const okS = (v) => (isS(v) && (v = v.trim()) && v !== '—' ? v : '');
-    const rm = okS(ctx.routedModel) || okS(sp.routedModel), sm = okS(ctx.selectedModel) || okS(sp.selectedModel), me = okS(ctx.modelEnum) || okS(sp.modelEnum);
+    const okS = (v) => (isS(v) && (v = v.trim()) && v !== '—' ? v : ''), f = (k) => okS(ctx[k]) || okS(sp[k]);
+    const rm = f('routedModel'), sm = f('selectedModel'), me = f('modelEnum');
     const mm = ctx.routeMismatch === true || sp.routeMismatch === true;
     const ca = sp.cache, qModel = okS(ctx.model) || okS(sp.model) || sm || rm || '—', dModel = rm || sm || qModel, subs = Number(sp.taskUsage?.subagents || 0);
     const rTip = routeTip(rm, sm, me, qModel);
@@ -422,8 +399,8 @@
     sOpt(mEl, 'data-mismatch', mm && rm && '1'); sOpt(mEl, 'title', rTip);
     if (mmEl) { mmEl.hidden = !mm; sOpt(mmEl, 'title', mm && rTip); }
     if (it.xC) { sOpt(it.xC, 'data-route-mismatch', mm && '1'); sOpt(it.xC, 'title', mm && !cardOpen && rTip); }
-    const nE = gE(C2 + 'note');
-    if (nE) { nE.hidden = true; if (nE.textContent) nE.textContent = ''; }
+    const nE = gE(C2 + 'note'), isAk = sn?.isUsingLocalGeminiApiKey === true;
+    if (nE) { nE.hidden = !isAk; sT(nE, isAk ? (str.apiKeyHint || 'Using local Gemini API Key') : ''); sOpt(nE, 'data-ag-ak', isAk && '1'); }
     const fl = gE(C2 + 'fill');
     if (fl?.style) fl.style.width = (pct ?? 0) + '%';
     gE(C2 + 'ring')?.style?.setProperty?.('--used-angle', rd((uf || 0) * 360) + 'deg');
@@ -439,8 +416,8 @@
     for (const [chip, id, qId, w0, lbl, vis] of [[it.fC, 'five-balance', C2 + 'five-quota', w5, str.fiveShort, s5], [it.wC, 'week-balance', C2 + 'week-quota', wW, str.weekShort, sW]]) {
       const qEl = gE(qId);
       if (!w0) {
-        if (chip) { chip.hidden = true; rA(chip, 'data-warn'); rA(chip, 'aria-label'); rA(chip, 'title'); sT(gE(id), '—'); }
-        if (qEl) { sT(qEl, '—'); rA(qEl, 'data-warn'); }
+        if (chip) { chip.hidden = true; rA(chip, WARN_ATTR); rA(chip, 'aria-label'); rA(chip, 'title'); sT(gE(id), '—'); }
+        if (qEl) { sT(qEl, '—'); rA(qEl, WARN_ATTR); }
         continue;
       }
       const p = rd(w0.r * 100), e = qEta(w0.t), lb = `${gn ? gn + ' · ' : ''}${lbl} ${p}%${e ? ` (${e})` : ''}`;
@@ -455,8 +432,8 @@
     const sF = tf ? `TTFT ${tf}` : '';
     sT(gE(C2 + 'speed'), sR && sF ? `${sR} · ${sF}` : sR || sF || '—');
     const cH = hitPctText ? (hS ? `${hitPctText} (${str.cum} ${formatDecimal(ch * 100)}%)` : hitPctText) : '';
-    sT(gE(C2 + 'cache'), cH && subagentLabel ? `${cH} · ${subagentLabel}` : cH || subagentLabel || '—');
-    for (const el of [it.cC, gE(C2 + 'cache')]) sOpt(el, 'data-warn', hB);
+    sT(gE(C2 + CACHE_KEY), cH && subagentLabel ? `${cH} · ${subagentLabel}` : cH || subagentLabel || '—');
+    for (const el of [it.cC, gE(C2 + CACHE_KEY)]) sOpt(el, WARN_ATTR, hB);
     return { s5, sW };
   }
 
@@ -520,7 +497,7 @@
     parseRgb, isWpActive, invalidateWpCache, readWpVialState, palette, hostPal, bindWp, isDark,
     createStaticSkins, resolveTelemetrySkinAssets, syncHostSkin, hookHistory,
     syncExtBarHide,
-    qKind, chooseQuotaGroupFallback, resolveQuotaGroup, fmtTok, routeTip,
+    qKind, chooseQuotaGroupFallback, resolveQuotaGroup, qRt, qEta, qWin, fmtTok, routeTip,
     clearCardFit, fitCardPopup, applyFbLabels, createFallbackDom, paintFallbackDom,
   };
 });

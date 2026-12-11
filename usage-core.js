@@ -214,6 +214,27 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
   const durSec = (d) => (!d ? 0 : isObj(d) ? toNum(d.seconds) + toNum(d.nanos) / 1e9 : toNum(d));
   const tsSec = (ts) => (!ts ? 0 : isS(ts) ? (fin(Date.parse(ts)) ? Date.parse(ts) / 1000 : toNum(ts)) : durSec(ts));
   const Q_IDX = { exhaust: 5, tight: 6, ok: 7, idle: 8 };
+  const ROLLUP_ALIAS = { model_placeholder_m318: 'Gemini 3.8 Flash (High)', model_placeholder_m319: 'Gemini 3.8 Flash (Medium)', model_placeholder_m320: 'Gemini 3.8 Flash (Low)', model_placeholder_m35: 'Claude Sonnet 4.6 (Thinking)', model_placeholder_m26: 'Claude Opus 4.6 (Thinking)', model_openai_gpt_oss_120b_medium: 'GPT-OSS 120B (Medium)' };
+  const capW = (w) => (w ? w[0].toUpperCase() + w.slice(1).toLowerCase() : '');
+  const fmtEff = (e) => (!e || e === 'n' || e === 'tiered' ? '' : e === 'xhigh' ? 'XHigh' : e === 'extra-high' ? 'Extra High' : capW(e));
+  const normRollupModel = (raw) => {
+    if (!isS(raw) || !raw) return S(raw || 'Unknown');
+    const t = raw.trim();
+    if (!t) return 'Unknown';
+    const al = ROLLUP_ALIAS[t.toLowerCase()];
+    if (al) return al;
+    const cl = t.replace(/\s*\[\s*\d+(?:\.\d+)?\s*[km](?:-context)?\s*\]/ig, '').trim();
+    const n = cl.toLowerCase().replace(/^model[-_]+(?!placeholder)/, '').replace(/(\d)[._-](\d)/g, '$1.$2').replace(/[\s()_]+/g, '-').replace(/-+$/, '');
+    let m = n.match(/^gemini-(3(?:\.\d+)?|2\.5)-(flash-lite|flash|pro|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|tiered))?$/);
+    if (m) { const f = m[2].split('-').map(capW).join(' '), e = fmtEff(m[3]); return `Gemini ${m[1]} ${f}${e ? ` (${e})` : ''}`; }
+    m = n.match(/^gemini-4-(neon|carbon|argon|hydrogen|pro|flash|ultra|lite)(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|tiered))?$/);
+    if (m) { const e = fmtEff(m[2]); return `Gemini 4 ${capW(m[1])}${e ? ` (${e})` : ''}`; }
+    m = n.match(/^gemini-4(?:\.\d+)?(?:-(n|xhigh|extra-high|extra|high|medium|low|thinking|tiered))?$/);
+    if (m) { const e = fmtEff(m[1]); return `Gemini 4${e ? ` (${e})` : ''}`; }
+    m = n.match(/^claude-(sonnet|opus|haiku)-(\d+(?:\.\d+)?)(?:-(thinking|extra-high|xhigh|high|medium|low|max))?(?:-\d{8})?$/);
+    if (m) { const e = fmtEff(m[3]); return `Claude ${capW(m[1])} ${m[2]}${e ? ` (${e})` : ''}`; }
+    return t;
+  };
 
   return {
     HOME_CHART_DAYS: 30, HOME_MODEL_ROWS: 6, HOME_RANGES, HOME_BOOKS,
@@ -308,7 +329,7 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
           if (wsE && okR) { wsE.tokens += dT; if (!isS0 && (dT > 0 || dC > 0)) isC ? (!hitW && (wsE.c += cN, hitW = true)) : wsE.s.add(rid); }
           if (!okW) continue;
           dTot[dk] = (dTot[dk] || 0) + dT;
-          if (day.models) { const dm = dMod[dk] ||= {}; for (const mId in day.models) dm[mId] = (dm[mId] || 0) + toNum(day.models[mId].total); }
+          if (day.models) { const dm = dMod[dk] ||= {}; for (const mId in day.models) { const nm = normRollupModel(mId); dm[nm] = (dm[nm] || 0) + toNum(day.models[mId].total); } }
           if (!okR) continue;
           if (dT > 0 || dC > 0) { if (dk !== '1970-01-01') actD.add(dk); if (!hitS) { hitS = true; if (isS0) bump(3); else { bump(0); if (!isA0) bump(1); } } }
           totT += dT;
@@ -319,11 +340,11 @@ losttime|1647000|追忆似水年华|追憶似水年華|失われた時を求め�
           totCR += dCR;
           addHrs(hrs, day.hours);
           for (const mId in day.models || {}) {
-            const md = day.models[mId], en = mTot[mId] ||= { id: mId, ...mkMod(), tokens: 0, subagentTokens: 0, s: new Set(), c: 0 }, mt = toNum(md.total);
+            const md = day.models[mId], nm = normRollupModel(mId), en = mTot[nm] ||= { id: nm, ...mkMod(), tokens: 0, subagentTokens: 0, s: new Set(), c: 0 }, mt = toNum(md.total);
             for (const k of M_KEYS) if (k !== 'total') en[k] += toNum(md[k]);
             en.tokens += mt;
             if (isS0) en.subagentTokens += mt;
-            else if (cMod) { if (!cMod.has(mId)) { cMod.add(mId); en.c += cN; } }
+            else if (cMod) { if (!cMod.has(nm)) { cMod.add(nm); en.c += cN; } }
             else en.s.add(rid);
           }
         }

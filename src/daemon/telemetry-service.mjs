@@ -489,6 +489,16 @@ export async function fetchUsageRollupBatch(tel, rawItems, opts = {}) {
         Array.isArray(item.workspaces) && item.workspaces.length ? item.workspaces : backendSum?.workspaces || [];
       const gmOffset = Math.max(0, Math.floor(Number(item.gmOffset || 0)));
       const diskHit = diskCache.get(lowId) || null;
+      if (opts?.cachedOnly === true) {
+        if (diskHit?.record?.days && !(isForkConv && !diskHit.forkSliced)) {
+          const cleanHitRec = sanitizeUsageRecord(id, diskHit.record);
+          records.push({
+            id, mode: 'full', subagent: isForkConv ? false : Boolean(cleanHitRec.subagent || effSubagent),
+            ...(effParentId ? { parentId: effParentId } : {}), ...(workspace ? { workspace } : {}), record: cleanHitRec,
+          });
+        }
+        continue;
+      }
       const needsWsHeal = Boolean(
         !hasRpcSum && diskHit && !diskHit.wsResolved && hasRealUsageRecord(diskHit.record) &&
           !String(diskHit.record?.workspace || '').trim() && !workspace

@@ -6,7 +6,7 @@ import crypto from 'node:crypto';
 import { RENDERER_FORK_HELPERS_SRC } from './ephemeral-fork.mjs';
 
 const GUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const ALLOWED_METHODS = new Set(['Probe', 'PeekContextState', 'CheckHostIdleState', 'GetUserStatus', 'RetrieveUserQuotaSummary', 'GetAllCascadeTrajectories', 'GetCascadeTrajectory']);
+const ALLOWED_METHODS = new Set(['Probe', 'PeekContextState', 'CheckHostIdleState', 'GetUserStatus', 'GetAllCascadeTrajectories', 'GetCascadeTrajectory']);
 
 export {
   protoTimestampToIso,
@@ -41,9 +41,6 @@ function buildRendererRpcParams(method, body = {}) {
       if (Number.isInteger(lsc) && lsc >= 0 && lsc <= 1000000) safeParams.lastStepCount = lsc;
       if (typeof body?.lastStepSig === 'string' && body.lastStepSig.length > 0 && body.lastStepSig.length <= 512) safeParams.lastStepSig = body.lastStepSig;
     }
-  } else if (method === 'RetrieveUserQuotaSummary') {
-    safeParams.forceRefresh = body?.forceRefresh === true;
-    if (body?.remote === true) safeParams.remote = true;
   } else if (method === 'GetAllCascadeTrajectories') {
     const rawMax = Number(body?.maxEntries);
     if (Number.isInteger(rawMax) && rawMax >= 1 && rawMax <= 4096) safeParams.maxEntries = rawMax;
@@ -129,59 +126,6 @@ const findFiberMatch = (root, match) => {
     if (f.sibling) q.push(f.sibling);
   }
   return null;
-};
-const getQuotaSvcCache = () => {
-  if (!g || typeof WeakMap !== 'function') return null;
-  if (g.__agPrismQuotaSvcCache instanceof WeakMap) return g.__agPrismQuotaSvcCache;
-  try {
-    const m = new WeakMap();
-    Object.defineProperty(g, '__agPrismQuotaSvcCache', { value: m, configurable: true, writable: true, enumerable: false });
-    return m;
-  } catch { return null; }
-};
-const isFiberAttachedToProvider = (fiber, activeLs) => {
-  if (!fiber) return false;
-  let cur = fiber;
-  for (let depth = 0; cur && depth < 60; depth += 1) {
-    const val = cur.memoizedProps && cur.memoizedProps.value;
-    if (isLs(val)) return val === activeLs;
-    const parent = cur.return;
-    if (!parent) return false;
-    let c = parent.child;
-    let foundChild = false;
-    for (let s = 0; c && s < 64; s += 1, c = c.sibling) {
-      if (c === cur) { foundChild = true; break; }
-    }
-    if (!foundChild) return false;
-    cur = parent;
-  }
-  return false;
-};
-// Antigravity 2.39+ exposes retrieveUserQuotaSummary on core.cloudCodeService rather than the LS wrapper.
-const findHostQuotaService = (activeLs) => {
-  const root = rendererFiberRoot();
-  if (!root) return null;
-  const cache = getQuotaSvcCache();
-  const cached = cache && activeLs && typeof activeLs === 'object' ? cache.get(activeLs) : null;
-  if (cached && cached.root === root) {
-    const svc = cached.fiber?.memoizedProps?.value?.core?.cloudCodeService;
-    if (typeof svc?.retrieveUserQuotaSummary === 'function' && isFiberAttachedToProvider(cached.fiber, activeLs)) {
-      return svc;
-    }
-  }
-  const hit = findFiberMatch(root, (fiber) => {
-    const svc = fiber.memoizedProps?.value?.core?.cloudCodeService;
-    if (typeof svc?.retrieveUserQuotaSummary !== 'function') return null;
-    for (let provider = fiber, depth = 0; provider && depth < 60; provider = provider.return, depth += 1) {
-      const val = provider.memoizedProps && provider.memoizedProps.value;
-      if (isLs(val)) return val === activeLs ? { fiber, svc } : null;
-    }
-    return null;
-  });
-  if (hit && cache && activeLs && typeof activeLs === 'object') {
-    try { cache.set(activeLs, { root, fiber: hit.fiber }); } catch {}
-  }
-  return hit ? hit.svc : null;
 };
 let usedCache = false;
 const findLs = (forceRescan = false) => {
@@ -729,6 +673,7 @@ const execWithLs = async (activeLs, retry = false) => {
         userStatus: {
           email: typeof us.email === 'string' ? us.email : undefined,
           name: typeof us.name === 'string' ? us.name : undefined,
+          ...(typeof us.isUsingLocalGeminiApiKey === 'boolean' ? { isUsingLocalGeminiApiKey: us.isUsingLocalGeminiApiKey } : {}),
           cascadeModelConfigData: {
             clientModelConfigs: cfgs.slice(0, 256).map((c) => ({
               label: c && c.label,
@@ -744,38 +689,6 @@ const execWithLs = async (activeLs, retry = false) => {
         },
       },
     };
-  }
-  if (params.method === 'RetrieveUserQuotaSummary') {
-    const forceRefresh = !retry && params.forceRefresh === true;
-    let r;
-    if (typeof activeLs?.retrieveUserQuotaSummary === 'function') {
-      r = await activeLs.retrieveUserQuotaSummary(forceRefresh ? { forceRefresh: true } : {});
-    } else if (activeLs?.cloudCodeService && typeof activeLs.cloudCodeService.retrieveUserQuotaSummary === 'function') {
-      r = await activeLs.cloudCodeService.retrieveUserQuotaSummary(forceRefresh ? { forceRefresh: true } : {});
-    } else {
-      const service = isRemoteWin ? null : findHostQuotaService(activeLs);
-      if (!service) {
-        return { ok: false, error: 'renderer_quota_summary_unavailable', nonTransport: true };
-      }
-      r = await service.retrieveUserQuotaSummary(forceRefresh);
-    }
-    const root = (r && r.response) || r || {};
-    const groups = Array.isArray(root.groups) ? root.groups.map((g) => ({
-      displayName: g && g.displayName,
-      description: g && g.description,
-      buckets: Array.isArray(g && g.buckets) ? g.buckets.map((b) => ({
-        bucketId: b && b.bucketId,
-        displayName: b && b.displayName,
-        description: b && b.description,
-        window: b && b.window,
-        disabled: Boolean(b && b.disabled),
-        remaining: b && b.remaining ? { case: b.remaining.case, value: b.remaining.value !== undefined ? numVal(b.remaining.value) : undefined } : undefined,
-        remainingFraction: b && b.remainingFraction,
-        remainingAmount: b && b.remainingAmount !== undefined ? numStr(b.remainingAmount) : undefined,
-        resetTime: ts(b && b.resetTime),
-      })) : [],
-    })) : [];
-    return { ok: true, data: { response: { groups } } };
   }
   if (params.method === 'GetAllCascadeTrajectories') {
     const maxEntries = Number.isInteger(params.maxEntries) && params.maxEntries >= 1 && params.maxEntries <= 4096 ? params.maxEntries : 1024;

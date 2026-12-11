@@ -190,6 +190,7 @@ export function normalizeRendererUserStatus(raw) {
     userStatus: {
       email: typeof us.email === 'string' ? us.email : undefined,
       name: typeof us.name === 'string' ? us.name : undefined,
+      ...(typeof us.isUsingLocalGeminiApiKey === 'boolean' ? { isUsingLocalGeminiApiKey: us.isUsingLocalGeminiApiKey } : {}),
       cascadeModelConfigData: { clientModelConfigs: configs },
     },
   };

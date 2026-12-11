@@ -2,10 +2,19 @@
 (function(R,F){const A=F(R);if(R)R.__agCsTelemetrySpeedCard=A;if(typeof window!=="undefined"&&window&&window!==R)window.__agCsTelemetrySpeedCard=A;if(typeof module==="object"&&module.exports)module.exports=A})(typeof globalThis!=="undefined"?globalThis:typeof window!=="undefined"?window:this,function(G){"use strict";
 const SPEED_CARD_ATTR="data-ag-cs-telemetry-speed-card",METRIC_KEYS=Object.freeze(["auto","five","week","speed","ttft","cache","tokens","context"]),MS=new Set(METRIC_KEYS),EX=[["winTps","speed-win-tps"],["sessTps","speed-sess-tps"],["cacheHit","speed-cache"]];
 const LOCALES_TABLE=Object.freeze(Object.fromEntries("zh-CN:吞吐速率|首字延迟|最近速率|5 步滑窗速率|全程速率|缓存命中~zh-TW:吞吐速率|首字延遲|最近速率|5 步滑窗速率|全程速率|快取命中~en:Throughput|TTFT|Latest Rate|5-Step Window|Session TPS|Cache Hit~ja:スループット|初回応答|最新速度|5ステップ速度|セッション平均|キャッシュ命中~ko:처리 속도|첫 토큰 지연|최근 속도|5단계 이동 속도|세션 평균 속도|캐시 적중률~es:Rendimiento|TTFT|Velocidad rec.|Ventana 5 pasos|TPS sesión|Aciertos caché~fr:Débit|TTFT|Dernier débit|Fenêtre 5 étapes|Débit session|Taux de cache~de:Durchsatz|TTFT|Akt. Rate|5-Schritt-Rate|Sitzungsrate|Cache-Treffer~tr:Verim|TTFT|Son Hız|5 Adım Hızı|Oturum Hızı|Önbellek İsabeti~vi:Thông lượng|TTFT|Tốc độ gần nhất|Cửa sổ 5 bước|TPS phiên|Trúng Cache~pt-BR:Vazão|TTFT|Taxa recente|Janela 5 etapas|TPS da sessão|Taxa de cache".split("~").map(x=>{const i=x.indexOf(":"),[speedHeading,ttft,latestRate,winTps,sessTps,cacheHit]=x.slice(i+1).split("|");return[x.slice(0,i),Object.freeze({speedHeading,ttft,latestRate,winTps,sessTps,cacheHit})]})));
-const iN=v=>typeof v==="number"&&Number.isFinite(v),st=(e,v)=>{const s=""+v;if(e&&e.textContent!==s)e.textContent=s},tq=(n,t)=>String(n?.tagName||"").toUpperCase()===t;
+const LOCALES=Object.freeze(Object.keys(LOCALES_TABLE));
+const tq=(n,t)=>String(n?.tagName||"").toUpperCase()===t,iN=v=>typeof v==="number"&&Number.isFinite(v),st=(e,v)=>{const s=""+v;if(e&&e.textContent!==s)e.textContent=s};
 const fI=(r,id)=>!r||!id?null:r.getElementById?.(id)||r.querySelector?.("#"+id)||[...(r.children||r.childNodes||[])].reduce((a,c)=>a||(c?.nodeType===1&&(c.id===id||c.getAttribute?.("id")===id)?c:c?.nodeType===1?fI(c,id):null),null);
 const fD=(dl,dd,k)=>dl?.querySelector?.(`dt[data-sc-i18n="${k}"]`)||(tq(dd?.previousElementSibling,"DT")?dd.previousElementSibling:null)||(()=>{const ks=dl?.children||dl?.childNodes||[];for(let i=1;i<ks.length;i++)if(ks[i]===dd&&tq(ks[i-1],"DT"))return ks[i-1];return null})();
-const nL=(r,w)=>{let s=(""+(r||"")).trim().toLowerCase().replace(/_/g,"-");if(!s||s==="auto")s=(""+((w||G)?.navigator?.languages?.[0]||(w||G)?.navigator?.language||"")).trim().toLowerCase().replace(/_/g,"-");return/^(?:yue(?:-|$)|zh-yue|.*cantonese)/.test(s)?"zh-CN":/^(?:zh-(?:tw|hant|hk|mo)|tw$|hant$)/.test(s)?"zh-TW":/^zh/.test(s)?"zh-CN":/^portugu/.test(s)?"pt-BR":/^ti[eế]ng[\s-]*vi[eệ]t/.test(s)?"vi":{ja:"ja",jp:"ja",japanese:"ja",ko:"ko",kr:"ko",korean:"ko",es:"es",spanish:"es",fr:"fr",french:"fr",de:"de",german:"de",tr:"tr",turkish:"tr","türkçe":"tr",turkce:"tr",vi:"vi",vietnamese:"vi",pt:"pt-BR"}[s.split("-")[0]]||"en"};
+const nL=(r,w)=>{
+  let o=(""+(r||"")).trim(),s=o.toLowerCase().replace(/_/g,"-");
+  if(!s||s==="auto"){const nv=w?w.navigator:(typeof navigator<"u"?navigator:G?.navigator);o=(""+(nv?.languages?.[0]||nv?.language||"")).trim();s=o.toLowerCase().replace(/_/g,"-")}
+  if(!s||s==="auto")return"en";
+  const ic=(w||G)?.__agCsI18nCore||G?.__agCsI18nCore;
+  if(typeof ic?.normalizeLanguage==="function")return ic.normalizeLanguage(o,"en");
+  return/^(?:yue(?:-|$)|zh-yue|.*cantonese)/.test(s)?"zh-CN":/^(?:zh-(?:tw|hant|hk|mo)|tw$|hant$)/.test(s)?"zh-TW":/^zh/.test(s)?"zh-CN":/^portugu/.test(s)?"pt-BR":/^ti[eế]ng[\s-]*vi[eệ]t/.test(s)?"vi":{ja:"ja",jp:"ja",japanese:"ja",ko:"ko",kr:"ko",korean:"ko",es:"es",spanish:"es",fr:"fr",french:"fr",de:"de",german:"de",tr:"tr",turkish:"tr","türkçe":"tr",turkce:"tr",vi:"vi",vietnamese:"vi",pt:"pt-BR"}[s.split("-")[0]]||"en";
+};
+const lI=(r,w)=>LOCALES.indexOf(nL(r,w));
 const gL=(x,w)=>x&&typeof x==="object"?{...(LOCALES_TABLE[nL(x.lang||x.language,w)]||LOCALES_TABLE.en),...x}:LOCALES_TABLE[nL(x,w)]||LOCALES_TABLE.en;
 function ensR(doc,sc,lb){
   if(!doc||!sc)return null;
@@ -47,15 +56,17 @@ function isValidSnap(cid,snap,prev){
 }
 function syncQuotaGroups(s,box,fr=false){
   if(!s||typeof s!=="object"||isLocalEst(s))return s;
-  const qc=s.quotaContext||"";
-  if(qc&&box.q&&box.q.qc&&box.q.qc!==qc)box.q=null;
-  const hasG=Array.isArray(s.groups)&&s.groups.length>0,qt=quotaTs(s),cur=box.q;
-  const mQ=()=>s.groups!==box.q.gs||s.quotaUpdatedAt!==box.q.iso?{...s,groups:box.q.gs,...(box.q.iso?{quotaUpdatedAt:box.q.iso}:{})}:s;
+  const isM=typeof box?.get==="function",qc=s.quotaContext||"",curQ=isM?box.qg:box.q;
+  let cQc=isM?(box.quotaContext||""):(curQ?.qc||"");
+  if(qc&&cQc&&qc!==cQc){if(isM){box.clear();delete box.qg}else box.q=null;cQc=""}
+  const hasG=Array.isArray(s.groups)&&s.groups.length>0,qt=quotaTs(s),cur=isM?box.qg:box.q;
+  const setQ=(q0,s0,g0)=>{if(isM)box.qg={qt:q0,iso:s0,gs:g0};else box.q={qc:qc||cQc,qt:q0,iso:s0,gs:g0}};
+  const mQ=()=>s.groups!==cur.gs||s.quotaUpdatedAt!==cur.iso?{...s,groups:cur.gs,...(cur.iso?{quotaUpdatedAt:cur.iso}:{})}:s;
   if(hasG){
-    if(!cur||(qc&&!cur.qc))box.q={qc,qt,iso:s.quotaUpdatedAt||null,gs:s.groups};
-    else if(qt>0?(cur.qt<=0||qt>=cur.qt):(!(cur.qt>0&&cur.gs?.length)&&fr))box.q={qc:qc||cur.qc,qt:qt>0?qt:0,iso:qt>0?s.quotaUpdatedAt:null,gs:s.groups};
+    if(!cur||(qc&&!cQc))setQ(qt,s.quotaUpdatedAt||null,s.groups);
+    else if(qt>0?(cur.qt<=0||qt>=cur.qt):(!(cur.qt>0&&cur.gs?.length)&&fr))setQ(qt>0?qt:0,qt>0?s.quotaUpdatedAt:null,s.groups);
     else if(qt>0||(cur.qt>0&&cur.gs?.length))return mQ();
-  }else if(cur&&(!qc||!cur.qc||qc===cur.qc))return mQ();
+  }else if(cur&&(!qc||!cQc||qc===cQc))return mQ();
   return s;
 }
 function readReactCid(n){
@@ -63,7 +74,7 @@ function readReactCid(n){
     for(const k in c){
       if(k[0]==="_"&&k.startsWith("__react")&&c[k]?.return){
         for(let f=c[k],s=0;f&&s<24;f=f.return,s++){
-          const p=f.memoizedProps,v=p?.cascadeId||p?.conversationId||p?.activeConversationId;
+          const p=f.memoizedProps||f.pendingProps,v=p?.cascadeId||p?.conversationId||p?.activeConversationId;
           if(typeof v==="string"&&GRE.test(v))return v;
         }
       }
@@ -105,10 +116,10 @@ function syncNavPending(nv,w,lvI,doc,ml){
   if(nv.pNC&&(!cU||cU===nv.pNC)&&(lvI.some((it)=>readDomCid(it.host)===nv.pNC)||Date.now()-nv.pNA>4500))clearNavPend(nv);
   return{uC,cU,uU};
 }
-function resolveNavCid(nv,n,w,ml){
+function resolveNavCid(nv,n,w,ml,domOv,skipUrl){
   try{
-    const c=readDomCid(n),u=ml?null:(extractUrlCid(w)||null);
-    if(!ml&&nv.pNC&&nv.pNE===nv.nEp&&(!u||u===nv.pNC)){
+    const c=domOv!==void 0?domOv:readDomCid(n),rawU=extractUrlCid(w)||null,u=ml||skipUrl?null:rawU;
+    if(!ml&&nv.pNC&&nv.pNE===nv.nEp&&(!rawU||rawU===nv.pNC)){
       if(c===nv.pNC){clearNavPend(nv);return c}
       if(Date.now()-nv.pNA<=4500&&(!c||nv.pNS.has(c)||!nv.pNS.size))return nv.pNC;
     }
@@ -118,7 +129,8 @@ function resolveNavCid(nv,n,w,ml){
 const buildEstSnap=(model,usedTokens,nw)=>({connection:"local-estimate",speed:{model,tps:null,latestTps:null,ttftSeconds:null,rounds:0,cacheHitRate:null,totalTokens:usedTokens,context:{model,usedTokens,maxTokens:null,usedFraction:null,sampledAt:nw}},groups:[]});
 function recordLastMetrics(lm,qBox,cid,sn,inc,sig,tr){
   if(!sn||typeof sn!=="object"||isLocalEst(sn))return null;
-  sn=syncQuotaGroups(sn,qBox,true);
+  if(!qBox&&sn.quotaContext&&sn.quotaContext!==lm.quotaContext){lm.clear();delete lm.qg;lm.quotaContext=sn.quotaContext}
+  sn=syncQuotaGroups(sn,qBox||lm,true);
   const tr0=tr||sn.transport||(sn.connection==="renderer-proxy"?"renderer-proxy":"");
   const px=tr0==="renderer-proxy"?true:(sn.connection==="live"&&!tr0?false:null);
   const ck=cid||"",wasRm=!!lm.remote;
@@ -131,5 +143,12 @@ function mergeCarrySnap(sy,pv,ctx,qBox){
   const same=pv?.quotaContext===ctx,ks=same&&!sy.speed&&pv?.speed,kc=same&&!sy.conversations?.length&&pv?.conversations?.length;
   return syncQuotaGroups(ks||kc?{...sy,...(ks?{speed:pv.speed}:{}),...(kc?{conversations:pv.conversations}:{})}:sy,qBox,true);
 }
-return{SPEED_CARD_ATTR,METRIC_KEYS,LOCALES_TABLE,normalizeLang:nL,getLabels:gL,isSpeedCardEnabled:(c,d)=>!!(c?.telemetrySpeedCard===true||(d||(typeof document!=="undefined"?document:null))?.documentElement?.getAttribute?.(SPEED_CARD_ATTR)==="1"),resolveChipTargetCard:(k,on,s,x)=>(k==="speed"||k==="ttft")&&on&&s?s:x,ensureSpeedCardRows:ensR,syncSpeedCard:syncSC,parseMetrics:pM,resolveEffectiveMetrics:(r,q)=>pM(r)||new Set(q==="both"?["five","week","speed","cache","context"]:["auto","speed","cache","context"]),RMRE,routeKey,extractUrlCid,isLocalEst,tsMs,ctxTs,quotaTs,isValidSnap,syncQuotaGroups,readReactCid,readDomCid,readCtxState,isCompactDrop,readInputText,hasBusyButton,isRemoteHost,clearNavPend,syncNavPending,resolveNavCid,buildEstSnap,recordLastMetrics,mergeCarrySnap};
+function resolveHostCid(h,w,d,nav,ml,q){
+  try{
+    if(q?.isSidePanelNode?.(h))return GRE.test(d=q.resolveSideCascadeId?.(h,w,d)||"")?d:null;
+    if(q?.isFloatingMainComposer?.(h)){const m=q.resolveMainCascadeId?.(h,w,d)||null;return nav?resolveNavCid(nav,h,w,ml,m,!0)||null:m}
+    return nav?(resolveNavCid(nav,h,w,ml)||null):(readDomCid(h)||(!ml?extractUrlCid(w):null))
+  }catch{return null}
+}
+return{SPEED_CARD_ATTR,METRIC_KEYS,LOCALES_TABLE,normalizeLang:nL,localeIndex:lI,warnLevel:brk,getLabels:gL,isSpeedCardEnabled:(c,d)=>!!(c?.telemetrySpeedCard===true||(d||(typeof document!=="undefined"?document:null))?.documentElement?.getAttribute?.(SPEED_CARD_ATTR)==="1"),resolveChipTargetCard:(k,on,s,x)=>(k==="speed"||k==="ttft")&&on&&s?s:x,ensureSpeedCardRows:ensR,syncSpeedCard:syncSC,parseMetrics:pM,resolveEffectiveMetrics:(r,q)=>pM(r)||new Set(q==="both"?["five","week","speed","cache","context"]:["auto","speed","cache","context"]),RMRE,routeKey,extractUrlCid,isLocalEst,tsMs,ctxTs,quotaTs,isValidSnap,syncQuotaGroups,readReactCid,readDomCid,readCtxState,isCompactDrop,readInputText,hasBusyButton,isRemoteHost,clearNavPend,syncNavPending,resolveNavCid,resolveHostCid,buildEstSnap,recordLastMetrics,mergeCarrySnap};
 });

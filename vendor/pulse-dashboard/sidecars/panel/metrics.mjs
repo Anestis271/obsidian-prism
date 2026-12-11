@@ -67,6 +67,10 @@ function normCompareBase(raw) {
 }
 
 const GRAY_ROUTE_SUFFIX_RE = /(?:^|[-_.])(?:tiered|canary|exp|preview|ab)(?:[-_.\d]|$)/i;
+const TIERED_ROUTE_RE = /(?:^|[-_.])tiered(?:[-_.\d]|$)/i;
+const NON_TIERED_GRAY_RE = /(?:^|[-_.])(?:canary|exp|preview|ab)(?:[-_.\d]|$)/i;
+const FIXED_TIER_RE = /(?:^|[\s(_-])(?:minimal|low|medium|med|high|xhigh|extra[- ]?high|max)(?:$|[\s)_])/i;
+const stripTiered = (raw) => String(raw || '').replace(/(?:^|[-_.\s])tiered(?=$|[-_.\d\s])/ig, '').trim();
 
 function isKnownPublicEnum(knownModelEnums, modelEnum) {
   if (!knownModelEnums || !modelEnum) return true;
@@ -97,6 +101,27 @@ export function detectRouteMismatch({ selectedModel = null, routedModel = null, 
     return true;
   }
   const enumStr = cleanStr(modelEnum);
+  const hasExplicitFixedTier = Boolean(sel && FIXED_TIER_RE.test(sel));
+  const isGenericSel = !sel || /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(sel);
+  const baseWithTiered = (raw) => normCompareBase(!hasExplicitFixedTier ? stripTiered(raw) : raw);
+  const selBase = baseWithTiered(sel);
+  const routedBase = baseWithTiered(routed);
+  const sameTieredBase = Boolean(
+    isGenericSel ||
+    !routedBase ||
+    !selBase ||
+    selBase === routedBase ||
+    (selBase === 'gemini 4' && routedBase.startsWith('gemini 4 '))
+  );
+  const isAdaptiveTieredAllowed = Boolean(
+    !hasExplicitFixedTier &&
+    (!enumStr || !NON_TIERED_GRAY_RE.test(enumStr)) &&
+    (!routed || !NON_TIERED_GRAY_RE.test(routed)) &&
+    (!sel || !NON_TIERED_GRAY_RE.test(sel)) &&
+    (TIERED_ROUTE_RE.test(routed) || TIERED_ROUTE_RE.test(enumStr)) &&
+    (!selFam || !routedFam || selFam === routedFam) &&
+    sameTieredBase
+  );
   if (enumStr && !/^\d+$/.test(enumStr) && !isKnownPublicEnum(knownModelEnums, enumStr)) {
     const reqEnum = cleanStr(requestedEnum);
     const hasGray = Boolean(
@@ -117,10 +142,25 @@ export function detectRouteMismatch({ selectedModel = null, routedModel = null, 
       !hasGray &&
       matchesRequestOrNorm
     );
-    if (!secondaryGeminiEnumOk) return true;
+    const enumTieredBase = baseWithTiered(enumStr);
+    const enumFam = modelFamilyOf(enumStr);
+    const adaptiveTieredEnumOk = Boolean(
+      isAdaptiveTieredAllowed &&
+      !NON_TIERED_GRAY_RE.test(enumStr) &&
+      enumFam === (routedFam || selFam || enumFam) &&
+      enumTieredBase &&
+      (routedBase ? enumTieredBase === routedBase : (!selBase || enumTieredBase === selBase))
+    );
+    if (!secondaryGeminiEnumOk && !adaptiveTieredEnumOk) return true;
   }
   if (routed && GRAY_ROUTE_SUFFIX_RE.test(routed) && !(sel && GRAY_ROUTE_SUFFIX_RE.test(sel))) {
-    return true;
+    const tieredAllowedHere = Boolean(
+      TIERED_ROUTE_RE.test(routed) &&
+      !NON_TIERED_GRAY_RE.test(routed) &&
+      !hasExplicitFixedTier &&
+      (!selFam || !routedFam || selFam === routedFam)
+    );
+    if (!tieredAllowedHere) return true;
   }
   if (!sel || !routed) return false;
   if (/^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(sel) || /^(?:auto|default|router|recommended|unknown|model #?\d+|\d+)$/i.test(routed)) {
@@ -128,8 +168,6 @@ export function detectRouteMismatch({ selectedModel = null, routedModel = null, 
   }
   if (!routedFam && !modelContextCapacity(routed)) return false;
   if (selFam && routedFam && selFam !== routedFam) return true;
-  const selBase = normCompareBase(sel);
-  const routedBase = normCompareBase(routed);
   if (!selBase || !routedBase || selBase === routedBase) return false;
   if (selBase === 'gemini 4' && routedBase.startsWith('gemini 4 ')) {
     return false;

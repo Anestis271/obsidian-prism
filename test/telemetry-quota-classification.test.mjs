@@ -4,7 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import vm from 'node:vm';
 import { createRequire } from 'node:module';
-import { buildRendererRpcExpression, normalizeRendererQuotaSummary } from '../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
+import { buildRendererRpcExpression, normalizeRendererQuotaSummary, normalizeRendererUserStatus } from '../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs';
 import { quotaMetrics } from '../vendor/pulse-dashboard/sidecars/panel/metrics.mjs';
 
 const require = createRequire(import.meta.url);
@@ -12,30 +12,10 @@ const ROOT = path.resolve(import.meta.dirname, '..');
 const usageCore = require(path.join(ROOT, 'usage-core.js'));
 const inlineMod = require(path.join(ROOT, 'vendor', 'pulse-dashboard', 'inline-fallback.js'));
 
-test('PR #386: renderer quota uses paired core.cloudCodeService with WeakMap cache, strict boolean arg, remote/foreign rejection, and nonTransport fallback', async () => {
-  const now = Date.parse('2026-12-09T03:00:00Z');
-  const resetTime = { seconds: BigInt(now / 1000 + 6 * 86400), nanos: 0 };
-  const calls = [];
-  const service = {
-    async retrieveUserQuotaSummary(forceRefresh) {
-      assert.equal(this, service);
-      assert.equal(typeof forceRefresh, 'boolean', 'core.cloudCodeService expects strict boolean forceRefresh');
-      calls.push(forceRefresh);
-      return {
-        response: {
-          groups: [
-            {
-              displayName: 'Gemini Models',
-              buckets: [
-                { bucketId: 'gemini-5h', window: '5h', remaining: { case: 'remainingFraction', value: 0.74 } },
-                { bucketId: 'gemini-weekly', window: 'weekly', remaining: { case: 'remainingFraction', value: 0.38 }, resetTime },
-              ],
-            },
-          ],
-        },
-      };
-    },
-  };
+test('Risk #0: renderer-rpc-adapter physically blocks RetrieveUserQuotaSummary & GetUserStatus preserves WeakMap cache + isUsingLocalGeminiApiKey', async () => {
+  assert.throws(() => buildRendererRpcExpression('RetrieveUserQuotaSummary', {}), /Unsupported renderer RPC method: RetrieveUserQuotaSummary/);
+
+  const futureReset = { seconds: BigInt(Math.floor(Date.parse('2026-12-15T03:00:00Z') / 1000)), nanos: 0 };
   let unrelatedReads = 0;
   const unrelatedProvider = {
     memoizedProps: {
@@ -43,31 +23,32 @@ test('PR #386: renderer quota uses paired core.cloudCodeService with WeakMap cac
         core: {
           get cloudCodeService() {
             unrelatedReads += 1;
-            return {
-              retrieveUserQuotaSummary() {
-                assert.fail('An unrelated quota provider must never be called');
-              },
-            };
+            return {};
           },
         },
       },
     },
   };
-  const legacy = { getUserStatus() {}, getCascadeTrajectory() {} };
-  let pairedReads = 0;
-  const pairedProps = {
-    value: {
-      core: {
-        get cloudCodeService() {
-          pairedReads += 1;
-          return service;
+  let statusCalls = 0;
+  let apiKeyFlag = false;
+  const ls = {
+    async getUserStatus() {
+      statusCalls += 1;
+      return {
+        userStatus: {
+          email: 'v239-passive@example.com',
+          isUsingLocalGeminiApiKey: apiKeyFlag,
+          cascadeModelConfigData: {
+            clientModelConfigs: [
+              { label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: 0.74, resetTime: futureReset } },
+            ],
+          },
         },
-      },
+      };
     },
+    getCascadeTrajectory() {},
   };
-  const lsProvider = { memoizedProps: { value: legacy } };
-  const pairedFiber = { return: lsProvider, memoizedProps: pairedProps };
-  lsProvider.child = pairedFiber;
+  const lsProvider = { memoizedProps: { value: ls } };
   unrelatedProvider.sibling = lsProvider;
   const root = { '__reactContainer$test': { child: unrelatedProvider } };
   const context = vm.createContext({
@@ -87,36 +68,19 @@ test('PR #386: renderer quota uses paired core.cloudCodeService with WeakMap cac
   });
   context.window = context;
   context.globalThis = context;
-  const retrieve = (body = {}) => vm.runInContext(buildRendererRpcExpression('RetrieveUserQuotaSummary', body), context);
 
-  // 1) Initial call locates paired core.cloudCodeService via Fiber, passes false, and returns 5h + weekly buckets
-  const result = await retrieve();
-  assert.equal(result.ok, true, result.error);
-  const [group] = quotaMetrics(normalizeRendererQuotaSummary(result.data), now);
-  assert.equal(group.windows['5h'].remaining, 0.74);
-  assert.equal(group.windows.weekly.remaining, 0.38);
-  assert.equal(group.windows.weekly.resetAt, '2026-12-15T03:00:00.000Z');
+  const r1 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), context);
+  assert.equal(r1.ok, true, r1.error);
+  const norm1 = normalizeRendererUserStatus(r1.data);
+  assert.equal(norm1.userStatus.isUsingLocalGeminiApiKey, false);
   const unrelatedAfterScan = unrelatedReads;
 
-  // 2) Second call uses WeakMap cache (0 re-scans of unrelatedProvider) and passes strict boolean true
-  assert.equal((await retrieve({ forceRefresh: true })).ok, true);
-  assert.equal(unrelatedReads, unrelatedAfterScan, 'WeakMap cache must avoid scanning unrelated Fiber nodes on repeat polls');
-  assert.ok(pairedReads >= 2);
-  assert.deepEqual(calls, [false, true]);
-
-  // 3) Remote SSH context must not borrow local core.cloudCodeService and keeps nonTransport unavailable error
-  const remote = await retrieve({ remote: true, forceRefresh: true });
-  assert.equal(remote.ok, false);
-  assert.equal(remote.error, 'renderer_quota_summary_unavailable');
-  assert.equal(remote.nonTransport, true);
-
-  // 4) Detaching paired child invalidates WeakMap cache and cleanly falls back to renderer_quota_summary_unavailable
-  lsProvider.child = null;
-  const unavailable = await retrieve();
-  assert.equal(unavailable.ok, false);
-  assert.equal(unavailable.error, 'renderer_quota_summary_unavailable');
-  assert.equal(unavailable.nonTransport, true);
-  assert.deepEqual(calls, [false, true]);
+  apiKeyFlag = true;
+  const r2 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), context);
+  assert.equal(r2.ok, true);
+  assert.equal(unrelatedReads, unrelatedAfterScan, 'WeakRef cache must avoid scanning unrelated Fiber nodes on repeat polls');
+  assert.equal(normalizeRendererUserStatus(r2.data).userStatus.isUsingLocalGeminiApiKey, true);
+  assert.equal(statusCalls, 2);
 });
 
 const UNIFIED_GEMINI_POOL = {
@@ -300,7 +264,7 @@ test('usageCore.quotaRemaining & chooseQuotaGroup handle expired resetAt and Neo
   assert.equal(usageCore.chooseQuotaGroup(splitGroups, 'Orchestrator (Neon)')?.id, 'gemini');
 });
 
-test('MetricsStore.refreshQuota passes forceRefresh:true on live/expired fetches, reflects live expiration inside TTL, and enforces 60s resetDue anti-hammering cooldown', async (t) => {
+test('MetricsStore.refreshQuota uses passive GetUserStatus only (0 forceRefresh / 0 RetrieveUserQuotaSummary), tracks live expiration, and exposes isUsingLocalGeminiApiKey', async (t) => {
   const { MetricsStore } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
   const calls = [];
   const realNow = Date.now;
@@ -310,53 +274,21 @@ test('MetricsStore.refreshQuota passes forceRefresh:true on live/expired fetches
 
   let phase = 'beforeReset';
   const store = new MetricsStore({
-    async discover() { return { pid: 1 }; },
+    async discover() { return { pid: 1, mode: 'renderer-proxy' }; },
     async call(method, body) {
-      if (method === 'GetUserStatus') return { userStatus: { email: 'quota-sync@example.test' } };
-      if (method === 'RetrieveUserQuotaSummary') {
-        calls.push(body || {});
-        if (phase === 'beforeReset') {
-          return {
-            response: {
-              groups: [{
-                displayName: 'Gemini Models',
-                buckets: [{
-                  bucketId: 'gemini-weekly',
-                  window: 'weekly',
-                  remainingFraction: 0.48,
-                  resetTime: '2026-12-06T01:00:30.000Z',
-                }],
-              }],
-            },
-          };
+      calls.push({ method, body: body || {} });
+      if (method === 'GetUserStatus') {
+        if (phase === 'localApiKey') {
+          return { userStatus: { email: 'api@example.test', isUsingLocalGeminiApiKey: true, cascadeModelConfigData: { clientModelConfigs: [] } } };
         }
-        if (phase === 'staleAfterReset') {
-          return {
-            fetchedAt: Date.parse('2026-12-06T01:00:10.000Z'),
-            response: {
-              groups: [{
-                displayName: 'Gemini Models',
-                buckets: [{
-                  bucketId: 'gemini-weekly',
-                  window: 'weekly',
-                  remainingFraction: 0.48,
-                  resetTime: '2026-12-06T01:00:30.000Z',
-                }],
-              }],
-            },
-          };
-        }
+        const remaining = phase === 'afterReset' ? 1 : 0.48;
+        const resetTime = phase === 'afterReset' ? '2026-12-13T01:00:30.000Z' : '2026-12-06T01:00:30.000Z';
         return {
-          response: {
-            groups: [{
-              displayName: 'Gemini Models',
-              buckets: [{
-                bucketId: 'gemini-weekly',
-                window: 'weekly',
-                remainingFraction: 1,
-                resetTime: '2026-12-13T01:00:30.000Z',
-              }],
-            }],
+          userStatus: {
+            email: 'quota-sync@example.test',
+            cascadeModelConfigData: {
+              clientModelConfigs: [{ label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: remaining, window: 'weekly', resetTime } }],
+            },
           },
         };
       }
@@ -365,10 +297,11 @@ test('MetricsStore.refreshQuota passes forceRefresh:true on live/expired fetches
   }, { background: null, transcripts: null });
   t.after(() => store.dispose());
 
-  // 1) Initial fetch sends { forceRefresh: true }
+  // 1) Initial passive GetUserStatus fetch sends {} (zero forceRefresh, zero RetrieveUserQuotaSummary)
   await store.refreshQuota(false);
   assert.equal(calls.length, 1);
-  assert.equal(calls[0].forceRefresh, true);
+  assert.equal(calls[0].method, 'GetUserStatus');
+  assert.equal(calls[0].body.forceRefresh, undefined);
   assert.equal(store.quota[0].windows.weekly.remaining, 0.48);
   assert.equal(store.quota[0].windows.weekly.expired, false);
 
@@ -377,17 +310,18 @@ test('MetricsStore.refreshQuota passes forceRefresh:true on live/expired fetches
   await store.refreshQuota(false);
   assert.equal(calls.length, 1);
 
-  // 3) Advance past resetAt (within 60s TTL!) -> bypasses TTL once because quotaAt < resetAt
+  // 3) Advance past resetAt (within 60s TTL!) -> refreshes once passively, and keeps elapsed resetAt marked expired when still stale
   phase = 'staleAfterReset';
   clock += 25_000; // 01:00:35Z > 01:00:30Z
   await store.refreshQuota(false);
   assert.equal(calls.length, 2);
-  assert.equal(calls[1].forceRefresh, true);
+  assert.equal(calls[1].body.forceRefresh, undefined);
+  assert.equal(store.quota[0].windows.weekly.expired, true);
 
-  // 4) Even if upstream returned stale fetchedAt < resetAt, subsequent polls inside 60s cooldown must NOT hammer RPCs and must mark expired locally
+  // 4) Subsequent poll inside 60s cooldown does NOT hammer GetUserStatus
   clock += 5_000;
   await store.refreshQuota(false);
-  assert.equal(calls.length, 2, 'resetDue cooldown must prevent repeated RetrieveUserQuotaSummary hammering inside 60s');
+  assert.equal(calls.length, 2, 'resetDue cooldown must prevent repeated GetUserStatus hammering inside 60s');
   assert.equal(store.quota[0].windows.weekly.expired, true, 'Live TTL check must mark elapsed resetAt as expired');
 
   // 5) Once 60s cooldown passes, fresh resetDue succeeds cleanly
@@ -395,18 +329,16 @@ test('MetricsStore.refreshQuota passes forceRefresh:true on live/expired fetches
   clock += 60_000;
   await store.refreshQuota(false);
   assert.equal(calls.length, 3);
-  assert.equal(calls[2].forceRefresh, true);
   assert.equal(store.quota[0].windows.weekly.remaining, 1);
   assert.equal(store.quota[0].windows.weekly.expired, false);
 
-  // 6) Inside 60s TTL when quotaAt >= resetAt -> live expiry flips expired:true without hammering
-  store.quota[0].windows.weekly.resetAt = new Date(clock + 5000).toISOString();
-  store.quota[0].windows.weekly.remaining = 0.52;
-  store.quotaAt = clock + 6000;
-  clock += 6000;
-  await store.refreshQuota(false);
-  assert.equal(calls.length, 3, 'Already-post-reset TTL still prevents hammering');
-  assert.equal(store.quota[0].windows.weekly.expired, true, 'Live TTL check must mark elapsed resetAt as expired');
+  // 6) isUsingLocalGeminiApiKey propagates into snapshot() without entering degraded quota state
+  phase = 'localApiKey';
+  await store.refreshQuota(true);
+  const snap = await store.snapshot({ selectLatest: false });
+  assert.equal(snap.isUsingLocalGeminiApiKey, true);
+  assert.equal(snap.connection, 'live');
+  assert.deepEqual(snap.groups, []);
 });
 
 test('MetricsStore.refreshQuota backs off on GetUserStatus failures without hammering, while allowing force=true recovery', async (t) => {
@@ -447,4 +379,262 @@ test('MetricsStore.refreshQuota backs off on GetUserStatus failures without hamm
   clock += 3_500;
   await store.refreshQuota(false);
   assert.equal(statusCalls, 2, 'After cooldown elapses, GetUserStatus must retry and recover');
+});
+
+test('PR #411 placeholder skip & isUsingLocalGeminiApiKey 11-locale notice in capsule-skin, pulse-vial-bridge & home-studio-panel (0 CJK leaks)', async () => {
+  const { fallbackQuotaFromUserStatus } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
+  const skinMod = require(path.join(ROOT, 'vendor', 'pulse-dashboard', 'capsule-skin.js'));
+  const speedCardMod = require(path.join(ROOT, 'vendor', 'pulse-dashboard', 'telemetry-speed-card.js'));
+  const bridgeMod = require(path.join(ROOT, 'pulse-vial-bridge.js'));
+  const i18nLocales = require(path.join(ROOT, 'i18n-locales.js'));
+  const homeStudioPanel = require(path.join(ROOT, 'home-studio-panel.js'));
+
+  // 1) PR #411: unpopulated zero-fraction placeholder { remainingFraction: 0, resetTime: null, remainingAmount: undefined } is skipped,
+  //    while real zero quota (with resetTime) and positive quota are retained
+  const now = Date.parse('2026-12-11T18:00:00.000Z');
+  const future5h = new Date(now + 4 * 3600_000).toISOString();
+  const futureWeek = new Date(now + 4 * 86400_000).toISOString();
+  const parsed = fallbackQuotaFromUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: 'Gemini 4 Neon', modelOrAlias: { model: 'MODEL_GEMINI_4_NEON' }, quotaInfo: { remainingFraction: 0 } },
+          { label: 'Gemini 4 Carbon', modelOrAlias: { model: 'MODEL_GEMINI_4_CARBON' }, quotaInfo: { remainingFraction: 0.82, resetTime: futureWeek } },
+          { label: 'Claude Opus 4.6', modelOrAlias: { model: 'MODEL_CLAUDE_OPUS_4_6' }, quotaInfo: { remainingFraction: 0, resetTime: future5h } },
+        ],
+      },
+    },
+  }, now);
+  const gemGroup = parsed.find((g) => g.id === 'gemini');
+  const claudeGroup = parsed.find((g) => g.id === 'claude');
+  assert.equal(gemGroup?.windows?.weekly?.remaining, 0.82, 'Unpopulated zero placeholder must not override valid Gemini pool');
+  assert.equal(claudeGroup?.windows?.['5h']?.remaining, 0, 'Exhausted pool with valid resetTime must remain 0%');
+
+  // 2) All 11 locales carry apiKeyHint in capsule-skin & localApiKeyHint in i18n-locales with strict 0 Han chars in non-CJK locales
+  const ALL_11 = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
+  const NON_CJK = new Set(['en', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR']);
+  const HAN_RE = /[\u4E00-\u9FFF]/;
+  const fsMod = require('node:fs');
+  const homePanelSrc = fsMod.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
+  const studioFbMap = Object.fromEntries(
+    homePanelSrc.match(/`zh-CN\|[\s\S]*?pt-BR\|[^`]+`/)[0].slice(1, -1).split('\n').map((s) => {
+      const parts = s.split('|');
+      return [parts[0], parts.at(-1)];
+    })
+  );
+  for (const lang of ALL_11) {
+    const fbHint = skinMod.FB_I18N?.[lang]?.apiKeyHint;
+    const uiHint = studioFbMap[lang];
+    assert.ok(fbHint && fbHint.length >= 12, `capsule-skin FB_I18N apiKeyHint missing for ${lang}`);
+    assert.ok(uiHint && uiHint.length >= 12, `home-studio-panel STUDIO_FB localApiKeyHint missing for ${lang}`);
+    if (NON_CJK.has(lang)) {
+      assert.equal(HAN_RE.test(fbHint), false, `capsule-skin apiKeyHint leaked Han chars in ${lang}`);
+      assert.equal(HAN_RE.test(uiHint), false, `home-studio-panel localApiKeyHint leaked Han chars in ${lang}`);
+    }
+  }
+
+  // 3) pulse-vial-bridge + capsule-skin renders #context-note[data-ag-ak="1"] when snapshot has isUsingLocalGeminiApiKey: true
+  {
+    const mkMini = (tag) => {
+      const el = {
+        tagName: String(tag || 'DIV').toUpperCase(),
+        id: '',
+        className: '',
+        hidden: false,
+        _txt: '',
+        attrs: new Map(),
+        children: [],
+        parentElement: null,
+        parentNode: null,
+        shadowRoot: null,
+        style: { setProperty(k, v) { this[k] = v; }, removeProperty(k) { delete this[k]; }, getPropertyValue(k) { return this[k] || ''; } },
+        setAttribute(k, v) { this.attrs.set(k, String(v)); if (k === 'id') this.id = String(v); if (k === 'class') this.className = String(v); },
+        getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; },
+        hasAttribute(k) { return this.attrs.has(k); },
+        removeAttribute(k) { this.attrs.delete(k); if (k === 'id') this.id = ''; if (k === 'class') this.className = ''; },
+        addEventListener() {},
+        removeEventListener() {},
+        appendChild(ch) { if (ch) { ch.parentElement = this; ch.parentNode = this; this.children.push(ch); } return ch; },
+        insertBefore(ch, ref) { if (ch) { ch.parentElement = this; ch.parentNode = this; const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, ch); else this.children.push(ch); } return ch; },
+        remove() { if (this.parentElement) this.parentElement.children = this.parentElement.children.filter((x) => x !== this); this.parentElement = this.parentNode = null; },
+        get firstChild() { return this.children[0] || null; },
+        get firstElementChild() { return this.children[0] || null; },
+        get isConnected() { return true; },
+        get textContent() { return this.children.length ? this._txt + this.children.map((c) => c.textContent).join('') : this._txt; },
+        set textContent(v) { this._txt = String(v ?? ''); this.children = []; },
+        attachShadow() {
+          const sr = mkMini('#SHADOW');
+          sr.host = this;
+          this.shadowRoot = sr;
+          return sr;
+        },
+        querySelectorAll(sel) {
+          const out = [];
+          const walk = (x) => {
+            for (const c of x.children) {
+              const hit = sel.split(',').some((p) => {
+                p = p.trim();
+                if (!p) return false;
+                if (p.startsWith('#')) return c.id === p.slice(1);
+                if (p.startsWith('.')) return c.className.split(/\s+/).includes(p.slice(1).split('[')[0]);
+                const m = p.match(/^\[([a-z0-9_-]+)(?:=["']?([^"'\]]*)["']?)?\]$/i);
+                if (m) return c.hasAttribute(m[1]) && (m[2] === undefined || c.getAttribute(m[1]) === m[2]);
+                return false;
+              });
+              if (hit) out.push(c);
+              walk(c);
+            }
+          };
+          walk(this);
+          return out;
+        },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+        getElementById(id) { return this.querySelector('#' + id); },
+      };
+      return el;
+    };
+    const fakeDoc = {
+      documentElement: mkMini('html'),
+      body: mkMini('body'),
+      createElement: (t) => mkMini(t),
+      getElementById: (id) => fakeDoc.body.getElementById(id),
+      querySelectorAll: (s) => fakeDoc.body.querySelectorAll(s),
+      querySelector: (s) => fakeDoc.body.querySelector(s),
+      addEventListener() {},
+      removeEventListener() {},
+    };
+    fakeDoc.documentElement.setAttribute('data-ag-cs-lang', 'en');
+    const domParts = skinMod.createFallbackDom(fakeDoc, { id: 'ag-prism-pulse-bar', 'data-ag-prism-fallback': '1', 'data-ag-prism-pulse-bar': 'true' }, skinMod.FB_I18N.en);
+    fakeDoc.body.appendChild(domParts.host);
+    const apiSnap = {
+      connection: 'live',
+      isUsingLocalGeminiApiKey: true,
+      groups: [],
+      speed: { model: 'Gemini 4 Neon', context: { usedTokens: 12000, maxTokens: 512000, usedFraction: 0.023 } },
+    };
+    const fakeWin = {
+      document: fakeDoc,
+      __agCsTelemetrySpeedCard: speedCardMod,
+      __agPrismCapsuleSkin: skinMod,
+      __agPrismMetricsBridge: {
+        getMetrics: async () => apiSnap,
+        getLatestSnapshot: () => apiSnap,
+      },
+      __agPrismTelemetry: {
+        getBars: () => [domParts.host],
+        getActiveBar: () => domParts.host,
+        getSnapshotForBar: () => apiSnap,
+      },
+    };
+    const bridge = bridgeMod.mountPulseVialBridge({ win: fakeWin, doc: fakeDoc, autoPoll: false });
+    try {
+      await bridge.sync();
+      const noteEl = domParts.sr.getElementById('context-note');
+      assert.ok(noteEl);
+      assert.equal(noteEl.hidden, false);
+      assert.equal(noteEl.getAttribute('data-ag-ak'), '1');
+      assert.equal(noteEl.textContent, skinMod.FB_I18N.en.apiKeyHint);
+    } finally {
+      bridge.destroy();
+    }
+  }
+
+  // 4) home-studio-panel renders .ag-cs-quota-apikey-note on Quotas tab when isUsingLocalGeminiApiKey: true
+  const prevWin = globalThis.window;
+  const prevDoc = globalThis.document;
+  const prevLs = globalThis.localStorage;
+  try {
+    const mkNode = (tag) => {
+      const n = {
+        tagName: String(tag || 'DIV').toUpperCase(),
+        className: '',
+        id: '',
+        _txt: '',
+        attrs: new Map(),
+        children: [],
+        parentElement: null,
+        style: { setProperty() {} },
+        setAttribute(k, v) { this.attrs.set(k, String(v)); if (k === 'id') this.id = String(v); if (k === 'class') this.className = String(v); },
+        getAttribute(k) { return this.attrs.has(k) ? this.attrs.get(k) : null; },
+        removeAttribute(k) { this.attrs.delete(k); },
+        addEventListener(ev, fn) { if (ev === 'click') this._onClick = fn; },
+        click() { this._onClick?.(); },
+        appendChild(ch) { if (ch) { ch.parentElement = this; this.children.push(ch); } return ch; },
+        insertBefore(ch, ref) { if (ch) { ch.parentElement = this; const i = this.children.indexOf(ref); if (i >= 0) this.children.splice(i, 0, ch); else this.children.push(ch); } return ch; },
+        removeChild(ch) { this.children = this.children.filter((x) => x !== ch); return ch; },
+        get previousSibling() { const a = this.parentElement?.children || []; const i = a.indexOf(this); return i > 0 ? a[i - 1] : null; },
+        get nextSibling() { const a = this.parentElement?.children || []; const i = a.indexOf(this); return i >= 0 && i + 1 < a.length ? a[i + 1] : null; },
+        get isConnected() { let c = this; while (c) { if (c === root || c === head) return true; c = c.parentElement; } return false; },
+        get textContent() { return this.children.length ? this._txt + this.children.map((c) => c.textContent).join('') : this._txt; },
+        set textContent(v) { this._txt = String(v ?? ''); this.children = []; },
+        querySelectorAll(sel) {
+          const out = [];
+          const m = sel.match(/^\[([a-z0-9_-]+)=["']?([^"'\]]*)["']?\]$/i);
+          const walk = (x) => {
+            if (sel.startsWith('.') && x.className.split(/\s+/).includes(sel.slice(1))) out.push(x);
+            else if (m && x.getAttribute(m[1]) === m[2]) out.push(x);
+            for (const c of x.children) walk(c);
+          };
+          walk(this);
+          return out;
+        },
+        querySelector(sel) { return this.querySelectorAll(sel)[0] || null; },
+      };
+      return n;
+    };
+    const root = mkNode('div');
+    const home = mkNode('div');
+    home.className = 'agy-home';
+    const greeting = mkNode('div');
+    greeting.setAttribute('data-testid', 'home-greeting');
+    home.appendChild(greeting);
+    root.appendChild(home);
+    const head = mkNode('head');
+    root.appendChild(head);
+    const mockDoc = {
+      documentElement: mkNode('html'),
+      head,
+      body: root,
+      createElement: (t) => mkNode(t),
+      getElementById: (id) => {
+        const findId = (x) => { if (x.id === id) return x; for (const c of x.children || []) { const r = findId(c); if (r) return r; } return null; };
+        return findId(root);
+      },
+      querySelector: (s) => (s === '.agy-home' ? home : root.querySelector(s)),
+      querySelectorAll: (s) => root.querySelectorAll(s),
+    };
+    globalThis.document = mockDoc;
+    globalThis.localStorage = { getItem: () => null, setItem() {}, removeItem() {} };
+    globalThis.window = {
+      document: mockDoc,
+      agPulseHost: {
+        getMetrics: async () => ({ connection: 'live', isUsingLocalGeminiApiKey: true, groups: [] }),
+      },
+    };
+    const ctl = homeStudioPanel.createHomeStudioPanelController({
+      usageCore,
+      storageUsageCacheKey: 'test:apikey:quotas',
+      isDestroyed: () => false,
+      getHomeLayout: () => 'studio',
+      getLang: () => 'fr',
+      uiText: (l) => i18nLocales.getUiStrings(l),
+      getDisplayName: () => 'Dev',
+      ensureHooks: () => null,
+      canMountRealCanvas: () => false,
+      setAttrIfChanged: (el, k, v) => el?.setAttribute?.(k, v),
+      runGuardedMut: (fn) => fn(),
+    });
+    ctl.renderHomePanel(true);
+    mockDoc.querySelector('[data-tab="quotas"]')?.click();
+    await ctl.refreshLiveTelemetrySnapshot(true);
+    await new Promise((r) => setTimeout(r, 20));
+    const apiNote = mockDoc.querySelector('.ag-cs-quota-apikey-note');
+    assert.ok(apiNote, 'Home Studio Quotas tab must render .ag-cs-quota-apikey-note when isUsingLocalGeminiApiKey is true');
+    assert.equal(apiNote.getAttribute('data-local-api-key'), '1');
+    assert.equal(apiNote.textContent, studioFbMap.fr);
+  } finally {
+    globalThis.window = prevWin;
+    globalThis.document = prevDoc;
+    globalThis.localStorage = prevLs;
+  }
 });
