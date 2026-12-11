@@ -22,7 +22,7 @@
   const toHex = (c) => '#' + c.map((n) => cl(n).toString(16).padStart(2, '0')).join('');
   const toF32 = (c) => new Float32Array([cl(c[0]) / 255, cl(c[1]) / 255, cl(c[2]) / 255]);
 
-  function parseRgb(raw) {
+  const parseRgb = (raw) => {
     if (typeof raw !== 'string') return null;
     const s = raw.trim();
     if (!s) return null;
@@ -34,7 +34,7 @@
     }
     const m = s.match(/^(?:rgba?\s*\(\s*)?(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)[,\s]+(\d+(?:\.\d+)?)/i);
     return m ? [cl(+m[1]), cl(+m[2]), cl(+m[3])] : null;
-  }
+  };
 
   const liveOf = (h) => (h && (typeof h.hasAttribute === 'function' ? h.hasAttribute(WP_ATTRS[0]) : gA(h, WP_ATTRS[0]) != null) ? (gA(h, WP_ATTRS[0]) || '1') : '');
   const isWpActive = (d) => Boolean(liveOf(d?.documentElement) && gA(d?.documentElement, WP_ATTRS[1]) !== '0');
@@ -52,7 +52,7 @@
     return null;
   };
 
-  function readWpVialState(doc, win) {
+  const readWpVialState = (doc, win) => {
     const d = doc || (typeof document !== 'undefined' ? document : null), h = d?.documentElement;
     if (!h) return OFF;
     const lv = liveOf(h), tt = gA(h, WP_ATTRS[1]) ?? '';
@@ -76,34 +76,34 @@
       on: true, sig: hex.join('') + toHex(g1) + toHex(g2), base, glow: [g0, g1, g2], hex,
       f32: { base: toF32(base), g0: toF32(g0), g1: toF32(g1), g2: toF32(g2) },
     }));
-  }
+  };
 
-  function palette(dark, theme, accent, critical, doc, win) {
+  const palette = (dark, theme, accent, critical, doc, win) => {
     if (doc) { const wp = readWpVialState(doc, win); if (wp.on) return wp.hex.slice(); }
     const tone = critical ? 'critical' : accent === 'follow' ? (theme === 'warm' ? 'amber' : 'cobalt') : accent;
     return (C[tone] || C.cobalt)[dark ? 0 : 1].split(' ').map((x) => '#' + x);
-  }
+  };
 
-  function hostPal(dark, theme, accent, critical, fill, doc, win) {
+  const hostPal = (dark, theme, accent, critical, fill, doc, win) => {
     const wp = readWpVialState(doc, win);
     const k1 = wp.on ? wp.hex : palette(dark, theme, accent, 0);
     const cs = wp.on ? wp.hex : (critical ? palette(dark, theme, accent, 1) : k1);
     const ti = wp.on ? 0 : 1;
     return [cs, [k1[0], k1[1], k1[2], k1[ti] + (dark ? '29' : '1f'), cs[ti], Math.max(0, Math.min(100, (fill || 0) * 100)).toFixed(1) + '%'], wp.on];
-  }
+  };
 
-  function bindWp(win, doc, fn) {
+  const bindWp = (win, doc, fn) => {
     if (!win?.addEventListener) return () => {};
     const h = () => { invalidateWpCache(doc); fn(); };
     win.addEventListener(WP_EVENT, h);
     return () => { try { win.removeEventListener(WP_EVENT, h); } catch {} };
-  }
+  };
 
-  function isDark(host, doc) {
+  const isDark = (host, doc) => {
     const s = gA(host, 'data-pulse-theme') || gA(doc?.documentElement, 'data-ag-cs-theme') || host?.style?.getPropertyValue?.('--pulse-scheme')?.trim?.();
     if (s === 'light' || s === 'dark') return s === 'dark';
     return !/(?:^|\s)(?:theme-light|light-theme|light)(?:\s|$)/.test([doc?.body, doc?.documentElement].map((e) => gA(e, 'class')).join(' '));
-  }
+  };
 
   const DIAG = 'linear-gradient(-45deg,rgba(8,10,16,.44) 25%,$t 25% 50%,rgba(8,10,16,.44) 50% 75%,$t 75%)';
   const wpCss = ('@keyframes pv-wp-pulse{0%,100%{$b0 0 0 1px var(--w1),0 0 8px -2px var(--w2)}50%{$b0 0 0 1.25px $mvar(--em) 88%,#fff),0 0 15px -1px var(--w2)}}$w{--w1:$mvar(--em) 74%,#fff);--w2:$mvar(--em) 62%,$t);--w3:$mvar(--em) 42%,$t);--wg:linear-gradient(90deg,var(--g0),var(--ac) 58%,var(--em));--wd:' + DIAG + '}$w .pv-cb>i{background:var(--wg)}$w .pv-btn::before{background:var(--em);$b0 0 6px var(--w2)}$w .pv-btn[data-mode="bar"]::before{background:var(--g0)}$w :is(.pv-btn:hover,.pv-btn[data-mode="bar"],.group-trigger:hover,select:hover){border-color:var(--w3)}$w :is(.pv-btn:hover,.pv-btn[data-mode="bar"]){background:$mvar(--g0) 18%,$t)}$w .pv-th{background:var(--w1);$b0 0 5px var(--w2)}$w .pv-cmp{border-color:var(--w1);background:var(--wd) 0 0/8px 8px,$mvar(--g0) 24%,$t);color:var(--w1);$b0 0 10px -2px var(--w2)}$w .pv-cmp:hover{background:var(--wd) 0 0/8px 8px,var(--w3)}$c #context-percent,$w .pv-hd strong[data-warn="1"]{color:var(--w1);text-shadow:0 0 10px var(--w2)}$c :is(#context-ring,.pv-cb,.pv-cmp,.pv-well),$w .pv-bw[data-warn="1"] .pv-trk{$b0 0 0 1px var(--w1),0 0 10px -1px var(--w2);animation:pv-wp-pulse 1.5s ease-in-out infinite}$c .pv-cb>i{background:var(--wd) 0 0/7px 7px,var(--wg)}$w .pv-bw[data-warn="1"] .pv-seg{background-image:var(--wd),linear-gradient(#fff4,$t 78%);background-size:8px 8px,100% 100%}$c .pv-well{border:1px solid var(--w3);border-radius:calc(var(--cr,10px) - 2px)}:host(:is([data-pv-motion="off"],[data-pv-motion="subtle"])) $s{animation:none!important}@media (prefers-reduced-motion:reduce){:host(:not([data-pv-ignore-rm="1"])) $s{animation:none!important}}')
@@ -194,7 +194,7 @@
 
   const WP_VARS = ['--g0', '--ac', '--em', '--pv-tint'];
   const syncAttr = (el, k, v) => { if (gA(el, k) !== v) sA(el, k, v); };
-  function syncHostSkin(host, doc, win) {
+  const syncHostSkin = (host, doc, win) => {
     const de = doc?.documentElement;
     if (!host || !de) return;
     const th = gA(de, 'data-ag-cs-theme');
@@ -212,10 +212,10 @@
       if (gA(host, 'data-pv-wp') != null) rA(host, 'data-pv-wp');
       if (st?.removeProperty) WP_VARS.forEach((p) => st.removeProperty(p));
     }
-  }
+  };
 
   const HIST_SYM = Symbol.for('agPrism.historyHook');
-  function hookHistory(w, fn) {
+  const hookHistory = (w, fn) => {
     const h = w?.history, P = 'pushState', R = 'replaceState', ps = h?.[P], rs = h?.[R];
     if (!h || (!isFn(ps) && !isFn(rs))) return null;
     let hk = w[HIST_SYM];
@@ -239,9 +239,7 @@
         if (w[HIST_SYM] === hk) delete w[HIST_SYM];
       }
     };
-  }
-
-  const resolveTelemetrySkinAssets = () => ({ TIER_CSS, SHADOW_CSS, FB_ROWS, FB_I18N });
+  };
 
   const sOpt = (e, k, v) => (v ? sA(e, k, v) : rA(e, k));
   const routeTip = (rm, sm, me, fb = '—') => ((rm || sm || me) ? `Selected: ${sm || fb} | Routed: ${rm || fb}${me ? ` (${me})` : ''}` : '');
@@ -271,7 +269,7 @@
     return m([g.id, g.groupId, g.name, g.label, g.displayName, w?.['5h']?.id || g.fiveHour?.id, w?.weekly?.id || g.weekly?.id].join(' '))
       || (g.description && m(g.description, 1)) || 'other';
   };
-  function chooseQuotaGroupFallback(groups, model) {
+  const chooseQuotaGroupFallback = (groups, model) => {
     const list = Array.isArray(groups) ? groups.filter((g) => g && typeof g === 'object') : [];
     if (!list.length) return null;
     const byK = (k) => list.find((g) => qKind(g) === k), ms = String(model || '').toLowerCase();
@@ -279,7 +277,7 @@
       : /claude|anthropic|sonnet|opus|haiku|gpt|openai|\bo[134]\b/.test(ms) ? byK('claude')
       : /gemini|carbon|hydrogen|neon|orchestrator|pro|flash/.test(ms) ? byK('gemini') || byK('argon') : null;
     return pickG || list.find(hasQWin) || byK('gemini') || list[0];
-  }
+  };
   const resolveQuotaGroup = (gs, m, w) => {
     if (!Array.isArray(gs) || !gs.length) return null;
     const uc = w?.__agCsUsageCore;
@@ -294,7 +292,7 @@
     if (s?.removeProperty) for (const p of ['margin-right', 'max-width']) s.removeProperty(p);
     else if (s) s.marginRight = s.maxWidth = '';
   };
-  function fitCardPopup(it, c, win, convSel) {
+  const fitCardPopup = (it, c, win, convSel) => {
     const s = c?.style;
     if (!it || !c || c.hidden || !it.host || !s?.setProperty) return;
     const hr = it.host.getBoundingClientRect?.();
@@ -314,9 +312,9 @@
     s.setProperty('max-width', av + 'px', 'important');
     if (Math.abs(wM) > 1) s.setProperty('margin-right', wM + 'px', 'important');
     else s.removeProperty?.('margin-right');
-  }
+  };
 
-  function mkFbEl(doc, tag, attrs, kids) {
+  const mkFbEl = (doc, tag, attrs, kids) => {
     const el = doc.createElement(tag);
     if (attrs) {
       for (const [k, v] of Object.entries(attrs)) {
@@ -329,28 +327,28 @@
     }
     if (kids) for (const c of kids) if (c) el.appendChild(c);
     return el;
-  }
-  function applyFbLabels(sr, str) {
+  };
+  const applyFbLabels = (sr, str) => {
     if (!sr || !str) return;
     for (const n of sr.querySelectorAll?.('[data-fb-i18n]') || []) { const k = gA(n, 'data-fb-i18n'); if (k && isS(str[k])) sT(n, str[k]); }
-  }
-  function createFallbackDom(doc, hostAttrs, str) {
-    const E = (t, a, k) => mkFbEl(doc, t, a, k), host = E('div', hostAttrs);
+  };
+  const createFallbackDom = (doc, hostAttrs, str) => {
+    const E = (t, a, k) => mkFbEl(doc, t, a, k), S = (a, k) => E(SPAN_TAG, a, k), host = E('div', hostAttrs);
     if (!isFn(host.attachShadow)) return null;
     const sr = host.attachShadow({ mode: 'open' }), DI = 'data-i18n', FBI = 'data-fb-i18n', C2 = 'context-';
     sr.appendChild(E('style', { text: SHADOW_CSS }));
     const S0 = (id) => E('strong', { id, text: '—' });
     const btn = (c, k, ex) => E('button', { type: 'button', cls: 'chip', 'data-card': c, 'aria-expanded': 'false', ...ex }, k);
     const dl = (rs) => E('dl', null, rs.flatMap(([k, id]) => [E('dt', { [FBI]: k, text: str[k] }), E('dd', { id, text: '—' })]));
-    const qC = (k, k2, id) => btn(k, [E(SPAN_TAG, { [DI]: k, [FBI]: k2, text: str[k2] }), S0(id)], { hidden: true });
+    const qC = (k, k2, id) => btn(k, [S({ [DI]: k, [FBI]: k2, text: str[k2] }), S0(id)], { hidden: true });
     const fC = qC('five', 'fiveShort', 'five-balance'), wC = qC('week', 'weekShort', 'week-balance');
-    const sC = btn('speed', [E(SPAN_TAG, { cls: 'rounds dim', id: 'rounds', text: '—' }), S0('tps'), E(SPAN_TAG, { cls: 'dim', text: 'tok/s' })]);
-    const tC = btn('ttft', [E(SPAN_TAG, { [DI]: 'ttft', text: 'TTFT' }), S0('ttft-val')], { hidden: true });
-    const cC = btn(CACHE_KEY, [E(SPAN_TAG, { cls: 'cache-total', id: 'cache-total', text: '—' }), E(SPAN_TAG, { cls: 'sub-badge', id: 'subagent-badge', hidden: true, text: '' }), E(SPAN_TAG, { cls: 'dim', text: '·' }), E(SPAN_TAG, { [DI]: CACHE_KEY, [FBI]: CACHE_KEY, text: str.cache }), S0('cache-rate')]);
-    const xC = btn('context', [E(SPAN_TAG, { cls: C2 + 'ring', id: C2 + 'ring' }), E(SPAN_TAG, { cls: C2 + 'label dim', [DI]: 'contextShort', text: 'Ctx' }), S0(C2 + 'percent'), E(SPAN_TAG, { cls: 'route-mm', id: C2 + 'route-mm', hidden: true, 'aria-hidden': 'true', text: '\u26a1' })]);
-    const sD = E('section', { cls: 'card', id: 'speed-card', hidden: true }, [E('div', { cls: 'heading' }, [E(SPAN_TAG, { [FBI]: 'speedHeading', text: str.speedHeading })]), dl([['ttft', 'ttft'], ['latestRate', 'latest-rate']])]);
+    const sC = btn('speed', [S({ cls: 'rounds dim', id: 'rounds', text: '—' }), S0('tps'), S({ cls: 'dim', text: 'tok/s' })]);
+    const tC = btn('ttft', [S({ [DI]: 'ttft', text: 'TTFT' }), S0('ttft-val')], { hidden: true });
+    const cC = btn(CACHE_KEY, [S({ cls: 'cache-total', id: 'cache-total', text: '—' }), S({ cls: 'sub-badge', id: 'subagent-badge', hidden: true, text: '' }), S({ cls: 'dim', text: '·' }), S({ [DI]: CACHE_KEY, [FBI]: CACHE_KEY, text: str.cache }), S0('cache-rate')]);
+    const xC = btn('context', [S({ cls: C2 + 'ring', id: C2 + 'ring' }), S({ cls: C2 + 'label dim', [DI]: 'contextShort', text: 'Ctx' }), S0(C2 + 'percent'), S({ cls: 'route-mm', id: C2 + 'route-mm', hidden: true, 'aria-hidden': 'true', text: '\u26a1' })]);
+    const sD = E('section', { cls: 'card', id: 'speed-card', hidden: true }, [E('div', { cls: 'heading' }, [S({ [FBI]: 'speedHeading', text: str.speedHeading })]), dl([['ttft', 'ttft'], ['latestRate', 'latest-rate']])]);
     const xD = E('section', { cls: 'card ' + C2 + 'card', id: C2 + 'card', hidden: true }, [
-      E('div', { cls: 'heading' }, [E(SPAN_TAG, { [FBI]: 'ctxHeading', text: str.ctxHeading })]),
+      E('div', { cls: 'heading' }, [S({ [FBI]: 'ctxHeading', text: str.ctxHeading })]),
       S0(C2 + 'summary'), E('p', { id: C2 + 'tokens', text: '—' }),
       E('div', { cls: 'track', id: C2 + 'track' }, [E('i', { id: C2 + 'fill' })]),
       dl([['curModel', C2 + 'model'], ['fiveQuota', C2 + 'five-quota'], ['weekQuota', C2 + 'week-quota'], ['speedHeading', C2 + 'speed'], [CACHE_KEY, C2 + CACHE_KEY]]),
@@ -358,11 +356,11 @@
     ]);
     [E('div', { cls: 'bar' }, [fC, wC, sC, tC, cC, xC]), sD, xD].forEach((n) => sr.appendChild(n));
     return { host, sr, fC, wC, sC, tC, cC, xC, sD, xD };
-  }
+  };
 
-  function paintFallbackDom(it, sn, clr, opts) {
+  const paintFallbackDom = (it, sn, clr, opts) => {
     const { win, str, mSet, qm, isLe, cardOpen } = opts;
-    const sr = it.sr, fbEl = it.host, sp = sn?.speed || {}, ctx = sp.context || {}, gE = (id) => sr.getElementById(id), C2 = 'context-';
+    const sr = it.sr, fbEl = it.host, sp = sn?.speed || {}, ctx = sp.context || {}, gE = (id) => sr.getElementById(id), tId = (id, v) => sT(gE(id), v), C2 = 'context-';
     sOpt(fbEl, 'data-ag-prism-cid', !clr && !isLe && it.cid);
     const mT = ctx.maxTokens > 0 ? ctx.maxTokens : null, uT = isN(ctx.usedTokens) ? ctx.usedTokens : null;
     const uf = isN(ctx.usedFraction) ? mx(0, mn(1, ctx.usedFraction)) : (uT !== null && mT ? mn(1, uT / mT) : null);
@@ -380,20 +378,20 @@
     sOpt(fbEl, 'data-collection', sn?.collection?.state === 'processing' && 'processing');
     applyFbLabels(sr, str);
     const tps = isN(sp.tps) && sp.tps > 0 ? formatDecimal(sp.tps) : '';
-    sT(gE('rounds'), sp.rounds > 0 ? sp.rounds + 'r' : '—');
-    sT(gE('tps'), tps || '—');
+    tId('rounds', sp.rounds > 0 ? sp.rounds + 'r' : '—');
+    tId('tps', tps || '—');
     const kt = tot > 0 ? tot : uT0, subagentLabel = subs > 0 ? str.agents(subs) : '';
-    sT(gE('cache-total'), kt != null ? `${fmtTok(kt)} tok` : '—');
+    tId('cache-total', kt != null ? `${fmtTok(kt)} tok` : '—');
     const hitPctText = isN(hit) ? `${formatDecimal(hit * 100)}%` : '';
-    sT(gE('cache-rate'), hitPctText || '—');
+    tId('cache-rate', hitPctText || '—');
     const sb = gE('subagent-badge');
     if (sb) { sb.hidden = !subagentLabel; subagentLabel && sT(sb, subagentLabel); }
-    sT(gE(C2 + 'percent'), pct != null ? pct + '%' : '—');
+    tId(C2 + 'percent', pct != null ? pct + '%' : '—');
     const tf = isN(sp.ttftSeconds) ? `${formatDecimal(sp.ttftSeconds, 2)}s` : '', tfs = tf || '—';
-    sT(gE('ttft'), tfs); sT(gE('ttft-val'), tfs);
-    sT(gE('latest-rate'), isN(sp.latestTps) ? `${formatDecimal(sp.latestTps)} tok/s` : '—');
-    sT(gE(C2 + 'summary'), pct != null ? str.summary(pct, mx(0, 100 - pct)) : '—');
-    sT(gE(C2 + 'tokens'), uT0 != null && mT != null ? `${fmtTok(uT0)} / ${fmtTok(mT)} tok` : uT0 != null ? `${fmtTok(uT0)} tok` : '—');
+    tId('ttft', tfs); tId('ttft-val', tfs);
+    tId('latest-rate', isN(sp.latestTps) ? `${formatDecimal(sp.latestTps)} tok/s` : '—');
+    tId(C2 + 'summary', pct != null ? str.summary(pct, mx(0, 100 - pct)) : '—');
+    tId(C2 + 'tokens', uT0 != null && mT != null ? `${fmtTok(uT0)} / ${fmtTok(mT)} tok` : uT0 != null ? `${fmtTok(uT0)} tok` : '—');
     const mEl = gE(C2 + 'model'), mmEl = gE(C2 + 'route-mm');
     sT(mEl, mm && rm ? `${sm && sm !== rm ? `${sm} \u2192 ` : ''}\u26a1 ${rm}` : dModel);
     sOpt(mEl, 'data-mismatch', mm && rm && '1'); sOpt(mEl, 'title', rTip);
@@ -408,21 +406,19 @@
     const qGs = Array.isArray(sn?.groups) && (sn.groups.length || (!clr && !isLe)) ? (it.lG = sn.groups) : it.lG;
     const g = resolveQuotaGroup(qGs, qModel, win), gn = g?.name || g?.id || '';
     const w5 = readQuotaWindow(g, '5h', 'fiveHour'), wW = readQuotaWindow(g, 'weekly', 'weekly');
-    let s5 = !!w5, sW = !!wW;
-    if (mSet) {
-      if (mSet.has('auto') && !(mSet.has('five') && mSet.has('week'))) { if (w5 && wW) { if (wW.r < w5.r) s5 = false; else sW = false; } }
-      else { s5 = !!w5 && mSet.has('five'); sW = !!wW && mSet.has('week'); }
-    } else if (qm !== 'both' && w5 && wW) { if (wW.r < w5.r) s5 = false; else sW = false; }
+    const hasM = (k) => mSet?.has(k), exp = mSet && (!hasM('auto') || (hasM('five') && hasM('week')));
+    let s5 = !!w5 && (!exp || hasM('five')), sW = !!wW && (!exp || hasM('week'));
+    if (w5 && wW && !exp && (mSet || qm !== 'both')) { if (wW.r < w5.r) s5 = false; else sW = false; }
     for (const [chip, id, qId, w0, lbl, vis] of [[it.fC, 'five-balance', C2 + 'five-quota', w5, str.fiveShort, s5], [it.wC, 'week-balance', C2 + 'week-quota', wW, str.weekShort, sW]]) {
       const qEl = gE(qId);
       if (!w0) {
-        if (chip) { chip.hidden = true; rA(chip, WARN_ATTR); rA(chip, 'aria-label'); rA(chip, 'title'); sT(gE(id), '—'); }
+        if (chip) { chip.hidden = true; rA(chip, WARN_ATTR); rA(chip, 'aria-label'); rA(chip, 'title'); tId(id, '—'); }
         if (qEl) { sT(qEl, '—'); rA(qEl, WARN_ATTR); }
         continue;
       }
       const p = rd(w0.r * 100), e = qEta(w0.t), lb = `${gn ? gn + ' · ' : ''}${lbl} ${p}%${e ? ` (${e})` : ''}`;
       if (chip) {
-        chip.hidden = !vis; sT(gE(id), p + '%'); wLvl(chip, w0.r); sA(chip, 'aria-label', lb);
+        chip.hidden = !vis; tId(id, p + '%'); wLvl(chip, w0.r); sA(chip, 'aria-label', lb);
         sOpt(chip, 'title', !it.nT && !cardOpen && lb);
       }
       if (qEl) { sT(qEl, `${p}%${e ? ` · ${e}` : ''}`); wLvl(qEl, w0.r); }
@@ -430,17 +426,17 @@
     sA(fbEl, 'data-quota-mode', qm);
     const sR = tps ? `${tps} tok/s` : isN(sp.latestTps) && sp.latestTps > 0 ? `${formatDecimal(sp.latestTps)} tok/s` : '';
     const sF = tf ? `TTFT ${tf}` : '';
-    sT(gE(C2 + 'speed'), sR && sF ? `${sR} · ${sF}` : sR || sF || '—');
+    tId(C2 + 'speed', sR && sF ? `${sR} · ${sF}` : sR || sF || '—');
     const cH = hitPctText ? (hS ? `${hitPctText} (${str.cum} ${formatDecimal(ch * 100)}%)` : hitPctText) : '';
-    sT(gE(C2 + CACHE_KEY), cH && subagentLabel ? `${cH} · ${subagentLabel}` : cH || subagentLabel || '—');
+    tId(C2 + CACHE_KEY, cH && subagentLabel ? `${cH} · ${subagentLabel}` : cH || subagentLabel || '—');
     for (const el of [it.cC, gE(C2 + CACHE_KEY)]) sOpt(el, WARN_ATTR, hB);
     return { s5, sW };
-  }
+  };
 
-  function createStaticSkins(doc, theme, accent) {
+  const createStaticSkins = (doc, theme, accent) => {
     const m = new Map();
     const remove = (h) => { const e = m.get(h); e?.s?.remove?.(); m.delete(h); return e; };
-    function paint(h, frac, warn) {
+    const paint = (h, frac, warn) => {
       const rt = h?.shadowRoot;
       if (!rt) return;
       const lb = (rt.getElementById?.('context-percent') || rt.querySelector?.('#context-percent'))?.textContent;
@@ -455,7 +451,7 @@
       const wp = readWpVialState(doc).on, [b, t, e] = palette(isDark(h, doc), theme(), accent(), k.w, doc);
       const css = CAP + (wp && k.w ? WCAP : '') + `#context-ring{--capsule-base:${b};--capsule-tint:${t}${e ? ';--capsule-em:' + e : ''};--capsule-fill:${formatDecimal(mx(0, mn(100, k.f * 100)))}%}`;
       if (k.s.textContent !== css) k.s.textContent = css;
-    }
+    };
     return {
       paint, remove,
       clear() { for (const h of m.keys()) remove(h); },
@@ -466,7 +462,7 @@
         for (const h of ls) if (h !== sel && h !== prev && vis(h)) paint(h);
       },
     };
-  }
+  };
 
   const OPX = 'data-ag-prism-orig-', HA = 'data-ag-prism-hidden', EXT_HP = 'position:fixed|left:-9999px|top:-9999px|width:1px|height:1px|opacity:0|pointer-events:none|visibility:hidden|overflow:hidden'.split('|').map((s) => s.split(':')), HP_KEYS = ['display', ...EXT_HP.map((x) => x[0])];
   const syncExtBarHide = (b, hide) => {
@@ -493,9 +489,9 @@
     for (const a of ['st', 'disp', 'pos']) rA(b, OPX + a);
   };
   return {
-    WP_EVENT, WP_ATTRS, wpCss, rmCss: RM_CSS, TIER_CSS, SHADOW_CSS, FB_ROWS, FB_I18N,
+    WP_ATTRS, wpCss, rmCss: RM_CSS, TIER_CSS, SHADOW_CSS, FB_ROWS, FB_I18N,
     parseRgb, isWpActive, invalidateWpCache, readWpVialState, palette, hostPal, bindWp, isDark,
-    createStaticSkins, resolveTelemetrySkinAssets, syncHostSkin, hookHistory,
+    createStaticSkins, syncHostSkin, hookHistory,
     syncExtBarHide,
     qKind, chooseQuotaGroupFallback, resolveQuotaGroup, qRt, qEta, qWin, fmtTok, routeTip,
     clearCardFit, fitCardPopup, applyFbLabels, createFallbackDom, paintFallbackDom,

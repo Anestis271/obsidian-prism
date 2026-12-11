@@ -29,18 +29,18 @@ const viewCid = (el) => asGuid(attr(el, CID) || attr(qs(el, `[${CID}]`), CID));
 const visible = (el) => { for (let c = el, i = 0; c && i < 16; c = c.parentElement, i++) if (c.isConnected === false || c.hidden || c.inert || c.hasAttribute?.('hidden') || c.hasAttribute?.('inert') || attr(c, 'aria-hidden') === 'true' || c.style?.display === 'none' || c.style?.visibility === 'hidden' || hasCls(c, 'hidden')) return false; return !!el; };
 const urlCid = (win) => asGuid(scOf(win)?.extractUrlCid?.(win));
 const ctxOf = (n, w, d) => [(d ||= n?.ownerDocument || w?.document || (typeof document < 'u' ? document : null)), w || d?.defaultView || (typeof window < 'u' ? window : root)];
-function getFiber(el) {
+const getFiber = (el) => {
   const r = el && typeof el === 'object' && el[Object.keys(el).find((k) => /^__react(?:Fiber|Container)\$/.test(k))];
   return r && typeof r === 'object' ? r.current || r.stateNode?.current || r : null;
-}
-function fiberStore(f) {
+};
+const fiberStore = (f) => {
   for (const k of ['memoizedProps', 'pendingProps']) { const s = f?.[k]?.store || f?.[k]?.value?.store; if (isStore(s)) return s; }
   for (let c = f?.dependencies?.firstContext, i = 0; c && i < 16; c = c.next, i++) if (isStore(c.memoizedValue?.store)) return c.memoizedValue.store;
-}
-function saveStore(win, store, missAt) {
+};
+const saveStore = (win, store, missAt) => {
   if (win) try { Object.defineProperty(win, STORE_KEY, { value: store ? { r: typeof WeakRef < 'u' ? new WeakRef(store) : store, t: Date.now() } : { missAt }, configurable: true, writable: true }); } catch {}
-}
-function layoutCidOf(state) {
+};
+const layoutCidOf = (state) => {
   const layout = state?.multiConvoLayout, focus = layout?.focusedPaneId;
   let first = asGuid(focus);
   for (const q = layout?.rootNode ? [layout.rootNode] : []; q.length; ) {
@@ -50,8 +50,8 @@ function layoutCidOf(state) {
     if (it?.children && q.length < 128) q.push(...it.children);
   }
   return first || null;
-}
-function getStore(doc, win, hint) {
+};
+const getStore = (doc, win, hint) => {
   const now = Date.now(), cache = win?.[STORE_KEY];
   let store = [win?.__agPrismStoreRef, root?.__agPrismStoreRef, cache]
     .map((r) => r?.r && (!r.t || now - r.t < 15000) ? (r.r.deref?.() ?? r.r) : null).find(isStore);
@@ -66,9 +66,29 @@ function getStore(doc, win, hint) {
     saveStore(win, store, store ? 0 : now);
   }
   return store || null;
-}
-
-function resolveImpl(node, win, doc) {
+};
+const findMainCid = (node, win, doc, stIn, paneSel = '[data-tiling-pane]') => {
+  [doc, win] = ctxOf(node, win, doc);
+  if (!doc && !win) return null;
+  const sc = scOf(win), cvCid = (el) => viewCid(el) || asGuid(sc?.readReactCid?.(el));
+  let hit;
+  if (stIn !== void 0 && (hit = cvCid(qs(cl(node, paneSel), CV)))) return hit;
+  if (stIn === void 0) {
+    for (const el of [cl(node, CV), qs(cl(node, paneSel), CV), doc?.activeElement && cl(doc.activeElement, CV)]) {
+      if (el && !isSidePanelNode(el) && visible(el) && (hit = cvCid(el))) return hit;
+    }
+  }
+  const allCvs = doc ? qsa(doc, CV).filter((el) => el?.isConnected !== false && !isSidePanelNode(el)) : [];
+  if (stIn === void 0) {
+    const vis = new Set(allCvs.filter(visible).map(cvCid).filter(Boolean));
+    if (vis.size === 1) return [...vis][0];
+  }
+  const state = stIn === null ? null : (stIn || getStore(doc, win, node || allCvs[0])?.getState?.());
+  if (state && typeof state === 'object' && (hit = layoutCidOf(state))) return hit;
+  const views = new Set(allCvs.map(cvCid).filter(Boolean));
+  return views.size === 1 ? [...views][0] : (views.size <= 1 ? urlCid(win) : null);
+};
+const resolveImpl = (node, win, doc) => {
   if (!node || isFloatingMainComposer(node)) return;
   const box = cl(node, SIDE_CONTAINER_SEL);
   if (!box) return;
@@ -129,29 +149,7 @@ function resolveImpl(node, win, doc) {
   }
   const sqCid = trim(curMain && state.sideQuestion?.states && (state.sideQuestion.states[curMain] || state.sideQuestion.states[curMain.toLowerCase()])?.cascadeId);
   return sqCid && !/^draft$/i.test(sqCid) ? asGuid(sqCid) : null;
-}
-
-function findMainCid(node, win, doc, stIn, paneSel = '[data-tiling-pane]') {
-  [doc, win] = ctxOf(node, win, doc);
-  if (!doc && !win) return null;
-  const sc = scOf(win), cvCid = (el) => viewCid(el) || asGuid(sc?.readReactCid?.(el));
-  let hit;
-  if (stIn !== void 0 && (hit = cvCid(qs(cl(node, paneSel), CV)))) return hit;
-  if (stIn === void 0) {
-    for (const el of [cl(node, CV), qs(cl(node, paneSel), CV), doc?.activeElement && cl(doc.activeElement, CV)]) {
-      if (el && !isSidePanelNode(el) && visible(el) && (hit = cvCid(el))) return hit;
-    }
-  }
-  const allCvs = doc ? qsa(doc, CV).filter((el) => el?.isConnected !== false && !isSidePanelNode(el)) : [];
-  if (stIn === void 0) {
-    const vis = new Set(allCvs.filter(visible).map(cvCid).filter(Boolean));
-    if (vis.size === 1) return [...vis][0];
-  }
-  const state = stIn === null ? null : (stIn || getStore(doc, win, node || allCvs[0])?.getState?.());
-  if (state && typeof state === 'object' && (hit = layoutCidOf(state))) return hit;
-  const views = new Set(allCvs.map(cvCid).filter(Boolean));
-  return views.size === 1 ? [...views][0] : (views.size <= 1 ? urlCid(win) : null);
-}
+};
 
 const resolveSideCascadeId = (node, win, doc) => { try { return resolveImpl(node, win, doc) || null; } catch { return null; } };
 const resolveMainCascadeId = (node, win, doc) => { try { return findMainCid(node, win, doc) || null; } catch { return null; } };
