@@ -4178,12 +4178,13 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
     }
   }
 
-  // B) Backend retains all 16 DOCK_CATALOG_MODULES while System Modules UI renders only the 3 primary rail modules + standalone packs across locales with zero raw camelCase IDs
+  // B) Backend retains all 17 DOCK_CATALOG_MODULES while System Modules UI renders the 3 primary rail modules + Beta suite card + standalone packs across locales with zero raw camelCase IDs
   {
-    assert.equal(DOCK_CATALOG_MODULES.length, 16);
+    assert.equal(DOCK_CATALOG_MODULES.length, 17);
+    assert.equal(DOCK_CATALOG_MODULES.includes('nativeSkin'), false, 'M6 nativeSkin must NOT enter Dock modules');
     const RAW_CAMEL_IDS = [
       'sidePanelVtabs', 'customAssets', 'visualAccents', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf',
-      'periodicModelPicker', 'effortSlider', 'sidebarStudio', 'projectPartitions', 'omniViewer',
+      'periodicModelPicker', 'effortSlider', 'sidebarStudio', 'projectPartitions', 'omniViewer', 'codexSuite',
     ];
     const { doc, sandbox } = loadDockScripts([
       'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
@@ -4195,6 +4196,7 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
     const catalogPayload = DOCK_CATALOG_MODULES.map((id) => ({
       id,
       enabled: true,
+      beta: id === 'codexSuite',
       group: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'standalone' : 'embedded',
       category: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'visual' : 'tools',
       impactLevel: 'light',
@@ -4220,14 +4222,22 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
       sysMod.renderModules(host, ctx);
       await new Promise((r) => setImmediate(r));
 
-      const cards = host.querySelectorAll('.dock-mod-card');
-      assert.equal(cards.length, 3, `Locale ${loc} System Modules must render strictly the 3 primary rail cards`);
-      assert.deepEqual(cards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+      const primarySec = host.querySelector('[data-dock-section="modules-standalone"]');
+      const primaryCards = primarySec.querySelectorAll('.dock-mod-card');
+      assert.equal(primaryCards.length, 3, `Locale ${loc} System Modules must render strictly the 3 primary rail cards`);
+      assert.deepEqual(primaryCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+      const betaSec = host.querySelector('[data-dock-section="modules-beta"]');
+      const betaCards = betaSec ? betaSec.querySelectorAll('.dock-mod-card') : [];
+      assert.equal(betaCards.length, 1, `Locale ${loc} must render the Codex Experience Suite Beta card`);
+      assert.equal(betaCards[0].getAttribute('data-module-id'), 'codexSuite');
+      assert.ok(betaCards[0].querySelectorAll('.micro-badge').some((b) => b.textContent === 'Beta'), `${loc} codexSuite must show Beta badge`);
+      const tipBtn = betaCards[0].querySelector('.dock-help-tip');
+      assert.ok(tipBtn && String(tipBtn.getAttribute('data-tip') || '').length > 10, `${loc} codexSuite must carry ? tooltip copy`);
       assert.ok(
         host.querySelector('[data-dock-section="dlc-extras"]')?.querySelector('[data-dlc-id="periodic-keyboard-3d"]'),
         `Locale ${loc} must surface standalone 3D DLC pack`
       );
-      for (const card of cards) {
+      for (const card of [...primaryCards, ...betaCards]) {
         const modId = card.getAttribute('data-module-id');
         const nameText = String(card.querySelector('.module-name')?.textContent || '').trim();
         const descText = String(card.querySelector('.ctrl-desc')?.textContent || '').trim();
@@ -4417,8 +4427,12 @@ test('35. Primary-rail System Modules IA slimming, Appearance customAssets/visua
   dock.open({ tab: 'system', subtab: 'modules', skipHydrate: true });
   await new Promise((r) => setTimeout(r, 20));
 
-  const modCards = mainEl.querySelectorAll('.dock-mod-card');
-  assert.deepEqual(modCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+  const standaloneCards = mainEl.querySelector('[data-dock-section="modules-standalone"]').querySelectorAll('.dock-mod-card');
+  assert.deepEqual(standaloneCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+  const betaCard = mainEl.querySelector('[data-dock-section="modules-beta"]')?.querySelector('.dock-mod-card[data-module-id="codexSuite"]');
+  assert.ok(betaCard, 'System Modules must render codexSuite card under modules-beta');
+  assert.ok(betaCard.querySelector('.dock-help-tip')?.getAttribute('data-tip'), 'codexSuite card must expose ? tooltip');
+  assert.equal(mainEl.querySelector('.dock-mod-card[data-module-id="nativeSkin"]'), null, 'M6 nativeSkin must remain excluded');
   assert.ok(mainEl.textContent.includes('停用后将从右侧功能轨隐藏并停止加载'));
   assert.ok(mainEl.querySelector('[data-parent-dlc-tree="wallpaper"]')?.querySelector('[data-dlc-id="wallpaper-scene-engine"]'), 'wallpaper-scene-engine stays attached to wallpaper');
   assert.ok(mainEl.querySelector('[data-dock-section="dlc-extras"]')?.querySelector('[data-dlc-id="periodic-keyboard-3d"]'), '3D Periodic Keyboard appears in standalone expansion packs section');

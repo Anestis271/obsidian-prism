@@ -183,7 +183,7 @@ export function getModulesCatalog(baseDir, currentCfg = null, opts = {}) {
     const emb = EMBEDDED_MODULES[id], enabled = moduleEnabled(id, cfg);
     return {
       id, group: emb ? 'embedded' : 'standalone', category: emb ? 'tools' : 'visual', enabled,
-      ...(emb ? { configKey: emb.configKey, offValue: emb.offValue || 'off', onValue: emb.onValue } : {}),
+      ...(emb ? { configKey: emb.configKey, offValue: emb.offValue || 'off', onValue: emb.onValue, ...(emb.beta ? { beta: true } : {}) } : {}),
       tags: emb ? [...emb.tags] : [id === 'ai' ? 'pure-css' : 'canvas-gpu'],
       impactLevel: MODULE_IMPACT_LEVELS[id], suspendedLabelKey: enabled ? '' : 'searchDisabledModule',
       attachedDlcs: childDlcs(id).map((d) => dlcStatus(d, cfg, mem, opts.installedDlcs)),

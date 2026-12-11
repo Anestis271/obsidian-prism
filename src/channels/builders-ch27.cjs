@@ -79,6 +79,7 @@ const CODEX_FLOW_CLEANUP_SNIPPET = `
       }`;
 
 const CODEX_FLOW_REMOVE_EXPRESSION = `(() => {${CODEX_FLOW_CLEANUP_SNIPPET}
+  try { ((typeof window !== 'undefined' && window.__agPrismContextMenu) || globalThis.__agPrismContextMenu)?.sync?.({ turnBarEnabled: false }); } catch {}
   return { ok: true, status: 'off' };
 })()`;
 
@@ -148,6 +149,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       const effectiveCfg = liveCfg ? Object.assign({}, bootCfg, liveCfg) : bootCfg;
       if (liveCfg && !isChannelOn(effectiveCfg)) {
         cleanupChannel();
+        try { ((typeof window !== 'undefined' && window.__agPrismContextMenu) || globalThis.__agPrismContextMenu)?.sync?.({ turnBarEnabled: false }); } catch {}
         return { ok: true, status: 'off', skippedByLiveCfg: true };
       }
       const resolvedLang = effectiveCfg.language || effectiveCfg.lang || 'auto';
@@ -155,6 +157,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       const existing = (typeof window !== 'undefined' && window.__agPrismCodexFlow) || globalThis.__agPrismCodexFlow;
       if (existing && !existing.getDebugState?.()?.destroyed && existing.getStatus?.()?.status !== 'destroyed' && existing.__prismCodeHash === targetHash) {
         try { existing.sync?.(syncOpts); } catch { return { ok: false, status: 'reuse-sync-failed', codeHash: targetHash }; }
+        try { ((typeof window !== 'undefined' && window.__agPrismContextMenu) || globalThis.__agPrismContextMenu)?.sync?.({ turnBarEnabled: true }); } catch {}
         return { ok: true, reused: true, codeHash: targetHash };
       }
       cleanupChannel();
@@ -173,6 +176,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       try { if (typeof window !== 'undefined') window.__agPrismCodexFlow = mounted; } catch {}
       try { globalThis.__agPrismCodexFlow = mounted; } catch {}
       mounted.sync?.(syncOpts);
+      try { ((typeof window !== 'undefined' && window.__agPrismContextMenu) || globalThis.__agPrismContextMenu)?.sync?.({ turnBarEnabled: true }); } catch {}
       return { ok: true, status: 'mounted', codeHash: targetHash };
     };
     if ((needDomMarkerOnReady || !document.documentElement) && typeof document.addEventListener === 'function') {

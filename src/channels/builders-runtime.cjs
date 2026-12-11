@@ -390,7 +390,7 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
   }
 
   function buildContextMenuChannelExpression(config = null, opts = null) {
-    const { resolvedCfg, resolvedOpts } = unwrapConfigAndOpts(config, opts, ['contextMenu', 'language', 'lang', 'motionLevel']);
+    const { resolvedCfg, resolvedOpts } = unwrapConfigAndOpts(config, opts, ['contextMenu', 'codexFlow', 'language', 'lang', 'motionLevel']);
     const cfg = resolvedCfg && typeof resolvedCfg === 'object' ? reconcileConfigAliases(resolvedCfg) : readConfig();
     if (!shouldEnableContextMenu(cfg)) return '';
     const { minRuntime, codeHash } = readCompiledContextMenuAssets(resolvedOpts);
@@ -435,6 +435,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       const effectiveCfg = liveCfg || bootCfg;
       const syncOpts = {
         enabled: effectiveCfg.contextMenu !== false && effectiveCfg.contextMenu !== 'off',
+        turnBarEnabled: effectiveCfg.codexFlow !== 'off' && effectiveCfg.codexFlow !== false,
         lang: effectiveCfg.language || effectiveCfg.lang || 'auto',
         motionLevel: effectiveCfg.motionLevel || 'ultra',
       };

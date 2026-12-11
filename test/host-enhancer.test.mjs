@@ -1418,7 +1418,8 @@ test('D11: vertical flex-row->flex-col inline diff (no header bar + floating SVG
     assert.equal(diffBadge.hasAttribute('data-ag-inline-diff-open'), false);
     assert.equal(spanWrap.hasAttribute('data-ag-inline-diff-open'), false);
 
-    // Fast inertial scroll-to-bottom glide
+    // Fast inertial scroll-to-bottom glide (clear prior inline-diff syncOverflow rAF first)
+    rafQueue.length = 0;
     assert.equal(ctl.runFastScrollToBottom(scrollBtn), true);
     assert.equal(scrollBtn.getAttribute('data-ag-scrolling'), '1');
     nowMs = 200;

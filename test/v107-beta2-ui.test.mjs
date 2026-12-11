@@ -794,13 +794,13 @@ test('v1.0.7-beta.2 Task 6 (/btw context menu capture phase): beats host #root s
     assert.equal(plainEv.stopped, true);
     assert.equal(hostRootSwallowed, 0, 'capture-phase handler must intercept BEFORE host #root swallows event');
     assert.equal(ctl.isOpen(), true);
-    assert.deepEqual(ctl.getState().actions, ['btw', 'compact', 'learn', 'grill-me']);
+    assert.deepEqual(ctl.getState().actions, ['btw']);
 
-    // 3) Selection right-click opens full menu (quick-rail copy/btw + items: /btw + /plan + /compact + /learn + /grill-me)
+    // 3) Selection right-click opens minimal fallback menu (quick-rail copy + btw)
     selection = { text: 'selected snippet', isCollapsed: false, anchorNode: para };
     const selEv = dispatchRealContextMenu(para);
     assert.equal(selEv.defaultPrevented, true);
-    assert.deepEqual(ctl.getState().actions, ['btw', 'plan', 'compact', 'learn', 'grill-me']);
+    assert.deepEqual(ctl.getState().actions, ['btw']);
     ctl.close();
 
     // 4) Shift + Right-click passes through untouched to host/native menu

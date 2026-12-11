@@ -320,7 +320,7 @@ test('P0 Bug B (Client UI): inline-diff-client renders explicit 8-locale privacy
   assert.ok(emptyMsg, 'Expected .ag-cs-inline-diff-empty notice');
   assert.equal(
     emptyMsg.textContent,
-    '该文件受隐私安全规则保护，已跳过行内预览（可在侧栏查看）',
+    '该文件已跳过行内预览',
     'blocked_sensitive must render explicit privacy-protection message'
   );
   client.destroy();

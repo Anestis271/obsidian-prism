@@ -392,6 +392,11 @@ test('3. Per-turn footer bar: conditional [Turn Diff] only when files modified +
   ctl.sync({ lang: 'en' });
   assert.equal(diffBtnB.querySelector('span').textContent, 'Turn Diff');
 
+  // Disabling Codex Suite removes turn bar buttons while keeping context menu active
+  ctl.sync({ turnBarEnabled: false });
+  assert.equal(doc.querySelectorAll('[data-ag-turn-act]').length, 0, 'turnBarEnabled:false must remove turn bar buttons');
+  assert.equal(ctl.isActive(), true, 'Right-click context menu must remain active when turn bar is disabled');
+
   ctl.destroy();
   assert.equal(doc.querySelectorAll('[data-ag-turn-act]').length, 0, 'destroy() must remove all turn bar buttons');
 });

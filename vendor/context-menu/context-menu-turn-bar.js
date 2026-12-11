@@ -307,6 +307,13 @@
 
     function syncNow() {
       if (dead || !doc?.querySelectorAll) return;
+      let cf;
+      try { cf = (win?.__agPrism || G.__agPrism)?.getState?.()?.cfg?.codexFlow; } catch {}
+      if (cf === 'off' || cf === false) {
+        closeMenu();
+        try { doc.querySelectorAll('[data-ag-turn-act]')?.forEach?.((n) => n.remove()); } catch {}
+        return;
+      }
       const toolbars = doc.querySelectorAll(TOOLBAR_SEL);
       for (let i = 0; i < toolbars.length; i++) syncToolbar(toolbars[i]);
     }

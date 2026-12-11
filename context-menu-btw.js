@@ -28,7 +28,7 @@ const reqRaf = env.requestAnimationFrame || (win?.requestAnimationFrame && ((f) 
 const mod = (k, ek) => env[ek] || win?.[k] || G[k] || null, i18nMod = () => mod('__agPrismContextMenuI18n', 'i18n'), zMod = () => mod('__agPrismContextMenuZones', 'zones');
 const rLg = (raw) => { const m = i18nMod(); return raw && raw !== 'auto' ? (m?.normalizeLang ? m.normalizeLang(raw, win) : String(raw)) : (m?.resolveLang ? m.resolveLang(doc, win, { language: raw }) : 'en'); };
 const tr = (k, v, fb) => i18nMod()?.t?.(lang, k, v) ?? fb ?? k;
-let enabled = env.enabled !== false, dead = false, bound = false, oBnd = false, sBusy = false;
+let enabled = env.enabled !== false, turnBarOn = env.turnBarEnabled !== false && env.turnBarEnabled !== 'off', dead = false, bound = false, oBnd = false, sBusy = false;
 let lang = rLg(env.lang || 'auto'), mLvl = String(env.motionLevel || ga(de, 'data-ag-cs-motion') || 'ultra');
 let menuEl = null, subEl = null, subTid = null, toastEl = null, toastTid = null, styleEl = null, tbCtl = null;
 let curSel = '', items = [], actI = -1, lPos = null, rawPos = null, aZone = null;
@@ -295,7 +295,8 @@ const onKey = (ev) => safe(() => {
 const ctxTarget = () => (win && typeof win.addEventListener === 'function' ? win : doc);
 const toggleCtx = (on) => { if (bound === on || (on && (dead || !ctxTarget()))) return; bound = on; ctxTarget()?.[on ? 'addEventListener' : 'removeEventListener']?.('contextmenu', onCtx, { capture: true }); };
 const syncTurnBar = () => {
-  if (dead || !enabled) { safe(() => tbCtl?.destroy?.()); tbCtl = null; return; }
+  const cf = safe(() => (win?.__agPrism || G.__agPrism)?.getState?.()?.cfg?.codexFlow);
+  if (dead || !enabled || !turnBarOn || cf === 'off' || cf === false) { safe(() => tbCtl?.destroy?.()); tbCtl = null; return; }
   const tbm = mod('__agPrismContextMenuTurnBar', 'turnBar'); if (!tbm?.createTurnBarController || !doc?.body) return;
   if (!tbCtl) tbCtl = tbm.createTurnBarController({ win, doc, getLang: () => lang, onToast: toast, triggerBtw: runBtw, triggerSlash: runCmd }); else tbCtl.sync();
 };
@@ -304,7 +305,12 @@ const getState = () => ({ enabled, destroyed: dead, open: isOpen(), active: isAc
 const sync = (opts = {}) => {
   if (dead) return getState();
   const prev = lang;
-  if (opts) { if ('enabled' in opts) enabled = opts.enabled !== false && opts.enabled !== 'off'; if (opts.lang) lang = rLg(opts.lang); if (opts.motionLevel) mLvl = String(opts.motionLevel); }
+  if (opts) {
+    if ('enabled' in opts) enabled = opts.enabled !== false && opts.enabled !== 'off';
+    if ('turnBarEnabled' in opts) turnBarOn = opts.turnBarEnabled !== false && opts.turnBarEnabled !== 'off';
+    if (opts.lang) lang = rLg(opts.lang);
+    if (opts.motionLevel) mLvl = String(opts.motionLevel);
+  }
   if (enabled) { mkSty(); toggleCtx(true); syncTurnBar(); if (menuEl && rawPos && lang !== prev) openAt(rawPos[0], rawPos[1], { selectedText: curSel }); } else { close(); toggleCtx(false); syncTurnBar(); }
   return getState();
 };
