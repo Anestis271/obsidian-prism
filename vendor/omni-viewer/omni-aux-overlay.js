@@ -233,28 +233,15 @@
       return { inset, cutoutRect: cr };
     }
 
-    function applyFloatingCutout(rec, hostRect) {
-      const layer = rec?.layer;
-      if (!layer || !layer.style) return;
-      const { inset, cutoutRect } = measureFloatingComposerOverlay(hostRect);
+    function syncFloatingComposerInset(rec, hostRect) {
+      if (!rec) return;
+      const { inset } = measureFloatingComposerOverlay(hostRect);
       if (rec.floatingComposerInset !== inset) {
         rec.floatingComposerInset = inset;
         if (rec.iframe?.contentWindow && rec.activeMode === 'workbench') {
           pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath, floatingComposerInset: inset });
         }
       }
-      if (!cutoutRect || rec.activeMode !== 'workbench') {
-        layer.style.clipPath = '';
-        return;
-      }
-      const x1 = Math.max(0, Math.floor(cutoutRect.left - hostRect.left) - 4);
-      const y1 = Math.max(0, Math.floor(cutoutRect.top - hostRect.top) - 4);
-      const x2 = Math.min(Math.round(hostRect.width), Math.ceil(cutoutRect.right - hostRect.left) + 4);
-      const y2 = Math.min(Math.round(hostRect.height), Math.ceil(cutoutRect.bottom - hostRect.top) + 4);
-      if (x2 <= x1 || y2 <= y1) { layer.style.clipPath = ''; return; }
-      const Wp = `${Math.round(hostRect.width)}px`;
-      const Hp = `${Math.round(hostRect.height)}px`;
-      layer.style.clipPath = `polygon(evenodd, 0 0, ${Wp} 0, ${Wp} ${Hp}, 0 ${Hp}, 0 0, ${x1}px ${y1}px, ${x1}px ${y2}px, ${x2}px ${y2}px, ${x2}px ${y1}px, ${x1}px ${y1}px)`;
     }
 
     function syncAllAuxLayerRects() {
@@ -274,12 +261,16 @@
         if (!r || !(r.width > 0) || !(r.height > 0)) {
           layer.style.display = 'none';
         } else {
+          const parentEl = layer.parentElement;
+          const isScoped = parentEl?.getAttribute?.('data-ag-prism-aux-portal') === '1';
+          const pr = isScoped && typeof parentEl.getBoundingClientRect === 'function' ? parentEl.getBoundingClientRect() : null;
+          layer.style.position = isScoped ? 'absolute' : 'fixed';
           layer.style.display = 'flex';
-          layer.style.left = `${Math.round(r.left)}px`;
-          layer.style.top = `${Math.round(r.top)}px`;
+          layer.style.left = `${Math.round(r.left - (pr ? pr.left : 0))}px`;
+          layer.style.top = `${Math.round(r.top - (pr ? pr.top : 0))}px`;
           layer.style.width = `${Math.round(r.width)}px`;
           layer.style.height = `${Math.round(r.height)}px`;
-          applyFloatingCutout(rec, r);
+          syncFloatingComposerInset(rec, r);
         }
       }
     }
@@ -442,6 +433,10 @@
           continue;
         }
         mountOrSyncHeaderToggle(rec);
+        const curPortal = getAuxPortal(rec.hostEl);
+        if (curPortal && rec.layer && rec.layer.parentElement !== curPortal) {
+          try { curPortal.appendChild(rec.layer); } catch (_) {}
+        }
         const curRaw = extractAuxFileRef(rec.hostEl) || extractAuxFileRef(rec.viewEl);
         if (!curRaw) { if (!hostUnsupported) unmountSingleAuxSwitch(rec); continue; }
         const curPath = parseFileUriToPath(curRaw).filePath;
@@ -511,7 +506,7 @@
         if (!ext || !AUX_SWITCHABLE_EXTS.has(ext)) continue;
         const hostEl = resolveAuxMountHost(viewEl);
         if (auxSwitchByHost.has(hostEl) || hasMountedAuxAncestor(hostEl)) continue;
-        const portal = getAuxPortal();
+        const portal = getAuxPortal(hostEl);
         if (!portal) continue;
 
         const isArt = isArtifactShell(hostEl);
@@ -521,7 +516,7 @@
         layer.setAttribute('data-testid', 'ag-omni-aux-layer');
         layer.setAttribute('data-ag-prism-omni-owned', '1');
         if (layer.style) {
-          layer.style.position = 'fixed';
+          layer.style.position = portal?.getAttribute?.('data-ag-prism-aux-portal') === '1' ? 'absolute' : 'fixed';
           layer.style.display = 'flex';
           layer.style.flexDirection = 'column';
           layer.style.pointerEvents = 'none';

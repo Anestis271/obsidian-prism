@@ -2453,3 +2453,50 @@ test('Round 5: xhtml registration, artifactView selective opt-in (.svg/.json opt
     client.destroy();
   }
 });
+
+
+test('Round 6: aux portal scopes inside [data-side-panel-focus-scope="true"] with zero clipPath cutout and exposes context helpers', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const focusScope = document.createElement('div');
+  focusScope.setAttribute('data-side-panel-focus-scope', 'true');
+  focusScope.getBoundingClientRect = () => ({ left: 500, top: 40, width: 700, height: 760, right: 1200, bottom: 800 });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const shell = document.createElement('div');
+  shell.className = 'relative h-full w-full';
+  shell.setAttribute('data-side-panel-body', '1');
+  shell.getBoundingClientRect = () => ({ left: 500, top: 80, width: 700, height: 720, right: 1200, bottom: 800 });
+  shell.__reactFiber$host = { return: { memoizedProps: { fileUri: 'file:///C:/repo/demo.html' } } };
+  focusScope.appendChild(shell);
+
+  const comp = document.createElement('div');
+  comp.setAttribute('data-testid', 'agent-input-box');
+  comp.getBoundingClientRect = () => ({ left: 520, top: 680, width: 660, height: 96, right: 1180, bottom: 776 });
+  focusScope.appendChild(comp);
+
+  auxSplit.appendChild(focusScope);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    for (const fn of ['openInBuiltinBrowser', 'openExternal', 'revealInFolder', 'insertFileMention', 'toRelativePath', 'resolvePath']) {
+      assert.equal(typeof client[fn], 'function', `omni client must expose ${fn}`);
+    }
+    client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46801', token: 'tok_r6' });
+    await flushMicrotasks();
+
+    const scopedPortal = focusScope.querySelector('[data-ag-prism-aux-portal="1"]');
+    assert.ok(scopedPortal, 'Aux portal must mount inside [data-side-panel-focus-scope="true"]');
+    assert.equal(document.getElementById('ag-prism-aux-portal'), null, 'Body fallback portal must not be used when focusScope exists');
+    const layer = scopedPortal.querySelector('[data-testid="ag-omni-aux-layer"]');
+    assert.ok(layer);
+    assert.equal(layer.style.position, 'absolute');
+    assert.equal(layer.style.clipPath || '', '', 'Round 6 Module 1 must NEVER apply CSS clipPath cutout');
+  } finally {
+    client.destroy();
+  }
+});

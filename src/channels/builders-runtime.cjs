@@ -339,6 +339,7 @@ if((needDomMarkerOnReady||!document.documentElement)&&typeof document.addEventLi
     'vendor/context-menu/context-menu-i18n.js',
     'vendor/context-menu/context-menu-styles.js',
     'vendor/context-menu/context-menu-share-card.js',
+    'vendor/context-menu/context-menu-actions.js',
     'vendor/context-menu/context-menu-zones.js',
     'vendor/context-menu/context-menu-turn-bar.js',
     'context-menu-btw.js',

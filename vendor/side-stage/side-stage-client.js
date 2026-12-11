@@ -31,6 +31,10 @@
     let cfg = { language: opts.language || 'auto' };
     let styleEl = null;
     let capBtnEl = null;
+    let mainTabBtnEl = null;
+    let mainTabStripEl = null;
+    let mainTabOnStripClick = null;
+    let lastStripTabSig = '';
     let captureCtl = null;
     let basketAcquired = false;
     let wasMaximized = false;
@@ -121,7 +125,7 @@
 
     function isVisualCaptureSurface() {
       if (hasBrowserHole()) return true;
-      const auxWb = doc?.querySelector?.('#ag-prism-aux-portal .ag-omni-aux-layer[data-active-mode="workbench"]');
+      const auxWb = doc?.querySelector?.('.ag-omni-aux-layer[data-active-mode="workbench"]');
       if (auxWb) return auxWb.getAttribute?.('data-wb-annotatable') === '1';
       const body = doc?.querySelector?.('[data-side-panel-body]');
       if (!body) return false;
@@ -194,15 +198,127 @@
       return true;
     }
 
+    function getSheet() {
+      return doc?.querySelector?.('.agy-sheet') || null;
+    }
+
+    function isMainTabActive() {
+      return getSheet()?.getAttribute?.('data-ag-prism-main-tab') === '1';
+    }
+
+    function syncMainTabBtnState() {
+      if (!mainTabBtnEl) return;
+      const active = isMainTabActive();
+      const lbl = tr('mainChatFallback');
+      mainTabBtnEl.setAttribute('aria-selected', active ? 'true' : 'false');
+      mainTabBtnEl.setAttribute('data-active', active ? '1' : '0');
+      mainTabBtnEl.setAttribute('title', lbl);
+      mainTabBtnEl.setAttribute('aria-label', lbl);
+      const sp = mainTabBtnEl.querySelector?.('.ag-ss-native-tab-lbl');
+      if (sp && sp.textContent !== lbl) sp.textContent = lbl;
+    }
+
+    function setMainTabActive(next) {
+      const sheet = getSheet();
+      if (!sheet) return false;
+      if (next) {
+        sheet.setAttribute('data-ag-prism-main-tab', '1');
+        closeCapture();
+      } else {
+        sheet.removeAttribute('data-ag-prism-main-tab');
+      }
+      syncMainTabBtnState();
+      return isMainTabActive();
+    }
+
+    function toggleMainTab() {
+      return setMainTabActive(!isMainTabActive());
+    }
+
+    function unmountMainTabControl() {
+      if (mainTabStripEl && mainTabOnStripClick) {
+        try { mainTabStripEl.removeEventListener?.('click', mainTabOnStripClick, true); } catch {}
+      }
+      mainTabStripEl = null;
+      mainTabOnStripClick = null;
+      try { mainTabBtnEl?.remove?.(); } catch {}
+      mainTabBtnEl = null;
+    }
+
     function unmountStripControls() {
       try { capBtnEl?.remove?.(); } catch {}
       capBtnEl = null;
+      unmountMainTabControl();
+    }
+
+    function syncMainTabControl(strip) {
+      if (!strip) { unmountMainTabControl(); return; }
+      const firstTab = strip.querySelector?.('button[data-tab-id], [role="tab"], .agy-aux-tab, [data-ag-vtabs-tab="1"]') || strip.firstElementChild || strip.children?.[0] || null;
+      const tabParent = (firstTab && firstTab.getAttribute?.('data-ag-ss-main-tab-btn') !== '1' ? firstTab.parentNode : null) || strip;
+      if (!mainTabBtnEl || mainTabBtnEl.parentNode !== tabParent) {
+        try { mainTabBtnEl?.remove?.(); } catch {}
+        mainTabBtnEl = markOwned(mk('button', 'ag-ss-native-tab'));
+        mainTabBtnEl.type = 'button';
+        mainTabBtnEl.setAttribute('role', 'tab');
+        mainTabBtnEl.setAttribute('data-ag-ss-main-tab-btn', '1');
+        mainTabBtnEl.appendChild(mkSvg('chat', 13));
+        const lblSpan = mk('span', 'ag-ss-native-tab-lbl', tr('mainChatFallback'));
+        mainTabBtnEl.appendChild(lblSpan);
+        mainTabBtnEl.addEventListener('click', (e) => { stopEv(e); toggleMainTab(); });
+        if (firstTab && firstTab.parentNode === tabParent && firstTab !== mainTabBtnEl && isFn(tabParent.insertBefore)) {
+          tabParent.insertBefore(mainTabBtnEl, firstTab);
+        } else if (tabParent.firstChild && isFn(tabParent.insertBefore)) {
+          tabParent.insertBefore(mainTabBtnEl, tabParent.firstChild);
+        } else {
+          tabParent.appendChild(mainTabBtnEl);
+        }
+      }
+      if (mainTabStripEl !== strip) {
+        if (mainTabStripEl && mainTabOnStripClick) {
+          try { mainTabStripEl.removeEventListener?.('click', mainTabOnStripClick, true); } catch {}
+        }
+        mainTabStripEl = strip;
+        mainTabOnStripClick = (e) => {
+          const t = e?.target;
+          if (t?.closest?.('[data-ag-ss-main-tab-btn="1"]')) return;
+          if (t?.closest?.('[data-testid="side-panel-new-tab-button"]') && isMainTabActive()) {
+            setMainTabActive(false);
+            return;
+          }
+          const hitTab = t?.closest?.('button[data-tab-id], [role="tab"], .agy-aux-tab, [data-ag-vtabs-tab="1"]');
+          if (!hitTab) return;
+          const hitBtn = t?.closest?.('button, [role="button"], [role="tab"]');
+          if (hitBtn && hitBtn !== hitTab) {
+            const lbl = String(hitBtn.getAttribute?.('aria-label') || hitBtn.getAttribute?.('title') || '');
+            const tid = String(hitBtn.getAttribute?.('data-testid') || '').toLowerCase();
+            if (tid.includes('close') || /close|关闭|關閉|閉じる|닫기|cerrar|fermer|schliessen|kapat|dong|fechar/i.test(lbl)) return;
+          }
+          if (isMainTabActive()) setMainTabActive(false);
+        };
+        strip.addEventListener?.('click', mainTabOnStripClick, true);
+      }
+      const tabs = strip.querySelectorAll?.('button[data-tab-id], [role="tab"]:not([data-ag-ss-main-tab-btn="1"]), .agy-aux-tab, [data-ag-vtabs-tab="1"]') || [];
+      let tabSig = String(tabs.length) + ':';
+      for (let i = 0; i < tabs.length; i++) {
+        const tb = tabs[i];
+        if (tb.getAttribute?.('aria-selected') === 'true' || tb.getAttribute?.('data-active') === '1') {
+          tabSig += String(tb.getAttribute?.('data-tab-id') || i);
+        }
+      }
+      if (lastStripTabSig && tabSig !== lastStripTabSig && isMainTabActive()) setMainTabActive(false);
+      lastStripTabSig = tabSig;
+      syncMainTabBtnState();
     }
 
     function syncStripControls() {
       const strip = doc?.querySelector?.('[data-side-panel-strip]');
-      const wbHasInlineBtn = Boolean(doc?.querySelector?.('#ag-prism-aux-portal .ag-omni-aux-layer[data-active-mode="workbench"][data-wb-annotatable="1"]'));
-      if (!strip || !isVisualCaptureSurface() || wbHasInlineBtn) { unmountStripControls(); return; }
+      syncMainTabControl(strip);
+      const wbHasInlineBtn = Boolean(doc?.querySelector?.('.ag-omni-aux-layer[data-active-mode="workbench"][data-wb-annotatable="1"]'));
+      if (!strip || !isVisualCaptureSurface() || wbHasInlineBtn) {
+        try { capBtnEl?.remove?.(); } catch {}
+        capBtnEl = null;
+        return;
+      }
 
       const anchor = strip.querySelector?.('[data-testid="toggle-maximize-pane"]') || strip.querySelector?.('[data-testid="toggle-aux-sidebar"]');
       const targetParent = anchor?.parentNode || strip;
@@ -232,12 +348,13 @@
       const nowMax = isMaximized();
       if (!enabled) {
         wasMaximized = false;
+        setMainTabActive(false);
         closeCapture();
         unmountStripControls();
         return;
       }
       if (!nowMax) {
-        if (wasMaximized) closeCapture();
+        if (wasMaximized) { setMainTabActive(false); closeCapture(); }
         wasMaximized = false;
         unmountStripControls();
         return;
@@ -286,12 +403,13 @@
         // sideStageMiniPod retained in schema.cjs for compat; A1 retired self-built pod in favor of native 2.39.0 floating composer.
       }
       if (enabled) { ensureStyle(); startObserver(); syncStageNow(); getBasket()?.refreshUI?.({ lang: getLang() }); }
-      else { closeCapture(); unmountStripControls(); releaseBasket(); unmountStyle(); }
+      else { setMainTabActive(false); closeCapture(); unmountStripControls(); releaseBasket(); unmountStyle(); }
     }
 
     function destroy() {
       if (dead) return;
       dead = true; enabled = false; wasMaximized = false;
+      setMainTabActive(false);
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; }
       if (syncRaf) { try { win?.cancelAnimationFrame?.(syncRaf); } catch {} syncRaf = 0; }
       if (observer) { try { observer.disconnect(); } catch {} observer = null; }
@@ -307,9 +425,11 @@
     return {
       sync, destroy, syncStageNow, isMaximized, hasBrowserHole, isVisualCaptureSurface,
       startCapture, openCapture: startCapture, closeCapture,
+      toggleMainTab, isMainTabActive, setMainTabActive,
       getDebugState: () => ({
         enabled, dead, maximized: isMaximized(), browserHole: hasBrowserHole(),
         visualSurface: isVisualCaptureSurface(), hasStripBtn: Boolean(capBtnEl?.isConnected),
+        hasMainTabBtn: Boolean(mainTabBtnEl?.isConnected), mainTabActive: isMainTabActive(),
         captureOpen: Boolean(captureCtl?.isOpen?.()),
       }),
     };

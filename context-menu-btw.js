@@ -230,7 +230,7 @@ const close = (imm = false) => {
 };
 const runAct = (fn) => (e) => { stop(e); close(); const r = safe(() => fn?.()); if (typeof r?.catch === 'function') r.catch(() => {}); };
 const mkBox = (cls, extra) => { const b = sa(noTr(mk('div')), { class: cls, role: 'menu', 'data-ag-prism-ctx-menu': '1', 'data-ag-cs-prism-box': '1', 'data-ag-cs-prism-reflect': 'bottom', ...extra }); b.addEventListener('mousedown', (e) => e.preventDefault?.()); return b; };
-const mkRowBtn = (row, sz = 15) => { const b = sa(mk('button'), { class: 'ag-cs-ctx-item', role: 'menuitem', 'data-ctx-action': row.id, type: 'button' }); if (row.disabled) b.disabled = true; b.appendChild(mkSvg(infI(row.id, row.icon, iMap()), sz)); const l = mk('span', row.label || row.id); l.className = 'ag-cs-ctx-lbl'; b.appendChild(l); return b; };
+const mkRowBtn = (row, sz = 14) => { const b = sa(mk('button'), { class: 'ag-cs-ctx-item', role: 'menuitem', 'data-ctx-action': row.id, type: 'button' }); if (row.disabled) b.disabled = true; b.appendChild(mkSvg(infI(row.id, row.icon, iMap()), sz)); const l = mk('span', row.label || row.id); l.className = 'ag-cs-ctx-lbl'; b.appendChild(l); return b; };
 const openSub = (ab, list) => {
   closeSub(true); if (!menuEl || !Array.isArray(list) || !list.length) return;
   const sub = mkBox('ag-cs-ctx-submenu');
@@ -257,21 +257,22 @@ if (!spec) {
 if (!spec) return null;
 aZone = spec.zone || 'conversation';
 const el = mkBox('ag-cs-ctx-menu', { tabindex: '-1', 'data-ag-cs-ctx-mode': sel ? 'selection' : 'plain', 'data-ag-cs-ctx-zone': aZone, 'data-ag-cs-ctx-lang': lang });
-const qaList = Array.isArray(spec.quickActions) ? spec.quickActions.slice(0, 4) : [], qaIds = new Set(qaList.map((q) => q.id)), rows = (Array.isArray(spec.items) ? spec.items : []).filter((r) => r && !qaIds.has(r.id)).slice(0, 5);
+const qaList = Array.isArray(spec.quickActions) ? spec.quickActions.slice(0, 4) : [], qaIds = new Set(qaList.map((q) => q.id)), rows = (Array.isArray(spec.items) ? spec.items : []).filter((r) => r && (r.separator || !qaIds.has(r.id))).slice(0, 9);
 items = [];
 if (qaList.length) {
   const rail = sa(mk('div'), { class: 'ag-cs-ctx-rail', role: 'group' });
-  for (const q of qaList) { const qb = sa(mk('button'), { class: 'ag-cs-ctx-rail-btn', role: 'menuitem', 'data-ctx-action': q.id, type: 'button', title: q.label || q.id, 'aria-label': q.label || q.id }); qb.appendChild(mkSvg(infI(q.id, q.icon, iMap()), 15)); qb.addEventListener('click', runAct(q.run)); rail.appendChild(qb); }
+  for (const q of qaList) { const qb = sa(mk('button'), { class: 'ag-cs-ctx-rail-btn', role: 'menuitem', 'data-ctx-action': q.id, type: 'button', title: q.label || q.id, 'aria-label': q.label || q.id }); qb.appendChild(mkSvg(infI(q.id, q.icon, iMap()), 14)); qb.addEventListener('click', runAct(q.run)); rail.appendChild(qb); }
   el.appendChild(rail); if (rows.length) el.appendChild(sa(mk('div'), { role: 'separator' }));
 }
 for (const row of rows) {
-  const btn = mkRowBtn(row, 15), idx = items.length;
+  if (row.separator) { el.appendChild(sa(mk('div'), { role: 'separator' })); continue; }
+  const btn = mkRowBtn(row, 14), idx = items.length;
   if (row.submenu?.length) { btn.appendChild(sa(mkSvg('chev', 13), { class: 'ag-cs-ctx-chev' })); btn.setAttribute('aria-haspopup', 'menu'); btn.onmouseenter = () => { setActive(idx); clrSubT(); subTid = defer(() => { subTid = null; openSub(btn, row.submenu); }, 140); }; btn.addEventListener('click', (e) => { stop(e); clrSubT(); openSub(btn, row.submenu); }); }
   else { btn.onmouseenter = () => { setActive(idx); closeSub(); }; btn.addEventListener('click', runAct(row.run)); }
   items.push({ id: row.id, el: btn, row }); el.appendChild(btn);
 }
 (getPo() || doc.body).appendChild(el); menuEl = el;
-const [vw, vh] = vp(), rc = el.getBoundingClientRect?.(), w = Math.round((el.offsetWidth > 0 ? el.offsetWidth : rc?.width) || 248), h = Math.round((el.offsetHeight > 0 ? el.offsetHeight : rc?.height) || (rows.length * 38 + (qaList.length ? 48 : 16)));
+const [vw, vh] = vp(), rc = el.getBoundingClientRect?.(), w = Math.round((el.offsetWidth > 0 ? el.offsetWidth : rc?.width) || 216), h = Math.round((el.offsetHeight > 0 ? el.offsetHeight : rc?.height) || (rows.length * 30 + (qaList.length ? 40 : 14)));
 const fit = (v, sz, lim) => { const n = +v || 0, f = n + sz + 8 > lim; return [Math.round(Math.max(8, Math.min(f ? n - sz : n, Math.max(8, lim - sz - 8)))), f]; };
 const [left, flipX] = fit(x, w, vw), [top, flipY] = fit(y, h, vh);
 if (flipY) el.setAttribute('data-ag-ctx-dir', 'up');

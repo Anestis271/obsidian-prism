@@ -12,7 +12,8 @@
   const AUX_BODY = '[data-side-panel-body], [data-side-panel-focus-scope="true"]';
   const CONV_BOX = '[data-testid="conversation-view"], [data-testid="autoscroll-viewport"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"], .ag-prism-codex-flow';
   const DIFF_SEL = '[data-ag-diff-chip="1"], [data-ag-diff-uri], [data-testid="diff-line-count"], .ag-prism-codex-diff-chip, [data-testid="view-file-step"][data-uri]';
-  const FILE_SEL = '[data-testid="entity-pill"], .ag-prism-thought-file-pill, .inline-pill[data-uri], .inline-pill[data-path], a[href^="file://"], a[data-uri], [data-testid="attached-context-pill"]';
+  const FILE_SEL = '[data-testid="entity-pill"], .ag-prism-thought-file-pill, .inline-pill[data-uri], .inline-pill[data-path], .ag-omni-pill[data-omni-kind="path"], .ag-omni-autolink[data-omni-path], [data-omni-file], [data-omni-path], a[href^="file://"], a[data-uri], [data-testid="attached-context-pill"]';
+  const LINK_SEL = 'a[href^="http://"], a[href^="https://"], .ag-omni-pill[data-omni-kind="url"], .ag-omni-autolink[data-omni-url]';
   const MSG_SEL = '[data-testid="user-message-bubble"], [data-testid="user-message"], [data-testid="assistant-message"], [data-testid="planner-response-text"], [data-message-id], [data-turn-index], .agy-user-bubble';
   const TURN_SEL = '[data-turn-index], [data-step-index], [data-message-id], [data-testid="user-message-bubble"], [data-testid="assistant-message"], [data-testid="planner-response-text"], .ag-prism-codex-turn';
 
@@ -70,9 +71,9 @@
 
   function readFileRef(el) {
     if (!el || typeof el.getAttribute !== 'function') return '';
-    for (const a of ['data-ag-diff-uri', 'data-uri', 'data-file-path', 'data-path', 'href', 'title']) {
+    for (const a of ['data-omni-file', 'data-omni-path', 'data-ag-diff-uri', 'data-uri', 'data-file-path', 'data-path', 'href', 'title']) {
       const v = str(el.getAttribute(a));
-      if (v && (v.startsWith('file://') || v.includes('/') || v.includes('\\'))) return v;
+      if (v && (a === 'data-omni-file' || a === 'data-omni-path' || v.startsWith('file://') || v.includes('/') || v.includes('\\'))) return v;
     }
     return '';
   }
@@ -198,9 +199,16 @@
 
     // Zone 1: Conversation stream (deep-first: diff-chip > file-chip > image > code-block > message-bubble)
     const diffEl = target.closest?.(DIFF_SEL);
-    if (diffEl) return { zone: 'conversation', kind: 'diff-chip', target, node: diffEl, selectedText, uri: readFileRef(diffEl) || meta.stepMeta?.uri || '', isExpanded: diffEl.getAttribute?.('data-ag-inline-diff-open') === '1', ...meta };
+    if (diffEl) return { zone: 'conversation', kind: 'diff-chip', target, node: diffEl, selectedText, uri: readFileRef(diffEl) || meta.stepMeta?.uri || '', rawUri: str(diffEl.getAttribute?.('data-uri') || diffEl.getAttribute?.('data-ag-diff-uri')), isExpanded: diffEl.getAttribute?.('data-ag-inline-diff-open') === '1', ...meta };
     const fileEl = target.closest?.(FILE_SEL);
-    if (fileEl) return { zone: 'conversation', kind: 'file-chip', target, node: fileEl, selectedText, uri: readFileRef(fileEl) || meta.stepMeta?.uri || '', label: str(fileEl.textContent), ...meta };
+    if (fileEl) return { zone: 'conversation', kind: 'file-chip', target, node: fileEl, selectedText, uri: readFileRef(fileEl) || meta.stepMeta?.uri || '', rawUri: str(fileEl.getAttribute?.('data-uri') || fileEl.getAttribute?.('href')), label: str(fileEl.textContent), ...meta };
+    const linkEl = target.closest?.(LINK_SEL);
+    if (linkEl) {
+      const actMod = win?.__agPrismContextMenuActions || G.__agPrismContextMenuActions;
+      const rawUrl = str(linkEl.getAttribute?.('data-omni-url') || linkEl.getAttribute?.('href'));
+      const okUrl = actMod?.safeHttpUrl ? actMod.safeHttpUrl(rawUrl) : (/^https?:\/\/\S/i.test(rawUrl) ? rawUrl : '');
+      if (okUrl) return { zone: 'conversation', kind: 'link', target, node: linkEl, selectedText, href: okUrl, label: str(linkEl.textContent), ...meta };
+    }
     const thumbEl = target.closest?.('.ag-cf-thumb, .ag-prism-codex-gallery-item, .ag-prism-codex-gallery-card');
     const imgEl = target.tagName === 'IMG' ? target : thumbEl?.querySelector?.('img') || null;
     if (imgEl && !imgEl.closest?.('[data-side-panel-strip]')) {
@@ -354,13 +362,7 @@
     return Boolean(share?.openImageLightboxFallback?.({ src: ctx.src, alt: ctx.alt, doc, win, portal, lang }));
   }
 
-  async function writeClipboard(win, text) {
-    try {
-      await win?.navigator?.clipboard?.writeText?.(String(text || ''));
-      return true;
-    } catch { return false; }
-  }
-
+  async function writeClipboard(win, text) { try { await win?.navigator?.clipboard?.writeText?.(String(text || '')); return true; } catch { return false; } }
   async function copyWithToast(win, text, env, okMsg, failMsg) {
     const val = String(text || '');
     if (!val) { env?.onToast?.(failMsg || 'Empty', 'warn'); return false; }
@@ -413,31 +415,35 @@
     const portal = env.portal || doc?.getElementById?.('ag-prism-overlay-portal') || doc?.body;
     const btwTrigger = env.triggerBtw || win?.__agPrismContextMenuBtw?.triggerBtw || (() => {});
     const artApi = win?.__agPrismArtifactPolish || G.__agPrismArtifactPolish || null;
-    const copyPayload = ctx.selectedText || ctx.codeText || ctx.uri || ctx.filePath || ctx.messageText || ctx.tabTitle || ctx.title || ctx.previewText || '';
+    const actMod = win?.__agPrismContextMenuActions || G.__agPrismContextMenuActions || null;
+    const actDeps = { doc, win, env, t, copyWithToast, quoteToComposer, openTurnAllDiffs };
+    const copyPayload = ctx.selectedText || ctx.codeText || ctx.uri || ctx.filePath || ctx.href || ctx.messageText || ctx.tabTitle || ctx.title || ctx.previewText || '';
     const forkItem = makeForkItem(ctx, doc, win, lang, env);
     const qa = [];
     const items = [];
+    const isFlatKind = ctx.kind === 'diff-chip' || ctx.kind === 'file-chip' || ctx.kind === 'link' || ctx.kind === 'aux-link';
 
     if (ctx.zone === 'conversation') {
-      if (ctx.kind !== 'image') {
+      if (ctx.kind !== 'image' && !isFlatKind) {
         qa.push({ id: 'copy', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, copyPayload, env, t('copied'), t('copyFailedToast')) });
       }
       if (ctx.kind === 'diff-chip') {
-        items.push(
+        items.push(...(actMod?.buildDiffChipFlatMenu ? actMod.buildDiffChipFlatMenu(ctx, actDeps) : [
           { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) },
           { id: 'toggleDiff', label: ctx.isExpanded ? t('collapseDiff') : t('expandDiff'), run: () => ctx.node?.click?.() },
           { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
-          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
-          forkItem
-        );
+          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) }, forkItem,
+        ]));
       } else if (ctx.kind === 'file-chip') {
-        items.push(
+        items.push(...(actMod?.buildFileChipFlatMenu ? actMod.buildFileChipFlatMenu(ctx, actDeps) : [
           { id: 'openInSidebar', label: t('openInSidebar'), run: () => ctx.node?.click?.() },
           { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
           { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
-          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) },
-          forkItem
-        );
+          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) }, forkItem,
+        ]));
+      } else if (ctx.kind === 'link') {
+        const safeL = actMod?.safeHttpUrl ? actMod.safeHttpUrl(ctx.href) : (/^https?:\/\//i.test(str(ctx.href)) ? str(ctx.href) : '');
+        if (safeL) items.push(...(actMod?.buildWebLinkFlatMenu ? actMod.buildWebLinkFlatMenu(ctx, actDeps) : [{ id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => win?.open?.(safeL, '_blank', 'noopener,noreferrer') }, { id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyWithToast(win, safeL, env, t('copied'), t('copyFailedToast')) }]));
       } else if (ctx.kind === 'image') {
         items.push(
           { id: 'copyImage', icon: 'copy', label: t('copyImage'), run: () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang, onToast: env.onToast }) },
@@ -552,11 +558,11 @@
           { id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }
         );
       } else if (ctx.kind === 'aux-link' && ctx.href) {
-        qa.push(
-          { id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyWithToast(win, ctx.href, env, t('copied'), t('copyFailedToast')) },
-          { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen }
-        );
-        items.push({ id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => (auxAct ? auxAct('open-link', ctx) : win?.open?.(ctx.href, '_blank', 'noopener,noreferrer')) });
+        if (actMod?.buildWebLinkFlatMenu) items.push(...actMod.buildWebLinkFlatMenu(ctx, actDeps));
+        else {
+          qa.push({ id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyWithToast(win, ctx.href, env, t('copied'), t('copyFailedToast')) }, { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+          items.push({ id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => (auxAct ? auxAct('open-link', ctx) : win?.open?.(ctx.href, '_blank', 'noopener,noreferrer')) });
+        }
       } else if (ctx.kind === 'aux-code' && ctx.codeText) {
         qa.push(
           { id: 'copyCode', icon: 'copy', label: t('copyCode'), run: () => copyWithToast(win, ctx.codeText, env, t('copied'), t('copyFailedToast')) },
@@ -613,21 +619,19 @@
       }
     }
 
-    const quickActions = qa.slice(0, 4);
-    const qaSet = new Set(quickActions.map((q) => q.id));
-    const boundedItems = items.filter((it) => it && !qaSet.has(it.id)).slice(0, 5);
+    const quickActions = qa.slice(0, 4), qaSet = new Set(quickActions.map((q) => q.id)), maxItems = isFlatKind && !quickActions.length ? 8 : 5;
+    const boundedItems = items.reduce((acc, it) => {
+      if (!it) return acc;
+      const n = acc.filter((x) => !x.separator).length;
+      if (it.separator) { if (acc.length && !acc[acc.length - 1].separator && n < maxItems) acc.push(it); }
+      else if (!qaSet.has(it.id) && n < maxItems) acc.push(it);
+      return acc;
+    }, []);
+    if (boundedItems[boundedItems.length - 1]?.separator) boundedItems.pop();
     const totalRows = (quickActions.length > 0 ? 1 : 0) + boundedItems.length;
-    return {
-      zone: ctx.zone, kind: ctx.kind, lang,
-      quickActions, items: boundedItems, totalRows,
-      hasShiftFooter: false,
-    };
+    return { zone: ctx.zone, kind: ctx.kind, lang, quickActions, items: boundedItems, totalRows, hasShiftFooter: false };
   }
-
-  const api = {
-    isBrowserHoleTarget, detectContextZone, buildMenuSpec,
-    buildForkPayload, executeFork, openTurnAllDiffs, pastePlainIntoComposer,
-  };
+  const api = { isBrowserHoleTarget, detectContextZone, buildMenuSpec, buildForkPayload, executeFork, openTurnAllDiffs, pastePlainIntoComposer };
   G.__agPrismContextMenuZones = api;
   if (typeof window !== 'undefined' && window && window !== G) window.__agPrismContextMenuZones = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

@@ -465,10 +465,67 @@
     } catch { return false; }
   }
 
+  function replaceBlockOrAppend(win, doc, ed, prevBlock, nextBlock) {
+    var prev = String(prevBlock || '').trim(), next = String(nextBlock || '');
+    if (!ed || !next) return false;
+    if (!prev) return appendEditorPlainText(win, doc, ed, next);
+    try {
+      if (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') {
+        var cur = String(ed.value || '');
+        return cur.includes(prev) ? writeEditorPlainText(win, doc, ed, cur.replace(prev, next)) : appendEditorPlainText(win, doc, ed, next);
+      }
+      var lex = ed.__lexicalEditor;
+      var tEntry = lex && lex._nodes && isFn(lex._nodes.get) ? lex._nodes.get('text') : null;
+      var TextCls = typeof tEntry === 'function' ? tEntry : tEntry && tEntry.klass;
+      var hasChip = (p) => isFn(p.getChildren) && p.getChildren().some((c) => { var tp = c && (c.type || (isFn(c.getType) && c.getType())); return tp && tp !== 'text' && tp !== 'linebreak'; });
+      if (lex && isFn(lex.update) && TextCls) {
+        var norm = (s) => String(s || '').replace(/\r/g, '').trim(), pNorm = norm(prev), removed = false, replacedInPara = false;
+        lex.update(() => {
+          var st = lex._pendingEditorState || (isFn(lex.getEditorState) ? lex.getEditorState() : null);
+          var root = st && st._nodeMap && isFn(st._nodeMap.get) ? st._nodeMap.get('root') : null;
+          if (!root) return;
+          root = isFn(root.getWritable) ? root.getWritable() : root;
+          var paras = isFn(root.getChildren) ? root.getChildren() : [];
+          for (var i = 0; i < paras.length; i++) {
+            var buf = [];
+            for (var j = i; j < paras.length; j++) {
+              if (hasChip(paras[j])) break;
+              buf.push(isFn(paras[j].getTextContent) ? paras[j].getTextContent() : String(paras[j].text || ''));
+              var joined = norm(buf.join('\n'));
+              if (joined === pNorm) {
+                for (var k = j; k >= i; k--) { if (isFn(paras[k].remove)) paras[k].remove(); }
+                removed = true;
+                return;
+              }
+              if (joined.length > pNorm.length + 24) break;
+            }
+          }
+          for (var x = paras.length - 1; x >= 0; x--) {
+            if (hasChip(paras[x])) continue;
+            var pt = isFn(paras[x].getTextContent) ? paras[x].getTextContent() : '';
+            if (pt.includes(prev) && isFn(paras[x].clear) && isFn(paras[x].append)) {
+              var pw = isFn(paras[x].getWritable) ? paras[x].getWritable() : paras[x];
+              pw.clear(); pw.append(new TextCls(pt.replace(prev, next)));
+              replacedInPara = true;
+              return;
+            }
+          }
+        }, { discrete: true });
+        if (replacedInPara) { collapseEnd(win, doc, ed); return true; }
+        if (removed) return appendEditorPlainText(win, doc, ed, next);
+      }
+      if (!(getAttr(ed, 'data-lexical-editor') === 'true' && lex)) {
+        var raw = readEditorPlainText(ed);
+        if (raw.includes(prev)) return writeEditorPlainText(win, doc, ed, raw.replace(prev, next));
+      }
+      return appendEditorPlainText(win, doc, ed, next);
+    } catch { return appendEditorPlainText(win, doc, ed, next); }
+  }
+
   var domApi = {
     readEditorPlainText: readEditorPlainText, writeEditorPlainText: writeEditorPlainText,
-    appendEditorPlainText: appendEditorPlainText, attachImageFileToEditor: attachImageFileToEditor,
-    insertNativeQuotePill: insertNativeQuotePill,
+    appendEditorPlainText: appendEditorPlainText, upsertEditorBlock: replaceBlockOrAppend, replaceBlockOrAppend: replaceBlockOrAppend,
+    attachImageFileToEditor: attachImageFileToEditor, insertNativeQuotePill: insertNativeQuotePill,
     stripForSave: stripForSave, isEmptyText: isEmptyText, sanitizeScopeId: sanitizeScopeId,
     safeLocation: safeLocation, resolveDraftScopeKey: resolveDraftScopeKey,
     findComposers: findComposers, findComposer: findComposer, findActiveComposerEditor: findActiveComposerEditor,

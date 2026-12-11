@@ -221,6 +221,7 @@ test('2. M2 Side Stage Round 2: A1 retired pod/pills, A2 media routing (hidden o
     assert.equal(ctl.isVisualCaptureSurface(), false, 'Plain-text MD Artifact must not claim strip capture icon');
     assert.equal(strip.querySelector('[data-ag-ss-act="annotate"]'), null, 'Plain-text MD strip must stay 100% pure native');
     assert.equal(strip.querySelector('[data-ag-ss-act="main-tab"]'), null, 'A1 retired main-tab must never mount');
+    assert.ok(strip.querySelector('[data-ag-ss-main-tab-btn="1"]'), 'Round 6 Module 4 equal-rank [Main Chat] tab mounts in fullscreen strip');
     assert.equal(strip.querySelector('[data-ag-ss-act="exit-fullscreen"]'), null, 'A1 retired duplicate exit pill must never mount');
     assert.equal(strip.querySelector('[data-ag-ss-act="toggle-pod"]'), null, 'A1 retired mini pod toggle must never mount');
     assert.equal(doc.querySelector('[data-ag-ss-pod="1"]'), null, 'A1 retired mini pod must never mount');
@@ -440,4 +441,98 @@ test('5. Round 3: visual-capture-rpc Page.captureScreenshot gate + clip validati
   assert.equal(sent[0].method, 'Page.captureScreenshot');
   assert.deepEqual(sent[0].params.clip, { x: 10, y: 20, width: 120, height: 80, scale: 2 });
   assert.ok(evals.some((e) => e.includes('window.__agPrismVisualCaptureResolve?.(3,')));
+});
+
+test('6. Round 6: click-to-pin 24px badge, stage rect clamp, hover echo, and [Main Chat] fullscreen tab without closing fullscreen', () => {
+  const { doc, win, mk } = createWave2Env('zh-CN');
+  const basket = basketMod.createAnnotationBasket({ win, doc, lang: 'zh-CN' });
+  win.__agPrismAnnotationBasket = basket;
+  win.__agPrismSideStageCss = ssStyles.SIDE_STAGE_CSS;
+  win.__agPrismSideStageIcons = ssStyles.ICONS;
+  win.__agPrismSideStageCapture = ssCapture;
+
+  const sheet = mk('div');
+  sheet.className = 'agy-sheet';
+  sheet.setAttribute('data-side-panel-maximized', 'true');
+  const focusScope = mk('div');
+  focusScope.setAttribute('data-side-panel-focus-scope', 'true');
+  const strip = mk('div');
+  strip.setAttribute('data-side-panel-strip', '1');
+  const tabRow = mk('div');
+  const hostTab = mk('button');
+  hostTab.setAttribute('role', 'tab');
+  hostTab.setAttribute('data-tab-id', 'tab-preview');
+  hostTab.textContent = 'Preview';
+  tabRow.appendChild(hostTab);
+  strip.appendChild(tabRow);
+
+  const panelBody = mk('div');
+  panelBody.setAttribute('data-side-panel-body', '1');
+  panelBody.getBoundingClientRect = () => ({ left: 100, top: 80, right: 900, bottom: 720, width: 800, height: 640 });
+  const img = mk('img');
+  panelBody.appendChild(img);
+  focusScope.appendChild(strip);
+  focusScope.appendChild(panelBody);
+  sheet.appendChild(focusScope);
+  doc.body.appendChild(sheet);
+
+  const ctl = ssClient.createSideStageController({ win, doc, basket });
+  try {
+    // 1) Module 4: equal-rank [Main Chat] tab toggles sheet[data-ag-prism-main-tab="1"] while keeping maximized='true'
+    const mainBtn = strip.querySelector('[data-ag-ss-main-tab-btn="1"]');
+    assert.ok(mainBtn, 'Equal-rank [Main Chat] tab must mount inside tab bar');
+    assert.equal(tabRow.children[0], mainBtn, '[Main Chat] tab must sit at left edge alongside native tabs');
+    mainBtn.click();
+    assert.equal(sheet.getAttribute('data-ag-prism-main-tab'), '1');
+    assert.equal(sheet.getAttribute('data-side-panel-maximized'), 'true', 'Switching to [Main Chat] must NEVER exit fullscreen');
+    // P1-1: clicking close button inside background tab must NOT switch out of [Main Chat]
+    const closeBtn = mk('button');
+    closeBtn.setAttribute('aria-label', 'Close tab');
+    hostTab.appendChild(closeBtn);
+    strip.dispatchEvent(new win.Event('click', { target: closeBtn }));
+    assert.equal(sheet.getAttribute('data-ag-prism-main-tab'), '1', 'Close button on background tab must keep [Main Chat] active');
+    hostTab.click();
+    strip.dispatchEvent(new win.Event('click', { target: hostTab }));
+    assert.equal(sheet.getAttribute('data-ag-prism-main-tab'), null, 'Clicking native side tab restores preview cleanly');
+    // P1-1: clicking new-tab '+' clears [Main Chat] mode
+    mainBtn.click();
+    assert.equal(sheet.getAttribute('data-ag-prism-main-tab'), '1');
+    const newTabBtn = mk('button');
+    newTabBtn.setAttribute('data-testid', 'side-panel-new-tab-button');
+    strip.appendChild(newTabBtn);
+    strip.dispatchEvent(new win.Event('click', { target: newTabBtn }));
+    assert.equal(sheet.getAttribute('data-ag-prism-main-tab'), null, 'New tab + button must clear [Main Chat] mode');
+
+    // 2) Module 2: mousedown outside stageRect is rejected; <6px click inside stageRect drops 24px pin
+    assert.equal(ctl.startCapture(), true);
+    const layer = doc.querySelector('[data-ag-ss-capture="1"]');
+    layer.dispatchEvent(new win.Event('pointerdown', { button: 0, clientX: 20, clientY: 20 }));
+    assert.equal(layer.querySelector('.ag-ss-cap-box'), null, 'Out-of-stage pointerdown must be rejected');
+
+    layer.dispatchEvent(new win.Event('pointerdown', { button: 0, clientX: 300, clientY: 250 }));
+    win.dispatchEvent(new win.Event('pointerup', { clientX: 302, clientY: 251 }));
+    const ta = layer.querySelector('.ag-ss-cap-ta');
+    assert.ok(ta, '<6px click-to-pin must open inline editor');
+    ta.value = '这里图标太小';
+    layer.querySelector('[data-ag-ss-cap-save="1"]').click();
+
+    const pins = layer.querySelectorAll('.ag-ss-cap-pin');
+    assert.equal(pins.length, 1, 'Confirmed annotation collapses into single 24px pin');
+    assert.equal(pins[0].textContent, '①');
+    assert.equal(layer.querySelector('.ag-ss-cap-box'), null, 'Confirmed box must collapse cleanly (only hover echo + pin remain)');
+    assert.equal(basket.list().length, 1);
+    assert.equal(basket.list()[0].meta?.isPoint, true);
+
+    // Clicking existing pin edits it cleanly instead of nesting box-inside-box
+    pins[0].click();
+    assert.equal(layer.querySelectorAll('.ag-ss-cap-pin').length, 1);
+    const editTa = layer.querySelector('.ag-ss-cap-ta');
+    assert.equal(editTa.value, '这里图标太小');
+    editTa.value = '这里图标偏小';
+    layer.querySelector('[data-ag-ss-cap-save="1"]').click();
+    assert.equal(basket.list().length, 1);
+    assert.equal(basket.list()[0].note, '这里图标偏小');
+  } finally {
+    ctl.destroy();
+  }
 });

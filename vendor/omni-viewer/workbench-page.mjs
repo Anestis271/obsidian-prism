@@ -1097,6 +1097,14 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         const wx = Math.round((fr.left || 0) + cx);
         const wy = Math.round((fr.top || 0) + cy);
         const sel = String(ev.data.selectedText || '').trim().slice(0, 8000);
+        const rawHref = String(ev.data.linkHref || '').trim().slice(0, 4096);
+        let linkHref = '';
+        if (/^https?:\/\//i.test(rawHref)) {
+          try {
+            const parsedUrl = new URL(rawHref);
+            if (parsedUrl.protocol === 'http:' || parsedUrl.protocol === 'https:') linkHref = parsedUrl.href;
+          } catch {}
+        }
         postToParent({
           type: 'ag-prism-workbench-contextmenu',
           path: state.path,
@@ -1106,7 +1114,8 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
           workbenchKind: state.kind,
           isCanvasMode: layoutMode !== 'source',
           canAnnotate: layoutMode !== 'source',
-          contextKind: sel ? 'preview' : 'canvas',
+          contextKind: linkHref ? 'link' : (sel ? 'preview' : 'canvas'),
+          href: linkHref,
           selectedText: sel,
           isSourceMode: layoutMode === 'source',
         });

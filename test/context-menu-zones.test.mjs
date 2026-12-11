@@ -7,6 +7,8 @@ import vm from 'node:vm';
 const ROOT = path.resolve(import.meta.dirname, '..');
 const I18N_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-i18n.js');
 const SHARE_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-share-card.js');
+const ACTIONS_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-actions.js');
+const STYLES_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-styles.js');
 const ZONES_PATH = path.join(ROOT, 'vendor', 'context-menu', 'context-menu-zones.js');
 
 function makeNode(tag, attrs = {}, text = '') {
@@ -142,6 +144,7 @@ function loadZones(extra = {}) {
   sandbox.window = sandbox;
   vm.runInNewContext(fs.readFileSync(I18N_PATH, 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(SHARE_PATH, 'utf8'), sandbox);
+  vm.runInNewContext(fs.readFileSync(ACTIONS_PATH, 'utf8'), sandbox);
   vm.runInNewContext(fs.readFileSync(ZONES_PATH, 'utf8'), sandbox);
   return sandbox.__agPrismContextMenuZones;
 }
@@ -258,12 +261,13 @@ test('3. Zone 2 (sidebar), Zone 3 (composer) & Zone 4 (aux) detection + browser-
   assert.equal(zones.detectContextZone(auxTab, '', { doc }).kind, 'aux-tab');
 });
 
-test('4. buildMenuSpec enforces <=4 quickActions, <=5 items, <=7 totalRows, 0 Shift footer across all zones', () => {
+test('4. buildMenuSpec enforces <=4 quickActions, compact limits & 0 Shift footer across all zones', () => {
   const zones = loadZones();
   const { doc } = makeDoc();
   const sampleCtxs = [
     { zone: 'conversation', kind: 'diff-chip', uri: 'file:///a.js', cascadeId: 'c1', stepIndex: 2, target: doc.body },
     { zone: 'conversation', kind: 'file-chip', uri: 'file:///b.js', cascadeId: 'c1', target: doc.body },
+    { zone: 'conversation', kind: 'link', href: 'https://example.com', label: 'Example', target: doc.body },
     { zone: 'conversation', kind: 'image', src: 'file:///img.png', target: doc.body },
     { zone: 'conversation', kind: 'code-block', codeText: 'x=1', codeLang: 'py', target: doc.body },
     { zone: 'conversation', kind: 'message-bubble', messageText: 'hi', turns: [{ role: 'user', text: 'hi' }], cascadeId: 'c1', stepIndex: 1, target: doc.body },
@@ -275,9 +279,17 @@ test('4. buildMenuSpec enforces <=4 quickActions, <=5 items, <=7 totalRows, 0 Sh
   ];
   for (const ctx of sampleCtxs) {
     const spec = zones.buildMenuSpec(ctx, { doc });
-    assert.ok(spec.quickActions.length <= 4, `${ctx.zone}/${ctx.kind} quickActions=${spec.quickActions.length}`);
-    assert.ok(spec.items.length <= 5, `${ctx.zone}/${ctx.kind} items=${spec.items.length}`);
-    assert.ok(spec.totalRows <= 7, `${ctx.zone}/${ctx.kind} totalRows=${spec.totalRows}`);
+    const isFlat = ctx.kind === 'diff-chip' || ctx.kind === 'file-chip' || ctx.kind === 'link' || ctx.kind === 'aux-link';
+    const actCount = spec.items.filter((x) => !x.separator).length;
+    if (isFlat) {
+      assert.equal(spec.quickActions.length, 0, `${ctx.zone}/${ctx.kind} flat menu must omit icon rail`);
+      assert.ok(actCount <= 8, `${ctx.zone}/${ctx.kind} actions=${actCount}`);
+      assert.ok(spec.totalRows <= 9, `${ctx.zone}/${ctx.kind} totalRows=${spec.totalRows}`);
+    } else {
+      assert.ok(spec.quickActions.length <= 4, `${ctx.zone}/${ctx.kind} quickActions=${spec.quickActions.length}`);
+      assert.ok(spec.items.length <= 5, `${ctx.zone}/${ctx.kind} items=${spec.items.length}`);
+      assert.ok(spec.totalRows <= 7, `${ctx.zone}/${ctx.kind} totalRows=${spec.totalRows}`);
+    }
     assert.equal(spec.hasShiftFooter, false);
   }
 });
@@ -584,4 +596,76 @@ test('Round 2: aux-image priority, real PNG copy/save/lightbox, zero shareCard o
   const mdSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-preview', isWorkbenchMd: true, markdownText: '# Doc', target: auxBody }, env);
   assert.equal(mdSpec.items.some((i) => i.id === 'startCapture'), true);
   assert.equal(fetched, 0);
+});
+
+test('8. Round 6 Module 3: restored flat file/link/diff menus, 11-locale keys, compact CSS (12px/28px/5px 9px/14px) & omni delegation', async () => {
+  const stylesSrc = fs.readFileSync(STYLES_PATH, 'utf8');
+  assert.ok(stylesSrc.includes('border-radius:12px !important'));
+  assert.ok(stylesSrc.includes('height:28px !important') && stylesSrc.includes('padding:5px 9px !important'));
+  assert.ok(stylesSrc.includes('width:14px;height:14px'));
+
+  const i18nSb = { console };
+  i18nSb.globalThis = i18nSb; i18nSb.window = i18nSb;
+  vm.runInNewContext(fs.readFileSync(I18N_PATH, 'utf8'), i18nSb);
+  const i18n = i18nSb.__agPrismContextMenuI18n;
+  for (const loc of i18n.SUPPORTED_LOCALES) {
+    for (const k of ['revealFolder', 'openExternalRun', 'openInBuiltinBrowser', 'openInSystemBrowser', 'copyRelPath', 'mentionInChat', 'copyMarkdownLink']) {
+      assert.ok(i18n.DICT[loc][k] && i18n.DICT[loc][k] !== k, `missing ${loc}.${k}`);
+    }
+  }
+
+  const calls = [];
+  const copied = [];
+  const fakeWin = { navigator: { clipboard: { writeText: async (s) => { copied.push(s); } } } };
+  const fakeOmni = {
+    openFile: (p) => { calls.push(['openFile', p]); return true; },
+    openExternal: (p) => { calls.push(['openExternal', p]); return true; },
+    revealInFolder: (p) => { calls.push(['reveal', p]); return true; },
+    insertFileMention: (p) => { calls.push(['mention', p]); return true; },
+    openInBuiltinBrowser: (u) => { calls.push(['builtin', u]); return true; },
+    toRelativePath: () => 'src/app.js',
+    resolvePath: async (p) => ({ resolvedPath: p }),
+  };
+
+  const zones = loadZones({ __agPrismOmni: fakeOmni });
+  const { doc, root } = makeDoc();
+  const conv = makeNode('div', { 'data-testid': 'conversation-view' });
+  const pill = makeNode('span', { class: 'ag-omni-pill', 'data-omni-kind': 'path', 'data-omni-path': 'C:/repo/src/app.js' }, 'src/app.js');
+  const webLink = makeNode('a', { href: 'https://openai.com' }, 'OpenAI');
+  conv.appendChild(pill);
+  conv.appendChild(webLink);
+  root.appendChild(conv);
+
+  const fileCtx = zones.detectContextZone(pill, '', { doc, win: fakeWin });
+  assert.equal(fileCtx.kind, 'file-chip');
+  const fileSpec = zones.buildMenuSpec(fileCtx, { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(fileSpec.quickActions.length, 0);
+  const fileIds = fileSpec.items.map((x) => (x.separator ? '---' : x.id));
+  assert.deepEqual([...fileIds], ['openInSidebar', 'openInEditor', 'openExternalRun', 'revealFolder', '---', 'copyFilePath', 'copyRelPath', 'mentionInChat']);
+
+  await fileSpec.items.find((x) => x.id === 'openInSidebar').run();
+  await fileSpec.items.find((x) => x.id === 'openExternalRun').run();
+  await fileSpec.items.find((x) => x.id === 'revealFolder').run();
+  await fileSpec.items.find((x) => x.id === 'copyRelPath').run();
+  await fileSpec.items.find((x) => x.id === 'mentionInChat').run();
+  assert.ok(calls.some((c) => c[0] === 'openFile' && c[1].includes('app.js')));
+  assert.ok(calls.some((c) => c[0] === 'openExternal' && c[1].includes('app.js')));
+  assert.ok(calls.some((c) => c[0] === 'reveal' && c[1].includes('app.js')));
+  assert.ok(calls.some((c) => c[0] === 'mention' && c[1].includes('app.js')));
+  assert.ok(copied.includes('src/app.js'));
+
+  const linkCtx = zones.detectContextZone(webLink, '', { doc, win: fakeWin });
+  assert.equal(linkCtx.kind, 'link');
+  const linkSpec = zones.buildMenuSpec(linkCtx, { doc, win: fakeWin, omni: fakeOmni });
+  assert.deepEqual([...linkSpec.items.map((x) => (x.separator ? '---' : x.id))], ['openInBuiltinBrowser', 'openInSystemBrowser', '---', 'copyLink', 'copyMarkdownLink']);
+  await linkSpec.items.find((x) => x.id === 'openInBuiltinBrowser').run();
+  await linkSpec.items.find((x) => x.id === 'copyMarkdownLink').run();
+  assert.ok(calls.some((c) => c[0] === 'builtin' && c[1] === 'https://openai.com'));
+  assert.ok(copied.includes('[OpenAI](https://openai.com)'));
+
+  // P0-1 security: reject non-http(s) URIs (javascript:, file:, ms-settings:) from web link menus
+  for (const badHref of ['javascript:alert(1)', 'file:///C:/Windows/System32/cmd.exe', 'ms-settings:windowsupdate']) {
+    const badAuxSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-link', href: badHref, target: root }, { doc, win: fakeWin, omni: fakeOmni });
+    assert.equal(badAuxSpec.items.some((x) => x.id === 'openInBuiltinBrowser' || x.id === 'openInSystemBrowser' || x.id === 'openLink'), false, `must reject unsafe protocol: ${badHref}`);
+  }
 });

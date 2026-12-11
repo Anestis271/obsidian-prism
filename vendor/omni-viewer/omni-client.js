@@ -572,6 +572,7 @@
     function openInHostNativeBrowserTab(rawUrl, opts = {}) {
       const url = String(rawUrl || '').trim();
       if (!url) return false;
+      try { W?.__agPrismSideStage?.setMainTabActive?.(false); } catch (_) {}
 
       const title = String(opts.title || '').trim();
       const preferredTabId = String(opts.preferredTabId || '').trim();
@@ -948,6 +949,7 @@
 
       if (!isInlineMermaid && finalPath) {
         if (openLocalFileInHostPanel(finalPath, { lineStart, lineEnd, title: baseTitle, kind: resolvedKind })) {
+          try { W?.__agPrismSideStage?.setMainTabActive?.(false); } catch (_) {}
           return true;
         }
         if (typeof env.onNativeTabOpen === 'function') {
@@ -1007,7 +1009,23 @@
       return p || b;
     }
 
-    function getAuxPortal() {
+    function getAuxPortal(hostEl) {
+      const focusScope = hostEl && typeof findClosest === 'function' ? findClosest(hostEl, '[data-side-panel-focus-scope="true"]') : null;
+      if (focusScope && D && typeof D.createElement === 'function') {
+        try {
+          if (W?.getComputedStyle?.(focusScope)?.position === 'static' && focusScope.style) focusScope.style.position = 'relative';
+        } catch (_) {}
+        let sp = focusScope.querySelector?.('[data-ag-prism-aux-portal="1"]') || null;
+        if (!sp) {
+          sp = markNoTranslate(D.createElement('div'));
+          sp.setAttribute('data-ag-prism-aux-portal', '1');
+          sp.setAttribute('data-ag-owned', '1');
+          sp.setAttribute('data-ag-prism-omni-owned', '1');
+          if (sp.style) sp.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:5;contain:layout style';
+          focusScope.appendChild(sp);
+        }
+        return sp;
+      }
       const b = D?.body || D?.documentElement;
       if (!b) return null;
       let p = D.getElementById?.('ag-prism-aux-portal') || b.querySelector?.('#ag-prism-aux-portal');
@@ -1420,9 +1438,14 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         const hostX = Math.round((ir.left || 0) + (Number(ev.data.clientX) || 0));
         const hostY = Math.round((ir.top || 0) + (Number(ev.data.clientY) || 0));
         const wbKind = String(ev.data.workbenchKind || detectPreviewKind(matchedRec.filePath) || '');
+        const rawHref = String(ev.data.href || '').trim();
+        let safeHref = '';
+        if (/^https?:\/\//i.test(rawHref)) {
+          try { const u = new URL(rawHref); if (u.protocol === 'http:' || u.protocol === 'https:') safeHref = u.href; } catch (_) {}
+        }
         const kind = ev.data.contextKind === 'code-block'
           ? 'aux-code'
-          : ev.data.contextKind === 'link'
+          : (ev.data.contextKind === 'link' && safeHref)
             ? 'aux-link'
             : (wbKind === 'image' && ev.data.contextKind === 'image')
               ? 'aux-image'
@@ -1440,7 +1463,7 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
           selectedText: String(ev.data.selectedText || ''),
           codeText: String(ev.data.codeText || ''),
           codeLang: String(ev.data.codeLang || ''),
-          href: String(ev.data.href || ''),
+          href: safeHref,
           markdownText: String(ev.data.markdownText || ''),
           isSourceMode: Boolean(ev.data.isSourceMode),
           canToggleWidth: Boolean(ev.data.canToggleWidth),
@@ -2014,8 +2037,9 @@ D.removeEventListener('click', onDocClickCapture, true); D.removeEventListener('
 D.removeEventListener('keydown', onDocKeyDown, true); D.removeEventListener('mousemove', onDocPointerMove, { passive: true });
 D.removeEventListener('visibilitychange', onWindowBlurOrScroll); D.removeEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
 try { D.getElementById?.(STYLE_EL_ID)?.remove?.(); } catch (_) {}
-const ap = D.getElementById?.('ag-prism-aux-portal') || D.body?.querySelector?.('#ag-prism-aux-portal');
-if (ap && !ap.children?.length) try { ap.remove(); } catch (_) {}
+for (const ap of Array.from(D.querySelectorAll?.('#ag-prism-aux-portal, [data-ag-prism-aux-portal="1"]') || [])) {
+  if (!ap.children?.length) try { ap.remove(); } catch (_) {}
+}
 if (removeRootAttrs) { const pr = D.getElementById?.('ag-prism-overlay-portal'); if (pr && !pr.children?.length) try { pr.remove(); } catch (_) {} }
 if (D.documentElement) {
 D.documentElement.removeAttribute?.('data-ag-omni-hover-token');
@@ -2106,6 +2130,12 @@ broadcastThemeAndLocaleSync();
       openUrl,
       openFile,
       openInHostNativeBrowserTab,
+      openInBuiltinBrowser: openInHostNativeBrowserTab,
+      openExternal: openExternalTarget,
+      revealInFolder: revealFileInFolder,
+      insertFileMention: insertFileMentionIntoComposer,
+      toRelativePath: (p) => computeRelativePath(splitPathAndLineRange(p).pathPart, discoverWorkspaceRoot()),
+      resolvePath: (raw) => callOmniRpc('resolvePath', { rawPath: raw, workspaceHint: discoverWorkspaceRoot() }),
       handleAuxAction,
       destroy,
       getState,
