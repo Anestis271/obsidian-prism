@@ -505,16 +505,17 @@ test('W5-2: v2.35.2 React Fiber patch extraction (CortexStepGeneric edit_file/wr
     collapseBtn.click();
     assert.equal(Boolean(col.querySelector('.ag-cs-inline-diff-box')), false, 'Collapse icon button must close inline diff card');
 
-    // Client-side write_file 260 lines: first paint 120 lines (0 snapshot note) -> click expand-all -> 0ms in-place 260 green lines
+    // Client-side write_file 260 lines: first paint 40 lines (0 snapshot note, 0 '+' sign) -> click expand-all -> 0ms in-place 260 lines
     const writeRow = makeNode('div', { class: 'group flex w-full', 'data-testid': 'tool-call-row' });
     writeRow.appendChild(genericWriteBadge);
     col.appendChild(writeRow);
     assert.equal(client.toggleInlineDiffPreview(genericWriteBadge, { noAnim: true }), true);
     const writeBox = writeRow.nextElementSibling;
     assert.equal(writeBox.querySelector('.ag-cs-inline-diff-note'), null, 'new-file must NEVER render .ag-cs-inline-diff-note');
-    assert.equal(writeBox.querySelectorAll('.ag-cs-inline-diff-line.is-add').length, 120, 'First paint caps at 120 rows for comfort');
+    assert.equal(writeBox.querySelectorAll('.ag-cs-inline-diff-line.is-add').length, 40, 'First paint caps new-file at 40 rows for comfort');
+    assert.equal(writeBox.querySelectorAll('.ag-cs-inline-diff-sign').length, 0, 'New-file must omit repeated + sign column');
     const clientExpBtn = writeBox.querySelector('[data-ag-diff-act="expand-all"]');
-    assert.ok(clientExpBtn && clientExpBtn.textContent.includes('140'), 'Expand-all button must show remaining 140 lines');
+    assert.ok(clientExpBtn && clientExpBtn.textContent.includes('220'), 'Expand-all button must show remaining 220 lines');
     clientExpBtn.click();
     assert.equal(writeBox.getAttribute('data-ag-diff-expanded'), '1');
     assert.equal(writeBox.querySelectorAll('.ag-cs-inline-diff-line.is-add').length, 260, 'Clicking expand-all must expand all 260 lines in place at 0ms');
@@ -551,9 +552,9 @@ test('W5-2: v2.35.2 React Fiber patch extraction (CortexStepGeneric edit_file/wr
     assert.equal(Boolean(rpcCalls[0]?.expand), false);
     const rpcBox = rpcRow.nextElementSibling;
     assert.equal(rpcBox.querySelector('.ag-cs-inline-diff-note'), null, 'RPC new-file must NOT render .ag-cs-inline-diff-note');
-    assert.equal(rpcBox.querySelectorAll('.ag-cs-inline-diff-line.is-add').length, 80);
+    assert.equal(rpcBox.querySelectorAll('.ag-cs-inline-diff-line.is-add').length, 40);
     const rpcExpBtn = rpcBox.querySelector('[data-ag-diff-act="expand-all"]');
-    assert.ok(rpcExpBtn && rpcExpBtn.textContent.includes('70'), 'RPC truncated card must show remaining 70 lines');
+    assert.ok(rpcExpBtn && rpcExpBtn.textContent.includes('110'), 'RPC truncated card must show remaining 110 lines');
     rpcExpBtn.click();
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(rpcCalls.length, 2);

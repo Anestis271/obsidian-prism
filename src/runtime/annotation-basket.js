@@ -6,7 +6,7 @@
   if (!G) return;
 
   const VERSION = 1;
-  const REV = 5;
+  const REV = 6;
   const STYLE_ID = 'ag-prism-annotation-basket-css';
   const PORTAL_ID = 'ag-prism-overlay-portal';
   const EVENT_NAME = 'ag-prism:annotations-change';
@@ -101,22 +101,24 @@
     'html[data-ag-cs-style] .ag-ab-dock[data-collapsed="1"] .ag-ab-head{border-bottom:0;}',
     'html[data-ag-cs-style] .ag-ab-title-btn{appearance:none;display:inline-flex;align-items:center;gap:7px;padding:2px 4px;border:0;border-radius:7px;background:transparent;color:var(--ag-prism-text-primary);font:500 12.5px/1.3 inherit;cursor:pointer;}',
     'html[data-ag-cs-style] .ag-ab-title-btn:hover{background:var(--ag-prism-bg-hover);}',
-    'html[data-ag-cs-style] .ag-ab-count{display:inline-flex;align-items:center;justify-content:center;min-width:20px;height:20px;padding:0 6px;border-radius:999px;background:var(--ag-prism-accent-soft);color:var(--ag-prism-accent);font-size:11px;font-weight:600;font-variant-numeric:tabular-nums;}',
+    'html[data-ag-cs-style] .ag-ab-count{display:inline-flex;align-items:center;padding:0;border:0;border-radius:0;background:transparent;color:var(--ag-prism-text-muted);font-size:11px;font-weight:500;font-variant-numeric:tabular-nums;}',
     'html[data-ag-cs-style] .ag-ab-icon-btn{appearance:none;width:24px;height:24px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--ag-prism-text-muted);display:inline-flex;align-items:center;justify-content:center;cursor:pointer;transition:background-color .12s ease,color .12s ease;}',
     'html[data-ag-cs-style] .ag-ab-icon-btn:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);}',
-    'html[data-ag-cs-style] .ag-ab-list{display:flex;flex-direction:column;gap:4px;max-height:220px;overflow-y:auto;padding:6px 8px;border:0;background:transparent;}',
+    'html[data-ag-cs-style] .ag-ab-list{display:flex;flex-direction:column;gap:2px;max-height:220px;overflow-y:auto;padding:6px 8px;border:0;background:transparent;}',
     'html[data-ag-cs-style] .ag-ab-dock[data-collapsed="1"] .ag-ab-list{display:none!important;}',
-    'html[data-ag-cs-style] .ag-ab-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border-radius:9px;background:var(--ag-prism-bg-pill);}',
-    'html[data-ag-cs-style] .ag-ab-badge{flex:none;font-size:12px;line-height:1.3;font-weight:600;color:var(--ag-prism-accent);}',
+    'html[data-ag-cs-style] .ag-ab-row{display:flex;align-items:flex-start;gap:8px;padding:6px 8px;border:0;border-radius:7px;background:transparent;transition:background-color .12s ease;}',
+    'html[data-ag-cs-style] .ag-ab-row:hover{background:var(--ag-prism-bg-hover);}',
+    'html[data-ag-cs-style] .ag-ab-badge{flex:none;font-size:12px;line-height:1.3;font-weight:600;color:var(--ag-prism-text-primary);}',
     'html[data-ag-cs-style] .ag-ab-row-body{flex:1 1 auto;min-width:0;display:flex;flex-direction:column;gap:2px;}',
     'html[data-ag-cs-style] .ag-ab-src{font-family:var(--ag-cs-mono-stack,ui-monospace,monospace);font-size:11px;line-height:1.3;color:var(--ag-prism-text-muted);overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}',
     'html[data-ag-cs-style] .ag-ab-note{font-size:12px;line-height:1.45;color:var(--ag-prism-text-primary);word-break:break-word;white-space:pre-wrap;}',
     'html[data-ag-cs-style] .ag-ab-acts{display:flex;align-items:center;justify-content:flex-end;gap:6px;padding:7px 10px 8px;border-top:1px solid var(--ag-prism-border-subtle);}',
     'html[data-ag-cs-style] .ag-ab-dock[data-collapsed="1"] .ag-ab-acts{border-top:0;padding-top:0;}',
-    'html[data-ag-cs-style] .ag-ab-btn{appearance:none;height:28px;padding:0 11px;border-radius:8px;border:1px solid var(--ag-prism-border-default);background:var(--ag-prism-bg-pill);color:var(--ag-prism-text-primary);font:500 12px/1 inherit;cursor:pointer;transition:background-color .12s ease,border-color .12s ease;}',
-    'html[data-ag-cs-style] .ag-ab-btn:hover{background:var(--ag-prism-bg-hover);border-color:var(--ag-prism-border-strong);}',
-    'html[data-ag-cs-style] .ag-ab-btn.is-send{background:var(--ag-prism-accent-soft);border-color:var(--ag-prism-accent-border);color:var(--ag-prism-accent);}',
-    'html[data-ag-cs-style] .ag-ab-btn.is-send:hover{background:var(--ag-prism-accent);color:#fff;border-color:var(--ag-prism-accent);}',
+    'html[data-ag-cs-style] .ag-ab-btn{appearance:none;height:28px;padding:0 11px;border-radius:8px;border:0;background:var(--ag-prism-bg-pill);color:var(--ag-prism-text-primary);font:500 12px/1 inherit;cursor:pointer;transition:background-color .12s ease,opacity .12s ease;}',
+    'html[data-ag-cs-style] .ag-ab-btn:hover{background:var(--ag-prism-bg-hover);}',
+    'html[data-ag-cs-style] .ag-ab-btn.is-send{background:#F4F4F6;color:#111216;}',
+    'html[data-ag-cs-style] .ag-ab-btn.is-send:hover{background:#F4F4F6;color:#111216;opacity:.9;}',
+    'html[data-ag-cs-style][data-ag-cs-theme="light"] .ag-ab-btn.is-send,html[data-ag-cs-style]>body:is(.theme-light,.light-theme,.light) .ag-ab-btn.is-send{background:#14151A;color:#FFFFFF;}',
     'html[data-ag-cs-style][data-ag-cs-motion="off"] .ag-ab-dock,html[data-ag-cs-style][data-ag-cs-motion="off"] .ag-ab-toast{animation:none!important;}',
     'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-perf-mode="eco"],[data-ag-cs-motion="off"]) .ag-ab-dock{backdrop-filter:none!important;}',
     '@media (prefers-reduced-motion:reduce){:root:not([data-ag-cs-ignore-rm="1"]) .ag-ab-dock,:root:not([data-ag-cs-ignore-rm="1"]) .ag-ab-toast{animation:none!important;}}',
@@ -325,34 +327,20 @@
       while (dockEl.firstChild) dockEl.removeChild(dockEl.firstChild);
 
       const head = mk('div', 'ag-ab-head');
-      const titleBtn = mk('button', 'ag-ab-title-btn');
-      titleBtn.type = 'button';
+      const titleBtn = mk('button', 'ag-ab-title-btn'); titleBtn.type = 'button';
       titleBtn.setAttribute('aria-label', tr(collapsed ? 'expand' : 'collapse'));
       titleBtn.appendChild(mk('span', 'ag-ab-count', items.length));
       titleBtn.appendChild(mk('span', '', tr('title', { n: items.length })));
-      titleBtn.addEventListener('click', (ev) => {
-        ev?.preventDefault?.();
-        collapsed = !collapsed;
-        renderDock(scopeKey);
-      });
-      const clrBtn = mk('button', 'ag-ab-icon-btn', '×');
-      clrBtn.type = 'button';
-      clrBtn.setAttribute('title', tr('clearAll'));
-      clrBtn.setAttribute('aria-label', tr('clearAll'));
-      clrBtn.addEventListener('click', (ev) => {
-        ev?.preventDefault?.();
-        clear(scopeKey);
-      });
-      head.appendChild(titleBtn);
-      head.appendChild(clrBtn);
-      dockEl.appendChild(head);
+      titleBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); collapsed = !collapsed; renderDock(scopeKey); });
+      const clrBtn = mk('button', 'ag-ab-icon-btn', '×'); clrBtn.type = 'button';
+      clrBtn.setAttribute('title', tr('clearAll')); clrBtn.setAttribute('aria-label', tr('clearAll'));
+      clrBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); clear(scopeKey); });
+      head.appendChild(titleBtn); head.appendChild(clrBtn); dockEl.appendChild(head);
 
       const listEl = mk('div', 'ag-ab-list');
       for (let i = 0; i < items.length; i++) {
-        const it = items[i];
-        const row = mk('div', 'ag-ab-row');
-        row.setAttribute('data-ag-ab-id', it.id);
-        row.setAttribute('data-ag-ab-kind', it.kind);
+        const it = items[i], row = mk('div', 'ag-ab-row');
+        row.setAttribute('data-ag-ab-id', it.id); row.setAttribute('data-ag-ab-kind', it.kind);
         const emitPinHover = (active) => {
           try { const C = win?.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null); if (C && isFn(win?.dispatchEvent)) win.dispatchEvent(new C('ag-prism:pin-hover', { detail: { id: it.id, active } })); } catch {}
         };
@@ -363,34 +351,20 @@
         body.appendChild(mk('div', 'ag-ab-src', it.sourceLabel || tr(it.kind === 'visual-box' ? 'kindVisual' : 'kindDiff')));
         body.appendChild(mk('div', 'ag-ab-note', it.note));
         row.appendChild(body);
-        const rm = mk('button', 'ag-ab-icon-btn', '×');
-        rm.type = 'button';
-        rm.setAttribute('title', tr('remove'));
-        rm.setAttribute('aria-label', tr('remove'));
-        rm.addEventListener('click', (ev) => {
-          ev?.preventDefault?.();
-          remove(it.id);
-        });
-        row.appendChild(rm);
-        listEl.appendChild(row);
+        const rm = mk('button', 'ag-ab-icon-btn', '×'); rm.type = 'button';
+        rm.setAttribute('title', tr('remove')); rm.setAttribute('aria-label', tr('remove'));
+        rm.addEventListener('click', (ev) => { ev?.preventDefault?.(); remove(it.id); });
+        row.appendChild(rm); listEl.appendChild(row);
       }
       dockEl.appendChild(listEl);
 
       const acts = mk('div', 'ag-ab-acts');
-      const fillBtn = mk('button', 'ag-ab-btn', tr('fillBtn'));
-      fillBtn.type = 'button';
+      const fillBtn = mk('button', 'ag-ab-btn', tr('fillBtn')); fillBtn.type = 'button';
       fillBtn.setAttribute('data-ag-ab-act', 'fill');
-      fillBtn.addEventListener('click', (ev) => {
-        ev?.preventDefault?.();
-        dispatchToComposer({ mode: 'fill', scopeKey });
-      });
-      const sendBtn = mk('button', 'ag-ab-btn is-send', tr('sendBtn'));
-      sendBtn.type = 'button';
+      fillBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); dispatchToComposer({ mode: 'fill', scopeKey }); });
+      const sendBtn = mk('button', 'ag-ab-btn is-send', tr('sendBtn')); sendBtn.type = 'button';
       sendBtn.setAttribute('data-ag-ab-act', 'send');
-      sendBtn.addEventListener('click', (ev) => {
-        ev?.preventDefault?.();
-        dispatchToComposer({ mode: 'send', scopeKey });
-      });
+      sendBtn.addEventListener('click', (ev) => { ev?.preventDefault?.(); dispatchToComposer({ mode: 'send', scopeKey }); });
       acts.appendChild(fillBtn);
       acts.appendChild(sendBtn);
       dockEl.appendChild(acts);
@@ -452,18 +426,8 @@
       return false;
     }
 
-    function clear(scopeHint) {
-      const scopeKey = resolveScopeKey(scopeHint);
-      if (!scopes.has(scopeKey)) return;
-      scopes.delete(scopeKey);
-      emitChange(scopeKey);
-    }
-
-    function list(scopeHint) {
-      const scopeKey = resolveScopeKey(scopeHint);
-      return getScopeList(scopeKey, false).map(cloneItem);
-    }
-
+    function clear(scopeHint) { const sk = resolveScopeKey(scopeHint); if (!scopes.has(sk)) return; scopes.delete(sk); emitChange(sk); }
+    function list(scopeHint) { return getScopeList(resolveScopeKey(scopeHint), false).map(cloneItem); }
     function formatPrompt(scopeHint) {
       const items = list(scopeHint);
       if (!items.length) return '';
@@ -472,8 +436,7 @@
       for (let i = 0; i < items.length; i++) {
         const it = items[i];
         if (it.kind === 'visual-box') { lines.push(it.badge + ' ' + it.note); continue; }
-        const tag = it.sourceLabel || tr('kindDiff');
-        let line = it.badge + ' [' + tag + '] ' + it.note;
+        let line = it.badge + ' [' + (it.sourceLabel || tr('kindDiff')) + '] ' + it.note;
         if (it.meta?.snippet) {
           const snip = String(it.meta.snippet).replace(/\r?\n/g, ' ').trim().slice(0, 140);
           if (snip) line += ' (`' + snip.replace(/`/g, '\'') + '`)';
@@ -488,14 +451,12 @@
       if (dom && isFn(dom.readEditorPlainText)) return String(dom.readEditorPlainText(editor) || '');
       return typeof editor?.value === 'string' ? editor.value : String(editor?.textContent || '');
     }
-
     function replaceComposerText(editor, nextText) {
       const dom = win?.__agPrismComposerDraftsDom;
       if (dom && isFn(dom.writeEditorPlainText)) return Boolean(dom.writeEditorPlainText(win, doc, editor, nextText));
       if (!editor) return false;
       try {
-        if (typeof editor.value === 'string') { editor.value = nextText; }
-        else { editor.textContent = nextText; }
+        if (typeof editor.value === 'string') editor.value = nextText; else editor.textContent = nextText;
         const Ev = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
         if (Ev && isFn(editor.dispatchEvent)) editor.dispatchEvent(new Ev('input', { bubbles: true }));
         return true;
@@ -784,15 +745,6 @@
   if (W && W !== G) W.__agPrismAnnotationBasketFactory = createAnnotationBasket;
 
   if (typeof module === 'object' && module.exports) {
-    module.exports = {
-      VERSION,
-      STYLE_ID,
-      EVENT_NAME,
-      BASKET_LOCALES,
-      BASKET_I18N,
-      ANNOTATION_BASKET_CSS,
-      formatCircle,
-      createAnnotationBasket,
-    };
+    module.exports = { VERSION, STYLE_ID, EVENT_NAME, BASKET_LOCALES, BASKET_I18N, ANNOTATION_BASKET_CSS, formatCircle, createAnnotationBasket };
   }
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

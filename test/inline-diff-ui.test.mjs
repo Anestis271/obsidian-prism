@@ -20,6 +20,7 @@ const CJK_RE = /[\u3400-\u9FFF\uF900-\uFAFF]/;
 const OWNED_FILES = [
   'vendor/inline-diff/inline-diff-i18n.js',
   'vendor/inline-diff/inline-diff-styles.js',
+  'vendor/inline-diff/inline-diff-syntax.js',
   'vendor/inline-diff/inline-diff-renderer.js',
   'vendor/inline-diff/inline-diff-client.js',
 ];
@@ -55,6 +56,11 @@ function createDiffEnv() {
   };
   doc.createElement = (tag) => enhance(origCreate(tag));
   doc.createElementNS = (_ns, tag) => enhance(origCreate(tag));
+  doc.createTextNode = (txt) => ({ nodeType: 3, tagName: '#TEXT', nodeValue: String(txt ?? ''), textContent: String(txt ?? ''), children: [], childNodes: [], parentNode: null, parentElement: null, classList: { contains: () => false }, hasAttribute: () => false, getAttribute: () => null, closest: () => null, querySelectorAll: () => [] });
+  const docListeners = new Map();
+  doc.addEventListener = (t, fn) => { if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); };
+  doc.removeEventListener = (t, fn) => { const a = docListeners.get(t); if (a) docListeners.set(t, a.filter((f) => f !== fn)); };
+  doc.dispatchEvent = (ev) => { for (const fn of [...(docListeners.get(ev.type) || [])]) fn(ev); };
   enhance(doc.documentElement);
   enhance(doc.head);
   enhance(doc.body);
@@ -103,6 +109,10 @@ test('M3 CSS/file hygiene: pure ASCII, 0 :has, 0 cold-blue, 0 neon green glow, 0
   assert.equal(css.includes('text-shadow:0 0 9px'), false, 'Neon text-shadow glow must be removed');
   assert.ok(css.includes('.ag-cs-inline-diff-card.is-new-file .ag-cs-inline-diff-line.is-add{background:transparent !important;'), 'New file must use transparent neutral background (0 green flood)');
   assert.ok(css.includes('var(--ag-prism-bg-card)'), 'Must consume --ag-prism-* semantic tokens');
+  assert.ok(css.includes('border-radius:12px') && css.includes('#131418'), 'Outer diff card uses 12px radius & warm charcoal #131418');
+  assert.ok(css.includes('height:34px;min-height:34px') && css.includes('width:28px;height:28px'), 'Topbar uses 34px precision bar & 28x28 frameless buttons');
+  assert.equal(basketMod.ANNOTATION_BASKET_CSS.includes('border:1px') && basketMod.ANNOTATION_BASKET_CSS.includes('.ag-ab-btn{appearance:none;height:28px;padding:0 11px;border-radius:8px;border:1px'), false, 'Annotation basket buttons must be borderless');
+  assert.ok(basketMod.ANNOTATION_BASKET_CSS.includes('.ag-ab-btn.is-send{background:#F4F4F6;color:#111216;}'), 'Annotation basket primary Send button uses pure monochrome dark');
 
   for (const rel of OWNED_FILES) {
     const abs = path.join(ROOT, rel);
@@ -308,4 +318,95 @@ test('M3 Non-Git ls.getCodeActionDiff + 32px topbar + 0 jagged dashes + PR "+" a
     client.destroy();
   }
   assert.equal(basket.getOwnerCount(), 0, 'destroy() must release inline-diff basket ref');
+});
+
+test('M3 Overhaul: 8900L Hunk jump (L5152), fold gap, 3-hunk cap, pure post-edit copy, syntax tokens, drag-select & in-place badge edit/delete', async () => {
+  const { doc, win, mk } = createDiffEnv();
+  const copied = [];
+  win.navigator.clipboard.writeText = (t) => { copied.push(t); };
+  win.requestAnimationFrame = (fn) => { fn(); return 1; };
+  const basket = basketMod.createAnnotationBasket({ win, doc, getLang: () => 'zh-CN' });
+  win.__agPrismAnnotationBasket = basket;
+
+  const longCode = `const veryLongConfigString = "${'A'.repeat(280)}"; // tail comment 42`;
+  const bigLines = [];
+  for (let i = 1; i <= 8902; i++) {
+    if (i === 5152) bigLines.push({ type: 'del', oldLine: 5152, newLine: null, text: 'const oldLimit = 10;' });
+    else if (i === 5153) bigLines.push({ type: 'add', oldLine: null, newLine: 5152, text: longCode });
+    else if (i === 6200) bigLines.push({ type: 'add', oldLine: null, newLine: 6199, text: 'export function hunkTwo() { return 2; }' });
+    else if (i === 7100) bigLines.push({ type: 'add', oldLine: null, newLine: 7099, text: 'export function hunkThree() { return 3; }' });
+    else if (i === 8100) bigLines.push({ type: 'add', oldLine: null, newLine: 8099, text: 'export function hunkFour() { return 4; }' });
+    else bigLines.push({ type: 'ctx', oldLine: i, newLine: i, text: `// line ${i}` });
+  }
+  win.__agPrismHostLsBridge = {
+    getLs: () => ({ ok: true }),
+    callLs: async () => ({ structuredLines: bigLines, fileName: 'huge.ts' }),
+    readStepMeta: () => ({ cascadeId: '11111111-2222-3333-4444-555555555555', stepIndex: 7, uri: 'file:///C:/repo/huge.ts' }),
+    readCascadeId: () => '11111111-2222-3333-4444-555555555555',
+  };
+
+  const col = mk('div'); col.className = 'flex flex-col';
+  const row = mk('div'); row.className = 'group flex w-full'; row.setAttribute('data-ag-tool-row', '1');
+  const badge = mk('span'); badge.setAttribute('data-testid', 'diff-line-count'); badge.textContent = '+4 -1';
+  row.appendChild(badge); col.appendChild(row); doc.body.appendChild(col);
+
+  const client = clientMod.createInlineDiffClient({ win, doc, getLang: () => 'zh-CN' });
+  try {
+    assert.equal(client.toggleInlineDiffPreview(badge, { noAnim: true }), true);
+    await new Promise((r) => setTimeout(r, 30));
+
+    const box = row.nextElementSibling;
+    assert.equal(box.querySelector('.ag-cs-inline-diff-pill')?.hidden, true, 'ls-step-diff must omit redundant step badge pill');
+    const foldRows = box.querySelectorAll('.ag-cs-inline-diff-fold-row');
+    assert.ok(foldRows.length >= 3, 'Unedited gaps between distant hunks must fold');
+    assert.ok(foldRows[0].textContent.includes('5148'), 'First gap fold before L5152 must show exact skipped line count');
+
+    const codeLines = box.querySelectorAll('.ag-cs-inline-diff-line');
+    assert.ok(codeLines.some((el) => el.textContent.includes('veryLongConfigString')), 'First paint must jump straight to L5152 hunk (beyond 1200L)');
+    assert.equal(codeLines.some((el) => el.textContent.includes('hunkFour')), false, 'First paint expands max 3 hunks');
+    const moreBtn = box.querySelector('[data-ag-diff-act="expand-all"]');
+    assert.ok(moreBtn && moreBtn.textContent.includes('1'), 'Bottom bar shows 1 remaining hunk');
+
+    // Syntax highlighting (0 innerHTML) & full text equality
+    const addRow = codeLines.find((el) => el.classList.contains('is-add') && el.textContent.includes('veryLongConfigString'));
+    const codeSpan = addRow.querySelector('.ag-cs-inline-diff-code');
+    assert.ok(codeSpan.querySelector('.ag-dt-kw') && codeSpan.querySelector('.ag-dt-str') && box.querySelector('.ag-dt-cmt') && box.querySelector('.ag-dt-fn') && box.querySelector('.ag-dt-num'), 'Lexical syntax spans must render without innerHTML');
+
+    // Pure post-edit Copy: excludes del lines, excludes line numbers/signs, preserves full untruncated >280 char string
+    box.querySelector('[data-ag-diff-act="copy"]').click();
+    assert.equal(copied.length, 1);
+    assert.equal(copied[0].includes('oldLimit'), false, 'Copy must exclude deleted lines');
+    assert.ok(copied[0].includes(longCode), 'Copy must copy full untruncated rawText without 240-char ellipsis');
+
+    // Drag-select L5150..L5152 -> creates multi-line annotation & ① badge opens in-place Edit + Delete
+    const r0 = codeLines.find((el) => el.getAttribute('data-ag-diff-line') === '5150');
+    const r2 = codeLines.find((el) => el.getAttribute('data-ag-diff-line') === '5152' && el.classList.contains('is-add'));
+    r0.querySelector('.ag-cs-inline-diff-ln').dispatchEvent(Object.assign(new win.Event('pointerdown'), { button: 0 }));
+    r2.dispatchEvent(new win.Event('pointerenter'));
+    assert.equal(r2.classList.contains('is-ann-range'), true, 'Pointer drag must highlight .is-ann-range live');
+    doc.dispatchEvent(new win.Event('pointerup'));
+    const ta = box.querySelector('.ag-cs-inline-diff-ann-input');
+    assert.ok(ta, 'Releasing multi-line drag must open inline annotation editor');
+    ta.value = '首轮意见';
+    box.querySelector('.ag-cs-inline-diff-ann-btn.is-save').click();
+    assert.equal(basket.list('c:11111111-2222-3333-4444-555555555555').length, 1);
+    assert.equal(basket.list('c:11111111-2222-3333-4444-555555555555')[0].sourceLabel, 'huge.ts:5150-5152');
+
+    // Click ① badge -> opens prefilled editor -> update in place (NO duplicate) -> click ① again -> delete
+    const badgeBtn = r0.querySelector('.ag-cs-inline-diff-ann-badge');
+    badgeBtn.click();
+    const taEdit = box.querySelector('.ag-cs-inline-diff-ann-input');
+    assert.equal(taEdit.value, '首轮意见', 'Clicking badge must prefill existing note');
+    taEdit.value = '修改后意见';
+    box.querySelector('.ag-cs-inline-diff-ann-btn.is-save').click();
+    const updated = basket.list('c:11111111-2222-3333-4444-555555555555');
+    assert.equal(updated.length, 1, 'Editing via badge must update in place without creating duplicates');
+    assert.equal(updated[0].note, '修改后意见');
+
+    r0.querySelector('.ag-cs-inline-diff-ann-badge').click();
+    box.querySelector('.ag-cs-inline-diff-ann-btn.is-del').click();
+    assert.equal(basket.list('c:11111111-2222-3333-4444-555555555555').length, 0, 'Delete button removes annotation');
+  } finally {
+    client.destroy();
+  }
 });

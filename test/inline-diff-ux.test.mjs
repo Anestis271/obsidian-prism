@@ -252,7 +252,7 @@ test('Inline Diff UX 1: fixed top header sits outside scrollable body with non-o
     const cumActs = cumTop?.querySelector('.ag-cs-inline-diff-float-acts');
     assert.ok(cumTop && cumBody, 'Card must contain dedicated top bar and separate scroll body');
     assert.ok(cumCard.children[0] === cumTop, 'Fixed top header must sit above note & scrollable body');
-    assert.ok(cumNote && cumNote.parentElement === cumCard && cumNote.textContent.includes('(+4 -3)'), 'Card must display cumulative diff notice outside scrollable body');
+    assert.ok(cumNote && cumNote.parentElement === cumCard && cumNote.textContent.includes('+4 -3'), 'Card must display cumulative diff notice outside scrollable body');
     assert.equal(cumBody.querySelector('.ag-cs-inline-diff-note'), null, '.ag-cs-inline-diff-note must NEVER sit inside scrollable .ag-cs-inline-diff-body');
     assert.ok(cumActs, 'Action buttons must align inside fixed top header');
     assert.equal(cumBody.querySelector('.ag-cs-inline-diff-float-acts'), null, 'Action buttons must never overlap code body');

@@ -463,6 +463,7 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
       'src/runtime/annotation-basket.js',
       'vendor/inline-diff/inline-diff-i18n.js',
       'vendor/inline-diff/inline-diff-styles.js',
+      'vendor/inline-diff/inline-diff-syntax.js',
       'vendor/inline-diff/inline-diff-renderer.js',
       'vendor/inline-diff/inline-diff-client.js',
     ];
@@ -542,6 +543,7 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       try { delete globalThis.__agPrismInlineDiffFactory; } catch {}
       try { delete window.__agPrismInlineDiffI18n; } catch {}
       try { delete window.__agPrismInlineDiffCss; } catch {}
+      try { delete window.__agPrismInlineDiffSyntax; } catch {}
       try { delete window.__agPrismInlineDiffRenderer; } catch {}
       try { delete window.__agPrismInlineDiffResolve; } catch {}
     };

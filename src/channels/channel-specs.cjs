@@ -126,6 +126,7 @@ const CHANNEL_STATIC_SPECS = Object.freeze([
       'src/runtime/annotation-basket.js',
       'vendor/inline-diff/inline-diff-i18n.js',
       'vendor/inline-diff/inline-diff-styles.js',
+      'vendor/inline-diff/inline-diff-syntax.js',
       'vendor/inline-diff/inline-diff-renderer.js',
       'vendor/inline-diff/inline-diff-client.js',
     ],

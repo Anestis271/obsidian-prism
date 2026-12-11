@@ -5,7 +5,7 @@
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
 
-  const P = 'ag-cs-inline-diff-', _C = '.' + P, PREVIEW_LIMIT = 120;
+  const P = 'ag-cs-inline-diff-', _C = '.' + P, NEW_FILE_PREVIEW_LIMIT = 40, RAW_MAX_LINES = 20000;
   const SVG_P = {
     file: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6'],
     wrap: ['M3 6h18', 'M3 12h15a3 3 0 1 1 0 6h-4', 'M16 16l-2 2 2 2', 'M3 18h7'],
@@ -58,13 +58,13 @@
         if (/^(?:diff --git|index |--- |\+\+\+ |\\ No newline)/.test(l)) continue;
         const hm = l.match(/^@@\s+-(\d+)(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@(.*)$/);
         if (hm) { o = Number(hm[1]) || 1; n = Number(hm[2]) || 1; out.push({ kind: 'hunk', oldLine: null, newLine: null, ln: '', sign: '@@', text: trunc(l) }); continue; }
-        if (l[0] === '+') { const nl = n++; out.push({ kind: 'add', oldLine: null, newLine: nl, ln: String(nl), sign: '+', text: trunc(l.slice(1)) }); }
-        else if (l[0] === '-') { const ol = o++; out.push({ kind: 'del', oldLine: ol, newLine: null, ln: String(ol), sign: '-', text: trunc(l.slice(1)) }); }
-        else if (l.length || out.length) { const ol = o++, nl = n++; out.push({ kind: 'ctx', oldLine: ol, newLine: nl, ln: String(nl), sign: ' ', text: trunc(l[0] === ' ' ? l.slice(1) : l) }); }
+        if (l[0] === '+') { const nl = n++, rt = l.slice(1); out.push({ kind: 'add', oldLine: null, newLine: nl, ln: String(nl), sign: '+', text: trunc(rt), rawText: rt }); }
+        else if (l[0] === '-') { const ol = o++, rt = l.slice(1); out.push({ kind: 'del', oldLine: ol, newLine: null, ln: String(ol), sign: '-', text: trunc(rt), rawText: rt }); }
+        else if (l.length || out.length) { const ol = o++, nl = n++, rt = l[0] === ' ' ? l.slice(1) : l; out.push({ kind: 'ctx', oldLine: ol, newLine: nl, ln: String(nl), sign: ' ', text: trunc(rt), rawText: rt }); }
       }
       return out;
     }
-    function buildPairDiffLines(oldText, newText, startLine = 1, maxLines = MAX_CLIENT_LINES) {
+    function buildPairDiffLines(oldText, newText, startLine = 1, maxLines = RAW_MAX_LINES) {
       const sO = String(oldText || ''), sN = String(newText || '');
       if (sO === sN || sO.length + sN.length > MAX_BYTES) return [];
       const base = Math.max(1, Number(startLine) || 1), a = splitLines(sO), b = splitLines(sN), out = [];
@@ -72,30 +72,30 @@
       while (p < a.length && p < b.length && a[p] === b[p]) p++;
       let saI = a.length - 1, sbI = b.length - 1;
       while (saI >= p && sbI >= p && a[saI] === b[sbI]) { saI--; sbI--; }
-      const push = (kind, ol, nl, sign, text) => { if (out.length < maxLines) out.push({ kind, oldLine: ol, newLine: nl, ln: String(nl ?? ol ?? ''), sign, text: trunc(text) }); };
+      const push = (kind, ol, nl, sign, text) => { if (out.length < maxLines) out.push({ kind, oldLine: ol, newLine: nl, ln: String(nl ?? ol ?? ''), sign, text: trunc(text), rawText: String(text ?? '') }); };
       for (let i = Math.max(0, p - 2); i < p; i++) push('ctx', base + i, base + i, ' ', a[i]);
       for (let i = p; i <= saI; i++) push('del', base + i, null, '-', a[i]);
       for (let i = p; i <= sbI; i++) push('add', null, base + i, '+', b[i]);
       for (let i = sbI + 1, te = Math.min(b.length, sbI + 3); i < te; i++) push('ctx', base + i, base + i, ' ', b[i]);
       return out;
     }
-    function buildNewLines(rawText, maxLines = MAX_CLIENT_LINES) {
+    function buildNewLines(rawText, maxLines = RAW_MAX_LINES) {
       const raw = String(rawText || '');
       if (!raw || raw.length > MAX_BYTES) return { lines: [], total: 0 };
       const ls = splitLines(raw), out = [];
-      for (let i = 0; i < ls.length && out.length < maxLines; i++) out.push({ kind: 'add', oldLine: null, newLine: i + 1, ln: String(i + 1), sign: '+', text: trunc(ls[i]) });
+      for (let i = 0; i < ls.length && out.length < maxLines; i++) out.push({ kind: 'add', oldLine: null, newLine: i + 1, ln: String(i + 1), sign: '+', text: trunc(ls[i]), rawText: ls[i] });
       return { lines: out, total: ls.length };
     }
-    function normLines(arr, maxLines = MAX_CLIENT_LINES) {
+    function normLines(arr, maxLines = RAW_MAX_LINES) {
       const out = [];
       let o = 1, n = 1;
       for (let i = 0; i < arr.length && out.length < maxLines; i++) {
         const it = arr[i];
         if (isStr(it)) {
-          if (it[0] === '+') { const nl = n++; out.push({ kind: 'add', oldLine: null, newLine: nl, ln: String(nl), sign: '+', text: trunc(it.slice(1)) }); }
-          else if (it[0] === '-') { const ol = o++; out.push({ kind: 'del', oldLine: ol, newLine: null, ln: String(ol), sign: '-', text: trunc(it.slice(1)) }); }
+          if (it[0] === '+') { const nl = n++, rt = it.slice(1); out.push({ kind: 'add', oldLine: null, newLine: nl, ln: String(nl), sign: '+', text: trunc(rt), rawText: rt }); }
+          else if (it[0] === '-') { const ol = o++, rt = it.slice(1); out.push({ kind: 'del', oldLine: ol, newLine: null, ln: String(ol), sign: '-', text: trunc(rt), rawText: rt }); }
           else if (it.startsWith('@@')) out.push({ kind: 'hunk', oldLine: null, newLine: null, ln: '', sign: '@@', text: trunc(it) });
-          else { const ol = o++, nl = n++; out.push({ kind: 'ctx', oldLine: ol, newLine: nl, ln: String(nl), sign: ' ', text: trunc(it[0] === ' ' ? it.slice(1) : it) }); }
+          else { const ol = o++, nl = n++, rt = it[0] === ' ' ? it.slice(1) : it; out.push({ kind: 'ctx', oldLine: ol, newLine: nl, ln: String(nl), sign: ' ', text: trunc(rt), rawText: rt }); }
           continue;
         }
         if (!isObj(it)) continue;
@@ -112,11 +112,12 @@
         if (kind === 'add') { if (newLine === null) newLine = Number.isFinite(Number(rLn)) && rLn !== '' ? Number(rLn) : n; n = newLine + 1; }
         else if (kind === 'del') { if (oldLine === null) oldLine = Number.isFinite(Number(rLn)) && rLn !== '' ? Number(rLn) : o; o = oldLine + 1; }
         else { if (newLine === null) newLine = Number.isFinite(Number(rLn)) && rLn !== '' ? Number(rLn) : n; if (oldLine === null) oldLine = o; n = newLine + 1; o = oldLine + 1; }
-        out.push({ kind, oldLine, newLine, ln: String(rLn ?? (kind === 'del' ? oldLine : newLine) ?? ''), sign: String(it.sign ?? (kind === 'add' ? '+' : kind === 'del' ? '-' : ' ')), text: trunc(it.text ?? it.content ?? it.value ?? it.line ?? '') });
+        const rawLine = String(it.rawText ?? it.text ?? it.content ?? it.value ?? it.line ?? '');
+        out.push({ kind, oldLine, newLine, ln: String(rLn ?? (kind === 'del' ? oldLine : newLine) ?? ''), sign: String(it.sign ?? (kind === 'add' ? '+' : kind === 'del' ? '-' : ' ')), text: trunc(rawLine), rawText: rawLine });
       }
       return out;
     }
-    function parseHunks(hunks, maxLines = MAX_CLIENT_LINES) {
+    function parseHunks(hunks, maxLines = RAW_MAX_LINES) {
       const out = [];
       for (let i = 0; i < hunks.length && out.length < maxLines; i++) {
         const h = hunks[i];
@@ -134,10 +135,11 @@
       }
       return { added, removed, ctx, isNewFile: Boolean(explicitNew || (added > 0 && removed === 0 && ctx === 0)) };
     }
-    function adaptDiffResponse(raw, maxLines = MAX_CLIENT_LINES) {
+    function adaptDiffResponse(raw, maxLines = 0) {
       if (!raw) return null;
+      const lim = maxLines > 0 ? maxLines : RAW_MAX_LINES;
       if (isStr(raw)) {
-        const lines = parseUnifiedDiffLines(raw, maxLines);
+        const lines = parseUnifiedDiffLines(raw, lim);
         if (!lines.length) return null;
         const st = computeStatsAndNewFile(lines, false);
         return { lines, additions: st.added, deletions: st.removed, isNewFile: st.isNewFile, totalLines: lines.length };
@@ -145,16 +147,16 @@
       if (!isObj(raw)) return null;
       const ud = raw.unifiedDiff ?? raw.unified_diff ?? raw.diff?.unifiedDiff ?? raw.result?.unifiedDiff ?? null;
       let lines = [];
-      if (Array.isArray(raw.structuredLines) && raw.structuredLines.length) lines = normLines(raw.structuredLines, maxLines);
-      else if (isObj(ud) && Array.isArray(ud.lines) && ud.lines.length) lines = normLines(ud.lines, maxLines);
-      else if (isObj(ud) && Array.isArray(ud.chunks) && ud.chunks.length) lines = parseHunks(ud.chunks, maxLines);
-      else if (isObj(ud) && Array.isArray(ud.hunks) && ud.hunks.length) lines = parseHunks(ud.hunks, maxLines);
-      else if (isStr(ud) && ud.trim()) lines = parseUnifiedDiffLines(ud, maxLines);
-      else if (Array.isArray(raw.lines) && raw.lines.length) lines = normLines(raw.lines, maxLines);
-      else if (Array.isArray(raw.chunks) && raw.chunks.length) lines = parseHunks(raw.chunks, maxLines);
-      else if (Array.isArray(raw.hunks) && raw.hunks.length) lines = parseHunks(raw.hunks, maxLines);
-      else if (isStr(raw.diff) && isUniDiff(raw.diff)) lines = parseUnifiedDiffLines(raw.diff, maxLines);
-      else if (isStr(raw.patch) && isUniDiff(raw.patch)) lines = parseUnifiedDiffLines(raw.patch, maxLines);
+      if (Array.isArray(raw.structuredLines) && raw.structuredLines.length) lines = normLines(raw.structuredLines, lim);
+      else if (isObj(ud) && Array.isArray(ud.lines) && ud.lines.length) lines = normLines(ud.lines, lim);
+      else if (isObj(ud) && Array.isArray(ud.chunks) && ud.chunks.length) lines = parseHunks(ud.chunks, lim);
+      else if (isObj(ud) && Array.isArray(ud.hunks) && ud.hunks.length) lines = parseHunks(ud.hunks, lim);
+      else if (isStr(ud) && ud.trim()) lines = parseUnifiedDiffLines(ud, lim);
+      else if (Array.isArray(raw.lines) && raw.lines.length) lines = normLines(raw.lines, lim);
+      else if (Array.isArray(raw.chunks) && raw.chunks.length) lines = parseHunks(raw.chunks, lim);
+      else if (Array.isArray(raw.hunks) && raw.hunks.length) lines = parseHunks(raw.hunks, lim);
+      else if (isStr(raw.diff) && isUniDiff(raw.diff)) lines = parseUnifiedDiffLines(raw.diff, lim);
+      else if (isStr(raw.patch) && isUniDiff(raw.patch)) lines = parseUnifiedDiffLines(raw.patch, lim);
       if (!lines.length) return null;
       const st = computeStatsAndNewFile(lines, Boolean(raw.isNewFile === true || raw.isCreated === true || raw.mode === 'new-file'));
       const additions = Number.isFinite(Number(raw.stats?.added ?? raw.additions)) ? Number(raw.stats?.added ?? raw.additions) : st.added;
@@ -346,50 +348,59 @@
         return { focusAnchor: null };
       }
       let notice = '';
-      if (metaMode === 'git-diff' && totalStats?.cumulativeDiff === true) notice = tr('cumulativeNotice', { a: Number(totalStats.additions) || 0, d: Number(totalStats.deletions) || 0 });
+      if (metaMode === 'snapshot' && !isNewFile) notice = tr('snapshotNotice');
+      else if (metaMode === 'git-diff' && totalStats?.cumulativeDiff === true) notice = tr('cumulativeNotice', { a: Number(totalStats.additions) || 0, d: Number(totalStats.deletions) || 0 });
       if (notice && cardEl) {
         const nt = mk('div', P + 'note', notice);
         if (bodyWrap && bodyWrap.parentNode === cardEl && isFn(cardEl.insertBefore)) cardEl.insertBefore(nt, bodyWrap); else cardEl.appendChild(nt);
       }
       const allRows = [];
       let seen = false, gap = false, gapTitle = '', hi = 0;
-      for (let i = 0; i < Math.min(lines.length, MAX_CLIENT_LINES); i++) {
+      for (let i = 0; i < Math.min(lines.length, RAW_MAX_LINES); i++) {
         const r = lines[i]; if (!isObj(r)) continue;
         const kind = r.kind === 'add' || r.kind === 'del' || r.kind === 'hunk' ? r.kind : 'ctx';
         if (kind === 'hunk') { if (seen) { gap = true; gapTitle = String(r.text || ''); } continue; }
         if (gap) { gap = false; hi++; allRows.push({ kind: 'hunk', ln: '', sign: '', text: gapTitle, nextHi: hi }); gapTitle = ''; }
         seen = true;
         const numLn = kind === 'del' ? (r.oldLine ?? r.ln) : (r.newLine ?? r.ln);
-        allRows.push({ kind, ln: String(numLn ?? ''), lineNum: Number(numLn) || 0, sign: String(r.sign ?? (kind === 'add' ? '+' : kind === 'del' ? '-' : ' ')), text: trunc(r.text ?? ''), hi });
+        const rawTxt = r.rawText !== undefined ? String(r.rawText) : String(r.text ?? '');
+        allRows.push({ kind, ln: String(numLn ?? ''), lineNum: Number(numLn) || 0, sign: String(r.sign ?? (kind === 'add' ? '+' : kind === 'del' ? '-' : ' ')), text: trunc(rawTxt), rawText: rawTxt, hi });
       }
-      const expanded = Boolean(opts?.expanded), rows = allRows.length > (expanded ? MAX_CLIENT_LINES : PREVIEW_LIMIT) ? allRows.slice(0, expanded ? MAX_CLIENT_LINES : PREVIEW_LIMIT) : allRows;
-      const llbl = tr('longLineTag', null, 'long line'), fh = pickFocusHunk(rows, metaMode, totalStats, opts?.stepStats), stLbl = fh >= 0 ? tr('stepBadge', null, 'This step') : '';
+      const expanded = Boolean(opts?.expanded), expandedGaps = opts?.expandedGaps || {};
+      const Syntax = G.__agPrismInlineDiffSyntax || (typeof require === 'function' ? (() => { try { return require('./inline-diff-syntax.js'); } catch { return null; } })() : null);
+      const view = Syntax && isFn(Syntax.buildHunkView)
+        ? Syntax.buildHunkView(allRows, { isNewFile, expanded, expandedGaps, defaultHunks: 3, newFileLimit: NEW_FILE_PREVIEW_LIMIT, context: 3 })
+        : (() => {
+          const lim = expanded ? RAW_MAX_LINES : NEW_FILE_PREVIEW_LIMIT;
+          const sliced = allRows.slice(0, lim);
+          return { items: sliced.map((row, idx) => ({ type: row.kind === 'hunk' ? 'hunk' : 'line', row, idx })), remainingLines: Math.max(0, allRows.length - sliced.length), remainingHunks: 0, totalLines: allRows.length };
+        })();
+      const visRows = view.items.filter((x) => x.type === 'line' || x.type === 'hunk').map((x) => x.row);
+      const llbl = tr('longLineTag', null, 'long line'), fh = pickFocusHunk(visRows, metaMode, totalStats, opts?.stepStats), stLbl = fh >= 0 ? tr('stepBadge', null, 'This step') : '';
       const mkTag = () => { const t = mk('span', P + 'step-tag', stLbl); sa(t, 'data-ag-diff-focus-badge', '1'); return t; };
       let f0 = -1, f1 = -1, focusAnchor = null;
       if (fh >= 0) {
-        for (let i = 0; i < rows.length; i++) if (rows[i].kind !== 'hunk' && rows[i].hi === fh) { if (f0 < 0) f0 = i; f1 = i; }
+        for (let i = 0; i < view.items.length; i++) {
+          const it = view.items[i];
+          if (it.type === 'line' && it.row.hi === fh) { if (f0 < 0) f0 = i; f1 = i; }
+        }
         if (fh === 0 && f0 >= 0) { const sep = mk('div', P + 'focus-sep', null, mk('span', P + 'ln', ''), mkTag()); sa(sep, 'data-ag-diff-focus', '1'); bodyEl.appendChild(sep); focusAnchor = sep; }
       }
       const uri = opts?.uri || '', fileName = opts?.fileName || 'file', scopeKey = opts?.scopeKey;
-      let lastClickedLine = null, activeEditor = null;
-      const openAnnEditor = (rowNode, startLn, endLn, side, snippet) => {
-        if (activeEditor) { try { activeEditor.remove(); } catch {} activeEditor = null; }
-        const lo = Math.min(startLn, endLn), hiL = Math.max(startLn, endLn), rangeLabel = lo === hiL ? `${fileName}:${lo}` : `${fileName}:${lo}-${hiL}`;
-        const edBox = mk('div', P + 'ann-ed', null, mk('div', P + 'ann-hdr', rangeLabel));
-        const ta = doc.createElement('textarea'); ta.className = P + 'ann-input'; sa(ta, 'placeholder', tr('annotatePlaceholder')); edBox.appendChild(ta);
-        const closeEd = () => { if (activeEditor === edBox) activeEditor = null; try { edBox.remove(); } catch {} };
-        const submit = () => { const note = String(ta.value || '').trim(); if (!note) return; const b = getBasket(); if (b && isFn(b.add)) b.add({ kind: 'diff-line', scopeKey, sourceLabel: rangeLabel, note, meta: { uri, lineStart: lo, lineEnd: hiL, side, snippet } }); closeEd(); syncLineAnnotations(); };
-        ta.addEventListener('keydown', (ev) => { if (ev?.key === 'Escape') { stopEv(ev); closeEd(); } else if (ev?.key === 'Enter' && !ev.shiftKey) { stopEv(ev); submit(); } });
-        const cBtn = mk('button', P + 'ann-btn', tr('annotateCancel')); cBtn.type = 'button'; cBtn.addEventListener('click', (ev) => { stopEv(ev); closeEd(); });
-        const sBtn = mk('button', P + 'ann-btn is-save', tr('annotateAdd')); sBtn.type = 'button'; sBtn.addEventListener('click', (ev) => { stopEv(ev); submit(); });
-        edBox.appendChild(mk('div', P + 'ann-btns', null, cBtn, sBtn));
-        if (rowNode.parentNode === bodyEl && isFn(bodyEl.insertBefore)) bodyEl.insertBefore(edBox, rowNode.nextElementSibling || null); else bodyEl.appendChild(edBox);
-        activeEditor = edBox; try { ta.focus?.(); } catch {}
-      };
-      const lineNodes = [];
-      for (let i = 0; i < rows.length; i++) {
-        const r = rows[i];
-        if (r.kind === 'hunk') {
+      const lang = Syntax && isFn(Syntax.inferLang) ? Syntax.inferLang(fileName || uri) : 'txt';
+      const annCtrl = Syntax && isFn(Syntax.createAnnotationController)
+        ? Syntax.createAnnotationController({ doc, bodyEl, tr, getBasket, uri, fileName, scopeKey, P, _C, mk, sa, ga, qa, stopEv, isFn })
+        : { bindRow: () => {}, attachPointerUp: () => {}, syncLineAnnotations: () => {} };
+      for (let i = 0; i < view.items.length; i++) {
+        const it = view.items[i];
+        if (it.type === 'gap') {
+          const gb = mk('button', P + 'fold-row', tr('expandContext', { n: it.count }));
+          gb.type = 'button'; sa(gb, 'data-ag-diff-gap', it.gapId);
+          gb.addEventListener('click', (ev) => { stopEv(ev); expandedGaps[it.gapId] = true; opts?.onExpandGap?.(it.gapId); });
+          bodyEl.appendChild(gb); continue;
+        }
+        const r = it.row;
+        if (it.type === 'hunk' || r.kind === 'hunk') {
           const fs = fh > 0 && r.nextHi === fh, hm = r.text && /^@@\s+-\d+(?:,\d+)?\s+\+(\d+)(?:,\d+)?\s+@@\s*(.*)$/.exec(r.text), hlbl = hm ? ('L' + hm[1] + (hm[2] ? '  ' + hm[2].slice(0, 48) : '')) : '';
           const hl = mk('div', P + (fs ? 'line is-hunk is-focus-sep' : 'line is-hunk'), null, mk('span', P + 'ln', ''), fs ? mkTag() : null, hlbl ? mk('span', P + 'hdr-txt', hlbl) : null);
           if (r.text) sa(hl, 'title', r.text); if (fs) { sa(hl, 'data-ag-diff-focus', '1'); focusAnchor = hl; }
@@ -397,45 +408,43 @@
         }
         const isF = fh >= 0 && r.hi === fh, fc = isF ? ` is-focus${i === f0 ? ' is-focus-start' : ''}${i === f1 ? ' is-focus-end' : ''}` : '';
         const plusBtn = mk('button', P + 'plus', '+'); plusBtn.type = 'button'; sa(plusBtn, 'data-ag-diff-ann-plus', '1'); sa(plusBtn, 'title', tr('annotateLine')); sa(plusBtn, 'aria-label', tr('annotateLine'));
-        const annSlot = mk('span', P + 'ann-slot', null, plusBtn), gutter = mk('span', P + 'gutter', null, annSlot, mk('span', P + 'ln', r.ln));
-        const rn = mk('div', `${P}line is-${r.kind}${fc}`, null, gutter, mk('span', P + 'sign', r.sign), mk('span', P + 'code', r.text), r.text.endsWith('…') ? mk('span', P + 'wrap-tag', llbl) : null);
+        const lnEl = mk('span', P + 'ln', r.ln);
+        const annSlot = mk('span', P + 'ann-slot', null, plusBtn), gutter = mk('span', P + 'gutter', null, annSlot, lnEl);
+        const codeEl = mk('span', P + 'code');
+        if (Syntax && isFn(Syntax.renderSyntaxCode) && r.text) Syntax.renderSyntaxCode(doc, codeEl, r.text, lang);
+        else codeEl.textContent = r.text;
+        const signEl = isNewFile ? null : mk('span', P + 'sign', r.sign);
+        const rn = mk('div', `${P}line is-${r.kind}${fc}`, null, gutter, signEl, codeEl, r.text.endsWith('…') ? mk('span', P + 'wrap-tag', llbl) : null);
         if (uri) sa(rn, 'data-ag-diff-uri', uri); if (r.ln) sa(rn, 'data-ag-diff-line', r.ln); sa(rn, 'data-ag-diff-side', r.kind);
-        plusBtn.addEventListener('click', (ev) => { stopEv(ev); const curLn = r.lineNum || (i + 1), startLn = ev?.shiftKey && lastClickedLine !== null ? lastClickedLine : curLn; lastClickedLine = curLn; openAnnEditor(rn, startLn, curLn, r.kind, r.text); });
+        const curLn = r.lineNum || (it.idx + 1);
+        annCtrl.bindRow(rn, annSlot, plusBtn, lnEl, curLn, r.kind, r.rawText || r.text);
         if (isF) { sa(rn, 'data-ag-diff-focus', '1'); if (!focusAnchor && i === f0) focusAnchor = rn; }
-        bodyEl.appendChild(rn); lineNodes.push({ rn, annSlot, plusBtn, lineNum: r.lineNum || (i + 1) });
+        bodyEl.appendChild(rn);
       }
-      const syncLineAnnotations = () => {
-        const b = getBasket(), allAnns = b && isFn(b.list) ? b.list(scopeKey).filter((it) => it.kind === 'diff-line' && (!uri || it.meta?.uri === uri || it.sourceLabel.startsWith(fileName + ':'))) : [];
-        for (const chip of [...qa(bodyEl, _C + 'ann-chip')]) chip.remove();
-        for (let i = 0; i < lineNodes.length; i++) {
-          const { rn, annSlot, plusBtn, lineNum } = lineNodes[i];
-          for (const oldB of [...qa(annSlot, _C + 'ann-badge')]) oldB.remove();
-          const matched = allAnns.filter((it) => { const s = Number(it.meta?.lineStart) || 0, e = Number(it.meta?.lineEnd) || s; return lineNum >= s && lineNum <= e; });
-          if (matched.length) {
-            plusBtn.hidden = true;
-            const badge = mk('button', P + 'ann-badge', matched[0].badge); badge.type = 'button'; sa(badge, 'title', matched[0].note);
-            badge.addEventListener('click', (ev) => { stopEv(ev); openAnnEditor(rn, lineNum, lineNum, ga(rn, 'data-ag-diff-side') || 'ctx', ''); });
-            annSlot.appendChild(badge);
-            for (const it of matched.filter((x) => (Number(x.meta?.lineEnd) || Number(x.meta?.lineStart)) === lineNum)) {
-              const rm = mk('button', P + 'ann-chip-rm', '×'); rm.type = 'button'; rm.addEventListener('click', (ev) => { stopEv(ev); b?.remove?.(it.id); });
-              const chip = mk('div', P + 'ann-chip', null, mk('span', P + 'ann-badge', it.badge), mk('span', '', it.note), rm);
-              if (rn.parentNode === bodyEl && isFn(bodyEl.insertBefore)) bodyEl.insertBefore(chip, rn.nextElementSibling || null);
-            }
-          } else plusBtn.hidden = false;
-        }
-      };
-      if (opts?.boxEl) opts.boxEl._agRefreshAnn = syncLineAnnotations;
-      syncLineAnnotations();
+      annCtrl.attachPointerUp();
+      if (opts?.boxEl) opts.boxEl._agRefreshAnn = annCtrl.syncLineAnnotations;
+      annCtrl.syncLineAnnotations();
       const mkMore = (act, lbl, fn) => { const b = mk('button', P + 'more-bar', lbl); b.type = 'button'; sa(b, 'data-ag-diff-act', act); b.addEventListener('click', (ev) => { stopEv(ev); fn(b); }); bodyEl.appendChild(b); };
-      if (!expanded && (allRows.length > PREVIEW_LIMIT || Boolean(totalStats?.truncated)) && isFn(opts?.onExpandAll)) {
-        const rem = Math.max(0, Math.max(allRows.length, Number(totalStats?.totalLines) || 0) - rows.length);
-        mkMore('expand-all', rem > 0 ? tr('expandAll', { n: rem }) : tr('expandAllPlain'), opts.onExpandAll);
-      } else if (expanded && (Boolean(totalStats?.truncated) || Number(totalStats?.totalLines) > rows.length || lines.length >= MAX_CLIENT_LINES) && isFn(opts?.onOpenSb)) {
+      if (!expanded && isFn(opts?.onExpandAll)) {
+        if (isNewFile && (view.remainingLines > 0 || Boolean(totalStats?.truncated))) {
+          const shown = Math.max(0, allRows.length - view.remainingLines);
+          const rem = Math.max(view.remainingLines, Math.max(allRows.length, Number(totalStats?.totalLines) || 0) - shown);
+          mkMore('expand-all', rem > 0 ? tr('expandAll', { n: rem }) : tr('expandAllPlain'), opts.onExpandAll);
+        } else if (!isNewFile && view.remainingHunks > 0) mkMore('expand-all', tr('expandMoreHunks', { n: view.remainingHunks }), opts.onExpandAll);
+        else if (Boolean(totalStats?.truncated)) mkMore('expand-all', tr('expandAllPlain'), opts.onExpandAll);
+      } else if (expanded && (Boolean(totalStats?.truncated) || Number(totalStats?.totalLines) > allRows.length || lines.length >= RAW_MAX_LINES) && isFn(opts?.onOpenSb)) {
         mkMore('open-sidebar', tr('largeExpandBtn'), opts.onOpenSb);
       }
-      if (bodyWrap && bodyEl.scrollWidth > bodyEl.clientWidth + 2) sa(bodyWrap, 'data-ag-diff-overflow', '1');
-      else if (bodyWrap) ra(bodyWrap, 'data-ag-diff-overflow');
-      return { focusAnchor };
+      const syncOverflow = () => {
+        if (!bodyWrap || !bodyEl || bodyEl.isConnected === false) return;
+        const wrapped = opts?.boxEl?.getAttribute?.('data-ag-diff-wrap') === '1';
+        if (!wrapped && bodyEl.scrollWidth > bodyEl.clientWidth + 2) sa(bodyWrap, 'data-ag-diff-overflow', '1');
+        else ra(bodyWrap, 'data-ag-diff-overflow');
+      };
+      if (bodyWrap) bodyWrap._agSyncOverflow = syncOverflow;
+      if (isFn(G?.requestAnimationFrame)) G.requestAnimationFrame(syncOverflow);
+      else syncOverflow();
+      return { focusAnchor, syncOverflow };
     }
 
     return [parseUnifiedDiffLines, buildPairDiffLines, extractInlineDiffPayload, adaptDiffResponse, computeStatsAndNewFile, buildPrecisionTopBar, renderDiffBody];

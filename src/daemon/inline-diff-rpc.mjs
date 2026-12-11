@@ -13,10 +13,12 @@ import {
 } from './inline-diff-filter.mjs';
 import { readSafeInlineDiff } from './inline-diff-service.mjs';
 
-export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', workspaceRoot = '' } = {}) {
+export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', workspaceRoot = '', fallbackWorkspaceRoot = '' } = {}) {
   const uriStr = typeof rawUri === 'string' ? rawUri.trim() : '';
   const pathStr = typeof rawPath === 'string' ? rawPath.trim() : '';
-  const wsStr = typeof workspaceRoot === 'string' ? workspaceRoot.trim() : '';
+  const explicitWs = typeof workspaceRoot === 'string' ? workspaceRoot.trim() : '';
+  const fallbackWs = typeof fallbackWorkspaceRoot === 'string' ? fallbackWorkspaceRoot.trim() : '';
+  const wsStr = explicitWs || fallbackWs;
   const primary = uriStr || pathStr;
 
   if (!primary || primary.length > INLINE_DIFF_MAX_URI_LENGTH) {
@@ -46,7 +48,8 @@ export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', work
     if (!wsStr) {
       return { ok: true, allowed: false, sensitive: false, code: 'invalid_uri' };
     }
-    targetForResolve = path.resolve(wsStr, primary);
+    const wsNorm = /^file:/i.test(wsStr) ? resolveInlineDiffCandidatePath(wsStr).path || wsStr : wsStr;
+    targetForResolve = path.resolve(wsNorm, primary);
     if (isSensitiveInlineDiffPath(targetForResolve)) {
       return { ok: true, allowed: false, sensitive: true, code: 'blocked_sensitive' };
     }
@@ -126,6 +129,7 @@ export async function handleInlineDiffRpcBinding(
         path: parsed.path,
         uri: parsed.uri,
         workspaceRoot: parsed.workspaceRoot,
+        fallbackWorkspaceRoot: typeof entry?.workspaceRoot === 'string' ? entry.workspaceRoot : '',
       });
     } else {
       if (typeof parsed.uri !== 'string' || parsed.uri.length > INLINE_DIFF_MAX_URI_LENGTH) return;

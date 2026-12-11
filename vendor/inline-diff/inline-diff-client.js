@@ -1,5 +1,5 @@
 // Channel 6 Inline Diff Client (vendor/inline-diff/inline-diff-client.js)
-// Non-Git universal ls.getCodeActionDiff + Daemon checkPath privacy hard-gate + 32px precision topbar + PR '+' annotations.
+// Non-Git universal ls.getCodeActionDiff + Daemon checkPath privacy hard-gate + 34px monochrome topbar + hunk clustering.
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -12,6 +12,7 @@
 
   const INLINE_DIFF_CSS = G.__agPrismInlineDiffCss || (typeof module === 'object' && typeof require === 'function' ? require('./inline-diff-styles.js').INLINE_DIFF_CSS : '');
   const i18nMod = G.__agPrismInlineDiffI18n || (typeof module === 'object' && typeof require === 'function' ? require('./inline-diff-i18n.js') : null);
+  if (!G.__agPrismInlineDiffSyntax && typeof module === 'object' && typeof require === 'function') { try { require('./inline-diff-syntax.js'); } catch {} }
   const _createDiffParser = G.__agPrismInlineDiffRenderer || (typeof module === 'object' && typeof require === 'function' ? require('./inline-diff-renderer.js') : null);
 
   const NO_TR_ATTRS = [
@@ -177,14 +178,15 @@
       if (isFn(bridge.getLs) && !bridge.getLs(false)) return null;
       if (payload.uri && isClientSensitivePath(payload.uri)) return { ok: false, error: 'blocked_sensitive' };
       if (payload.uri && isFn(win?.__agPrismInlineDiffCall)) {
-        const chk = await requestCheckPath(payload.uri, payload.workspaceRoot || '');
+        const wsRoot = payload.workspaceRoot || (isFn(bridge.readWorkspaceRoot) ? bridge.readWorkspaceRoot() : '') || '';
+        const chk = await requestCheckPath(payload.uri, wsRoot);
         if (!chk?.ok || chk.sensitive === true || chk.allowed !== true) {
           return { ok: false, error: chk?.sensitive || chk?.code === 'blocked_sensitive' ? 'blocked_sensitive' : (chk?.code || 'blocked') };
         }
       }
       try {
         const raw = await bridge.callLs('getCodeActionDiff', { cascadeId: payload.cascadeId, stepIndex: payload.stepIndex });
-        const adapted = adaptDiffResponse(raw, MAX_CLIENT_LINES);
+        const adapted = adaptDiffResponse(raw, 0);
         if (adapted && adapted.lines.length > 0) {
           return { ok: true, mode: adapted.isNewFile ? 'new-file' : 'ls-step-diff', lines: adapted.lines, additions: adapted.additions, deletions: adapted.deletions, isNewFile: adapted.isNewFile, totalLines: adapted.totalLines, truncated: false, fileName: adapted.fileName || payload.fileName };
         }
@@ -194,7 +196,7 @@
 
     function findHostRow(badgeEl) {
       if (!badgeEl) return null;
-      const exp = cl(badgeEl, '[data-testid="tool-call-row"], [data-ag-tool-row="1"]');
+      const exp = cl(badgeEl, '[data-ag-tool-row="1"]');
       if (exp) return exp;
       let cur = badgeEl, spanHost = null;
       const cands = [];
@@ -241,7 +243,7 @@
       if (!badgeEl) return null;
       for (let d = 0, cur = badgeEl.parentElement; d < 4 && cur; d++, cur = cur.parentElement) {
         const tag = tagU(cur);
-        if (tag === 'BODY' || tag === 'MAIN' || (cur.classList?.contains?.('group') && cur.classList?.contains?.('w-full')) || ga(cur, 'data-testid') === 'tool-call-row') break;
+        if (tag === 'BODY' || tag === 'MAIN' || (cur.classList?.contains?.('group') && cur.classList?.contains?.('w-full')) || ga(cur, 'data-ag-tool-row') === '1') break;
         if (Array.from(cur.childNodes || []).some((n) => n?.nodeType === 3 && String(n.nodeValue || '').trim().length > 0)) continue;
         const kids = Array.from(cur.children || []).filter(isEl);
         if (kids.length === 2) {
@@ -307,6 +309,8 @@
       if (!b) return;
       for (const k of ['_agCloseTimer', '_agSettleTimer']) if (b[k]) { clearTimeout(b[k]); animTimers.delete(b[k]); b[k] = 0; }
       if (b._agFocusRaf) { try { win?.cancelAnimationFrame?.(b._agFocusRaf); } catch {} focusRafs.delete(b._agFocusRaf); b._agFocusRaf = 0; }
+      if (b._agOverflowRaf) { try { win?.cancelAnimationFrame?.(b._agOverflowRaf); } catch {} focusRafs.delete(b._agOverflowRaf); b._agOverflowRaf = 0; }
+      if (b._agRo) { try { b._agRo.disconnect?.(); } catch {} b._agRo = null; }
     }
 
     function toggleInlineDiffPreview(chipOrBadge, opts = null) {
@@ -346,17 +350,26 @@
 
       const stepStats = { additions: payload.additions || 0, deletions: payload.deletions || 0, isCreated: Boolean(payload.isCreated) };
       const openSb = () => { allowNative = true; try { badgeEl.click?.(); } finally { allowNative = false; } };
-      let curLines = [], curMode = '', curTotalStats = null, expanded = false, didFocus = false, initAnchor = null, softWrap = false;
+      let curLines = [], curMode = '', curTotalStats = null, expanded = false, expandedGaps = {}, didFocus = false, initAnchor = null, softWrap = false;
 
       const body = mk('div', P + 'body'), bodyWrap = mk('div', P + 'body-wrap', null, body);
+      const schedOverflow = () => {
+        if (isDead() || !bodyWrap?._agSyncOverflow) return;
+        const run = () => {
+          if (box._agOverflowRaf) { focusRafs.delete(box._agOverflowRaf); box._agOverflowRaf = 0; }
+          if (!isDead() && box.isConnected !== false) bodyWrap._agSyncOverflow();
+        };
+        if (isFn(win?.requestAnimationFrame)) { const rid = win.requestAnimationFrame(run); box._agOverflowRaf = rid; focusRafs.add(rid); }
+        else run();
+      };
       const bar = buildPrecisionTopBar(doc, tr, payload, {
         onToggleWrap: (btn) => {
           softWrap = !softWrap;
           if (softWrap) { sa(box, 'data-ag-diff-wrap', '1'); sa(btn, 'data-active', '1'); ra(bodyWrap, 'data-ag-diff-overflow'); }
-          else { ra(box, 'data-ag-diff-wrap'); ra(btn, 'data-active'); if (body.scrollWidth > body.clientWidth + 2) sa(bodyWrap, 'data-ag-diff-overflow', '1'); }
+          else { ra(box, 'data-ag-diff-wrap'); ra(btn, 'data-active'); schedOverflow(); }
         },
         onCopy: (btn) => {
-          const txt = curLines.filter((r) => r.kind === 'add' || r.kind === 'ctx').map((r) => r.text).join('\n');
+          const txt = curLines.filter((r) => r.kind === 'add' || r.kind === 'ctx').map((r) => (r.rawText !== undefined ? String(r.rawText) : String(r.text || ''))).join('\n');
           try { win?.navigator?.clipboard?.writeText?.(txt); } catch {}
           while (btn.firstChild) btn.removeChild(btn.firstChild);
           btn.appendChild(bar.mkSvg('check', 13)); sa(btn, 'title', tr('copied'));
@@ -371,6 +384,9 @@
       sa(box, 'data-ag-cs-inline-diff', '1');
       if (payload.uri) sa(box, 'data-ag-diff-uri', payload.uri);
       box._agDiffBadge = badgeEl; box._agDiffReqId = 0;
+      if (isFn(win?.ResizeObserver)) {
+        try { const ro = new win.ResizeObserver(() => schedOverflow()); ro.observe(body); box._agRo = ro; } catch {}
+      }
       openBoxes.add(box);
       getBasket();
 
@@ -385,10 +401,10 @@
         const calc = computeStatsAndNewFile(curLines, curTotalStats?.isNewFile || curMode === 'new-file' || payload.isCreated);
         const addN = curTotalStats?.additions ?? payload.additions ?? calc.added, delN = curTotalStats?.deletions ?? payload.deletions ?? calc.removed;
         const isNf = Boolean(curTotalStats?.isNewFile ?? (curMode === 'new-file' || calc.isNewFile));
-        bar.syncMeta(curTotalStats?.fileName || payload.fileName, addN, delN, isNf ? tr('newFileBadge') : curMode === 'ls-step-diff' ? tr('stepBadge') : '');
+        bar.syncMeta(curTotalStats?.fileName || payload.fileName, addN, delN, isNf ? tr('newFileBadge') : '');
         const scopeKey = payload.cascadeId ? 'c:' + payload.cascadeId : undefined;
-        const res = renderDiffBody({ doc, tr, getBasket, bodyEl: body, bodyWrap, cardEl: card, lines: curLines, stateKind: 'lines', metaMode: curMode, totalStats: { ...curTotalStats, isNewFile: isNf }, opts: { expanded, onExpandAll, onOpenSb: openSb, stepStats, uri: payload.uri, fileName: curTotalStats?.fileName || payload.fileName, scopeKey, boxEl: box } });
-        if (defer) initAnchor = res.focusAnchor; else schedFocus(res.focusAnchor);
+        const res = renderDiffBody({ doc, tr, getBasket, bodyEl: body, bodyWrap, cardEl: card, lines: curLines, stateKind: 'lines', metaMode: curMode, totalStats: { ...curTotalStats, isNewFile: isNf }, opts: { expanded, expandedGaps, onExpandGap: () => mut(() => draw(false)), onExpandAll, onOpenSb: openSb, stepStats, uri: payload.uri, fileName: curTotalStats?.fileName || payload.fileName, scopeKey, boxEl: box } });
+        if (defer) initAnchor = res.focusAnchor; else { schedFocus(res.focusAnchor); schedOverflow(); }
       };
 
       const onExpandAll = (btnEl) => {
@@ -397,7 +413,7 @@
           expanded = true;
           mut(() => {
             sa(box, 'data-ag-diff-expanded', '1');
-            const adapted = r?.ok ? adaptDiffResponse(r, MAX_CLIENT_LINES) : null;
+            const adapted = r?.ok ? adaptDiffResponse(r, 0) : null;
             if (adapted?.lines?.length) { curLines = adapted.lines; curMode = r.mode || adapted.mode || curMode; curTotalStats = { ...r, ...adapted }; }
             draw(false);
           });
@@ -412,7 +428,7 @@
       };
 
       const applyResp = (resp, defer) => {
-        const adapted = resp?.ok ? adaptDiffResponse(resp, MAX_CLIENT_LINES) : null;
+        const adapted = resp?.ok ? adaptDiffResponse(resp, 0) : null;
         if (adapted && adapted.lines.length > 0) {
           curLines = adapted.lines; curMode = resp.mode || adapted.mode || 'git-diff'; curTotalStats = { ...resp, ...adapted }; draw(defer);
         } else {
@@ -460,6 +476,7 @@
         rowEl.parentNode.insertBefore(box, rowEl.nextElementSibling || null);
         sa(badgeEl, AO, '1'); if (chipEl) sa(chipEl, AO, '1'); sa(rowEl, AH, '1');
       });
+      schedOverflow();
       if (initAnchor) schedFocus(initAnchor);
       if (allowAnim) schedSettle(box, true);
       stats.inlineDiffToggleCount++;
@@ -480,9 +497,9 @@
         if (ga(cur, 'data-testid') === 'diff-line-count') { hit = cur; break; }
         if (ga(cur, 'data-ag-diff-chip') === '1' || ga(cur, 'data-ag-diff-chip-file') === '1' || tagU(cur) === 'BUTTON') { const b = qs(cur, S_CNT); if (b) { hit = b; break; } }
       }
-      return (!hit || cl(hit, S_CHG) || !cl(hit, '[data-testid="conversation-view"],[data-testid="tool-call-row"],[data-ag-tool-row="1"],[data-ag-diff-chip="1"]')) ? null : hit;
+      return (!hit || cl(hit, S_CHG) || !cl(hit, '[data-testid="conversation-view"],[data-ag-tool-row="1"],[data-ag-diff-chip="1"],.flex-col')) ? null : hit;
     }
-    const findPrefetchRow = (badgeEl) => cl(badgeEl, '[data-testid="tool-call-row"], [data-ag-tool-row="1"], [data-ag-diff-chip="1"], button, [role="button"]') || badgeEl?.parentElement || null;
+    const findPrefetchRow = (badgeEl) => cl(badgeEl, '[data-ag-tool-row="1"], [data-ag-diff-chip="1"], button, [role="button"]') || badgeEl?.parentElement || null;
     const clearHover = () => { if (hoverTmr) { clearTimeout(hoverTmr); hoverTmr = 0; } };
 
     const onClick = (ev) => {
@@ -529,6 +546,7 @@
       for (const tid of animTimers) clearTimeout(tid); animTimers.clear();
       for (const rid of focusRafs) { try { win?.cancelAnimationFrame?.(rid); } catch {} } focusRafs.clear();
       clearHover(); if (syncTmr) { clearTimeout(syncTmr); syncTmr = 0; }
+      for (const b of openBoxes) clearBoxTimers(b);
       openBoxes.clear();
       if (basketUnsub) { try { basketUnsub(); } catch {} basketUnsub = null; }
       if (basketAcquired) { basketAcquired = false; try { (win?.__agPrismAnnotationBasket || G.__agPrismAnnotationBasket)?.release?.('inline-diff'); } catch {} }
