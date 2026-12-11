@@ -107,10 +107,12 @@
     relPath: ['M4 17l6-6-6-6', 'M12 19h8'],
     sidebarPanel: ['M4 4h16a1 1 0 0 1 1 1v14a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1V5a1 1 0 0 1 1-1z', 'M14 4v16'],
     editorCode: ['M12 20h9', 'M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z'],
+    scissors: ['M6 6a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M6 12a3 3 0 1 0 0 6 3 3 0 0 0 0-6z', 'M20 4L8.1 15.9', 'M14.5 14.5L20 20', 'M8.1 8.1L12 12'],
+    selectAll: ['M4 4h6v6H4z', 'M14 4h6v6h-6z', 'M4 14h6v6H4z', 'M14 14h6v6h-6z'],
   };
 
   const ICON_RULES = [
-    [/paste/i, 'clipboard'], [/copy/i, 'copy'], [/fork/i, 'git-fork'], [/diff/i, 'diff'], [/quote/i, 'quote'], [/btw/i, 'btw'],
+    [/cut/i, 'scissors'], [/selectall/i, 'selectAll'], [/paste/i, 'clipboard'], [/copy/i, 'copy'], [/fork/i, 'git-fork'], [/diff/i, 'diff'], [/quote/i, 'quote'], [/btw/i, 'btw'],
     [/capture/i, 'capture'], [/source/i, 'togglePreviewSource'], [/sidebar/i, 'sidebarPanel'], [/editor/i, 'editorCode'],
     [/reveal/i, 'revealFolder'], [/builtin|systembrowser/i, 'globe'],
     [/externalrun/i, 'play'], [/mention/i, 'atSign'], [/relpath/i, 'relPath'], [/external|openlink/i, 'openExternal'], [/toc/i, 'toc'],

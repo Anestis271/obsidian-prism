@@ -2206,3 +2206,31 @@ test('Round 5: HTML white-box & split/source mutual exclusion, Console Errors ba
   assert.equal(dataWrap.hidden, true, 'JSON treeWrap must hide in source mode');
   assert.equal(dataSrc.hidden, false, 'JSON sourcePane must show in source mode');
 });
+
+
+test('Round 7: sandbox bridge and workbench page forward non-right pointerdown & Escape as ag-prism-workbench-dismiss', async () => {
+  const srvSrc = fs.readFileSync(path.resolve(__dirname, '../vendor/omni-viewer/omni-server.mjs'), 'utf8');
+  assert.ok(srvSrc.includes('e.button!==2') && srvSrc.includes('ag-prism-sandbox-dismiss'), 'omni-server sandbox bridge must dismiss on non-right pointerdown and Escape');
+
+  const wbPage = renderWorkbenchHtml({
+    baseUrl: 'http://127.0.0.1:43199',
+    token: 'tok-r7-dismiss',
+    path: '/cfg/demo.html',
+    lang: 'en',
+    kind: 'html',
+    rawContent: '<p>hi</p>',
+  });
+  const wbEnv = bootRenderedWorkbenchInVm(wbPage);
+  await wbEnv.settle();
+  wbEnv.parentMessages.length = 0;
+
+  wbEnv.win.dispatchWindowEvent('pointerdown', { button: 2 });
+  assert.equal(wbEnv.parentMessages.some((m) => m.type === 'ag-prism-workbench-dismiss'), false, 'Right-click down must NOT self-dismiss menu');
+
+  wbEnv.win.dispatchWindowEvent('pointerdown', { button: 0 });
+  assert.equal(wbEnv.parentMessages.some((m) => m.type === 'ag-prism-workbench-dismiss'), true, 'Left pointerdown inside workbench must dismiss menu');
+
+  wbEnv.parentMessages.length = 0;
+  wbEnv.win.dispatchWindowEvent('keydown', { key: 'Escape' });
+  assert.equal(wbEnv.parentMessages.some((m) => m.type === 'ag-prism-workbench-dismiss'), true, 'Escape inside workbench must dismiss menu');
+});

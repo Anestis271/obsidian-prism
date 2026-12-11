@@ -2500,3 +2500,55 @@ test('Round 6: aux portal scopes inside [data-side-panel-focus-scope="true"] wit
     client.destroy();
   }
 });
+
+
+test('Round 7: omni client exports hitTestAtPoint and closes context menu on ag-prism-workbench-dismiss', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const strip = document.createElement('div');
+  strip.setAttribute('data-side-panel-strip', 'true');
+  const overflowBtn = document.createElement('button');
+  overflowBtn.setAttribute('data-testid', 'more-actions-overflow');
+  strip.appendChild(overflowBtn);
+  document.body.appendChild(strip);
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const shell = document.createElement('div');
+  shell.className = 'relative h-full w-full';
+  shell.setAttribute('data-side-panel-body', '1');
+  shell.getBoundingClientRect = () => ({ left: 500, top: 80, width: 700, height: 720, right: 1200, bottom: 800 });
+  const artView = document.createElement('div');
+  artView.setAttribute('data-testid', 'artifact-view');
+  shell.__reactFiber$host = { return: { memoizedProps: { fileUri: 'file:///C:/repo/demo.svg' } } };
+  shell.appendChild(artView);
+  auxSplit.appendChild(shell);
+  document.body.appendChild(auxSplit);
+
+  let closedCalls = 0;
+  window.__agPrismContextMenu = { close(force) { if (force) closedCalls++; } };
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    assert.equal(typeof client.hitTestAtPoint, 'function');
+    client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46809', token: 'tok_r7' });
+    await flushMicrotasks();
+
+    strip.querySelector('[data-testid="ag-omni-aux-toggle"]')?.click();
+    await flushMicrotasks();
+
+    const iframe = document.querySelector('[data-testid="ag-omni-aux-iframe"]');
+    assert.ok(iframe);
+    window.dispatchEvent({
+      type: 'message',
+      origin: 'http://127.0.0.1:46809',
+      source: iframe.contentWindow,
+      data: { type: 'ag-prism-workbench-dismiss' },
+    });
+    assert.equal(closedCalls, 1, 'ag-prism-workbench-dismiss must immediately close host context menu');
+  } finally {
+    client.destroy();
+  }
+});

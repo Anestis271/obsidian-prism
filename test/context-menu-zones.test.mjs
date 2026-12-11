@@ -139,7 +139,7 @@ function makeDoc() {
 }
 
 function loadZones(extra = {}) {
-  const sandbox = { console, setTimeout, clearTimeout, ...extra };
+  const sandbox = { console, setTimeout, clearTimeout, URL, ...extra };
   sandbox.globalThis = sandbox;
   sandbox.window = sandbox;
   vm.runInNewContext(fs.readFileSync(I18N_PATH, 'utf8'), sandbox);
@@ -641,7 +641,7 @@ test('8. Round 6 Module 3: restored flat file/link/diff menus, 11-locale keys, c
   const fileSpec = zones.buildMenuSpec(fileCtx, { doc, win: fakeWin, omni: fakeOmni });
   assert.equal(fileSpec.quickActions.length, 0);
   const fileIds = fileSpec.items.map((x) => (x.separator ? '---' : x.id));
-  assert.deepEqual([...fileIds], ['openInSidebar', 'openInEditor', 'openExternalRun', 'revealFolder', '---', 'copyFilePath', 'copyRelPath', 'mentionInChat']);
+  assert.deepEqual([...fileIds], ['openInSidebar', 'openExternalRun', 'revealFolder', '---', 'copyFilePath', 'copyRelPath', 'mentionInChat']);
 
   await fileSpec.items.find((x) => x.id === 'openInSidebar').run();
   await fileSpec.items.find((x) => x.id === 'openExternalRun').run();
@@ -660,8 +660,8 @@ test('8. Round 6 Module 3: restored flat file/link/diff menus, 11-locale keys, c
   assert.deepEqual([...linkSpec.items.map((x) => (x.separator ? '---' : x.id))], ['openInBuiltinBrowser', 'openInSystemBrowser', '---', 'copyLink', 'copyMarkdownLink']);
   await linkSpec.items.find((x) => x.id === 'openInBuiltinBrowser').run();
   await linkSpec.items.find((x) => x.id === 'copyMarkdownLink').run();
-  assert.ok(calls.some((c) => c[0] === 'builtin' && c[1] === 'https://openai.com'));
-  assert.ok(copied.includes('[OpenAI](https://openai.com)'));
+  assert.ok(calls.some((c) => c[0] === 'builtin' && (c[1] === 'https://openai.com/' || c[1] === 'https://openai.com')));
+  assert.ok(copied.some((s) => s === '[OpenAI](https://openai.com/)' || s === '[OpenAI](https://openai.com)'));
 
   // Zero sparkle fallback on all file-chip, diff-chip & web link action icons
   const stylesSb = { console };
@@ -681,5 +681,117 @@ test('8. Round 6 Module 3: restored flat file/link/diff menus, 11-locale keys, c
   for (const badHref of ['javascript:alert(1)', 'file:///C:/Windows/System32/cmd.exe', 'ms-settings:windowsupdate']) {
     const badAuxSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-link', href: badHref, target: root }, { doc, win: fakeWin, omni: fakeOmni });
     assert.equal(badAuxSpec.items.some((x) => x.id === 'openInBuiltinBrowser' || x.id === 'openInSystemBrowser' || x.id === 'openLink'), false, `must reject unsafe protocol: ${badHref}`);
+  }
+});
+
+test('9. Round 7: bare hitTestAtPoint routing, expanded FILE_SEL, composer Cut/SelectAll, conditional tab/image local paths & 0 sparkle', async () => {
+  const copied = [];
+  const hitCalls = [];
+  const fakeOmni = {
+    hitTestAtPoint: (x, y) => {
+      hitCalls.push([x, y]);
+      if (x === 55) return { kind: 'file', filePath: 'src/index.ts', lineStart: 12, rawText: 'src/index.ts:12' };
+      if (x === 88) return { kind: 'url', url: 'https://antigravity.dev', rawText: 'https://antigravity.dev' };
+      if (x === 99) return { kind: 'url', url: 'javascript:alert(1)', rawText: 'javascript:alert(1)' };
+      return null;
+    },
+    revealInFolder: () => true,
+  };
+  const zones = loadZones({ __agPrismOmni: fakeOmni });
+  const { doc, root } = makeDoc();
+  const conv = makeNode('div', { 'data-testid': 'conversation-view' });
+  const msg = makeNode('div', { 'data-testid': 'assistant-message' }, 'see src/index.ts:12 and https://antigravity.dev');
+  conv.appendChild(msg);
+  root.appendChild(conv);
+
+  // 1) Coordinate hit-testing on highlighted bare text
+  const filePtCtx = zones.detectContextZone(msg, '', { doc, clientX: 55, clientY: 120, omni: fakeOmni });
+  assert.equal(filePtCtx.kind, 'file-chip');
+  assert.equal(filePtCtx.uri, 'src/index.ts:12');
+  const urlPtCtx = zones.detectContextZone(msg, '', { doc, clientX: 88, clientY: 120, omni: fakeOmni });
+  assert.equal(urlPtCtx.kind, 'link');
+  assert.equal(urlPtCtx.href, 'https://antigravity.dev/');
+  const unsafePtCtx = zones.detectContextZone(msg, '', { doc, clientX: 99, clientY: 120, omni: fakeOmni });
+  assert.equal(unsafePtCtx.kind, 'message-bubble', 'Unsafe highlight URL must fall back safely');
+
+  // 2) Expanded FILE_SEL selectors
+  for (const attrs of [
+    { 'data-testid': 'user-message-document-chip', 'data-uri': 'file:///C:/doc/spec.md' },
+    { 'data-testid': 'artifact-card', 'data-path': 'C:/brain/plan.md' },
+    { href: 'vscode-file:///C:/repo/main.ts' },
+  ]) {
+    const node = makeNode(attrs.href ? 'a' : 'div', attrs, 'chip');
+    conv.appendChild(node);
+    assert.equal(zones.detectContextZone(node, '', { doc }).kind, 'file-chip');
+  }
+
+  // 3) Composer Cut (selection) + Select All (non-empty) & 11-locale selectAll
+  const i18nSb = { console };
+  i18nSb.globalThis = i18nSb; i18nSb.window = i18nSb;
+  vm.runInNewContext(fs.readFileSync(I18N_PATH, 'utf8'), i18nSb);
+  const i18n = i18nSb.__agPrismContextMenuI18n;
+  for (const loc of i18n.SUPPORTED_LOCALES) {
+    assert.ok(i18n.DICT[loc].selectAll && i18n.DICT[loc].selectAll !== 'selectAll', `missing ${loc}.selectAll`);
+    if (!['zh-CN', 'zh-TW', 'ja'].includes(loc)) {
+      assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(i18n.DICT[loc].selectAll), false, `CJK leak in ${loc}.selectAll`);
+    }
+  }
+  const fakeWin = { navigator: { clipboard: { writeText: async (s) => { copied.push(s); } } } };
+  const ta = makeNode('textarea', { value: 'hello world' });
+  ta.selectionStart = 6; ta.selectionEnd = 11;
+  ta.setSelectionRange = (a, b) => { ta.selectionStart = a; ta.selectionEnd = b; };
+  ta.focus = () => {};
+  const compSpec = zones.buildMenuSpec(
+    { zone: 'composer', kind: 'composer', editor: ta, hasSelection: true, hasText: true, selectedText: 'world', target: ta },
+    { doc, win: fakeWin }
+  );
+  assert.ok(compSpec.quickActions.some((q) => q.id === 'cutSelection'));
+  assert.equal(compSpec.items[0].id, 'selectAll');
+  compSpec.items.find((x) => x.id === 'selectAll').run();
+  assert.equal(ta.selectionStart, 0);
+  assert.equal(ta.selectionEnd, 11);
+  ta.selectionStart = 6; ta.selectionEnd = 11;
+  await compSpec.quickActions.find((q) => q.id === 'cutSelection').run();
+  assert.equal(ta.value, 'hello ');
+  assert.ok(copied.includes('world'));
+
+  // 4) Conditional aux-tab & image local-path actions
+  const tabWithPath = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-tab', tabId: 't1', tabTitle: 'a.html', filePath: 'C:/repo/a.html', target: root }, { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(tabWithPath.items.some((x) => x.id === 'revealFolder'), true);
+  assert.equal(tabWithPath.items.some((x) => x.id === 'copyFilePath'), true);
+  const tabNoPath = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-tab', tabId: 't2', tabTitle: 'Scratch', target: root }, { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(tabNoPath.items.some((x) => x.id === 'revealFolder'), false);
+  assert.equal(tabNoPath.items.some((x) => x.id === 'copyFilePath'), false);
+
+  const localImg = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-image', src: 'file:///C:/img/shot.png', target: root }, { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(localImg.items.some((x) => x.id === 'revealFolder'), true);
+  assert.equal(localImg.items.some((x) => x.id === 'copyFilePath'), true);
+  const remoteImg = zones.buildMenuSpec({ zone: 'conversation', kind: 'image', src: 'https://cdn.example.com/a.png', target: root }, { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(remoteImg.items.some((x) => x.id === 'revealFolder'), false);
+  const csrfImg = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-image', src: '/static/artifacts/foo.png?csrf=secret', target: root }, { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(csrfImg.items.some((x) => x.id === 'revealFolder' || x.id === 'copyFilePath'), false, 'must reject /static/artifacts/...?csrf= HTTP paths');
+
+  // Verify active aux-tab reads data-wb-path from .ag-omni-aux-layer[data-active-mode="workbench"]
+  const wbLayer = makeNode('div', { class: 'ag-omni-aux-layer', 'data-active-mode': 'workbench', 'data-wb-path': 'C:/repo/wb-tab.html' });
+  const activeTab = makeNode('button', { role: 'tab', 'data-tab-id': 't3', 'aria-selected': 'true' }, 'wb-tab.html');
+  const stripEl = makeNode('div', { 'data-side-panel-strip': '1' });
+  stripEl.appendChild(activeTab);
+  root.appendChild(stripEl);
+  root.appendChild(wbLayer);
+  const wbTabCtx = zones.detectContextZone(activeTab, '', { doc, win: fakeWin });
+  assert.equal(wbTabCtx.filePath, 'C:/repo/wb-tab.html');
+  const wbTabSpec = zones.buildMenuSpec(wbTabCtx, { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(wbTabSpec.items.some((x) => x.id === 'revealFolder'), true);
+  assert.equal(wbTabSpec.items.some((x) => x.id === 'copyFilePath'), true);
+
+  const stylesSb = { console };
+  stylesSb.globalThis = stylesSb; stylesSb.window = stylesSb;
+  vm.runInNewContext(fs.readFileSync(STYLES_PATH, 'utf8'), stylesSb);
+  const { ICONS, inferIcon } = { ICONS: stylesSb.__agPrismContextMenuIcons, inferIcon: stylesSb.__agPrismContextMenuInferIcon };
+  for (const spec of [compSpec, tabWithPath, localImg]) {
+    for (const item of [...spec.quickActions, ...spec.items].filter((x) => x && !x.separator)) {
+      if (['closeTab', 'closeOtherTabs', 'closeRightTabs', 'clearComposer', 'slashCommands'].includes(item.id)) continue;
+      assert.notEqual(inferIcon(item.id, item.icon, ICONS), 'sparkle', `unexpected sparkle fallback on ${item.id}`);
+    }
   }
 });

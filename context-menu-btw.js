@@ -282,7 +282,7 @@ lPos = { left, top, width: w, height: h, flipX, flipY }; tOpen(true); safe(() =>
 const onCtx = (ev) => safe(() => {
 if (dead || !enabled || !ev || ev.shiftKey === true || ev.defaultPrevented) return;
 const el = toEl(ev.target); if (!el) return;
-const zm = zMod(), ctx = zm?.detectContextZone ? zm.detectContextZone(el, getSel(), { doc, win }) : null;
+const zm = zMod(), ctx = zm?.detectContextZone ? zm.detectContextZone(el, getSel(), { doc, win, clientX: ev.clientX, clientY: ev.clientY }) : null;
   if (zm?.detectContextZone ? !ctx : (!el.closest?.(CONV) || el.isContentEditable === true)) return;
   ev.preventDefault?.(); ev.stopImmediatePropagation?.(); ev.stopPropagation?.();
   openAt(ev.clientX, ev.clientY, ctx ? { target: el, ctx, selectedText: ctx.selectedText } : { target: el });

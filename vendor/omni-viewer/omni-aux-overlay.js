@@ -515,6 +515,7 @@
         layer.className = 'ag-omni-aux-layer';
         layer.setAttribute('data-testid', 'ag-omni-aux-layer');
         layer.setAttribute('data-ag-prism-omni-owned', '1');
+        if (filePath) layer.setAttribute('data-wb-path', filePath);
         if (layer.style) {
           layer.style.position = portal?.getAttribute?.('data-ag-prism-aux-portal') === '1' ? 'absolute' : 'fixed';
           layer.style.display = 'flex';

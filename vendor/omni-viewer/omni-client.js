@@ -1403,6 +1403,10 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         }
       }
       if (!matchedRec) return;
+      if (ev.data.type === 'ag-prism-workbench-dismiss') {
+        try { (W?.__agPrismContextMenu || G.__agPrismContextMenu)?.close?.(true); } catch (_) {}
+        return;
+      }
       if (ev.data.type === 'ag-prism-workbench-ready') {
         matchedRec.iframe.setAttribute('data-wb-ready', '1');
         matchedRec.annotatable = Boolean(ev.data.canAnnotate);
@@ -2124,11 +2128,26 @@ broadcastThemeAndLocaleSync();
       };
     }
 
+    function hitTestAtPoint(x, y) {
+      if (!enabled) return null;
+      const hit = hitTestHighlightedToken(x, y);
+      if (!hit) return null;
+      return {
+        kind: hit.kind === 'url' ? 'url' : 'file',
+        filePath: hit.filePath || '',
+        lineStart: hit.lineStart || null,
+        lineEnd: hit.lineEnd || null,
+        url: hit.url || '',
+        rawText: hit.text || '',
+      };
+    }
+
     return {
       version: VERSION,
       sync,
       openUrl,
       openFile,
+      hitTestAtPoint,
       openInHostNativeBrowserTab,
       openInBuiltinBrowser: openInHostNativeBrowserTab,
       openExternal: openExternalTarget,

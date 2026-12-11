@@ -12,7 +12,7 @@
   const AUX_BODY = '[data-side-panel-body], [data-side-panel-focus-scope="true"]';
   const CONV_BOX = '[data-testid="conversation-view"], [data-testid="autoscroll-viewport"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"], [data-testid="side-question-tab-conversation"], .ag-prism-codex-flow';
   const DIFF_SEL = '[data-ag-diff-chip="1"], [data-ag-diff-uri], [data-testid="diff-line-count"], .ag-prism-codex-diff-chip, [data-testid="view-file-step"][data-uri]';
-  const FILE_SEL = '[data-testid="entity-pill"], .ag-prism-thought-file-pill, .inline-pill[data-uri], .inline-pill[data-path], .ag-omni-pill[data-omni-kind="path"], .ag-omni-autolink[data-omni-path], [data-omni-file], [data-omni-path], a[href^="file://"], a[data-uri], [data-testid="attached-context-pill"]';
+  const FILE_SEL = '[data-testid="entity-pill"], .ag-prism-thought-file-pill, .inline-pill[data-uri], .inline-pill[data-path], .ag-omni-pill[data-omni-kind="path"], .ag-omni-autolink[data-omni-path], [data-omni-file], [data-omni-path], a[href^="file:"], a[href^="vscode-file:"], a[href^="antigravity-ide://file"], a[data-uri], [data-testid="attached-context-pill"], [data-testid="user-message-document-chip"], [data-testid="artifact-card"], [data-testid="bubble-artifact-card"], [data-testid="artifact-row"]';
   const LINK_SEL = 'a[href^="http://"], a[href^="https://"], .ag-omni-pill[data-omni-kind="url"], .ag-omni-autolink[data-omni-url]';
   const MSG_SEL = '[data-testid="user-message-bubble"], [data-testid="user-message"], [data-testid="assistant-message"], [data-testid="planner-response-text"], [data-message-id], [data-turn-index], .agy-user-bubble';
   const TURN_SEL = '[data-turn-index], [data-step-index], [data-message-id], [data-testid="user-message-bubble"], [data-testid="assistant-message"], [data-testid="planner-response-text"], .ag-prism-codex-turn';
@@ -71,9 +71,9 @@
 
   function readFileRef(el) {
     if (!el || typeof el.getAttribute !== 'function') return '';
-    for (const a of ['data-omni-file', 'data-omni-path', 'data-ag-diff-uri', 'data-uri', 'data-file-path', 'data-path', 'href', 'title']) {
+    for (const a of ['data-omni-file', 'data-omni-path', 'data-ag-diff-uri', 'data-uri', 'data-file-path', 'data-path', 'data-href', 'href', 'title']) {
       const v = str(el.getAttribute(a));
-      if (v && (a === 'data-omni-file' || a === 'data-omni-path' || v.startsWith('file://') || v.includes('/') || v.includes('\\'))) return v;
+      if (v && (a === 'data-omni-file' || a === 'data-omni-path' || /^(?:file|vscode-file|antigravity-ide):/i.test(v) || v.includes('/') || v.includes('\\'))) return v;
     }
     return '';
   }
@@ -169,12 +169,10 @@
     const strip = target.closest?.(AUX_STRIP);
     if (strip) {
       const tab = target.closest?.(AUX_TAB);
-      return {
-        zone: 'aux', kind: tab ? 'aux-tab' : 'aux-strip', target, stripEl: strip, tabEl: tab || null,
-        tabId: str(tab?.getAttribute?.('data-tab-id') || tab?.getAttribute?.('id')),
-        tabTitle: str(tab?.getAttribute?.('title') || tab?.getAttribute?.('aria-label') || tab?.textContent),
-        selectedText, ...meta,
-      };
+      const actMod = win?.__agPrismContextMenuActions || G.__agPrismContextMenuActions;
+      const tabCtx = { zone: 'aux', kind: tab ? 'aux-tab' : 'aux-strip', target, stripEl: strip, tabEl: tab || null, tabId: str(tab?.getAttribute?.('data-tab-id') || tab?.getAttribute?.('id')), tabTitle: str(tab?.getAttribute?.('title') || tab?.getAttribute?.('aria-label') || tab?.textContent), filePath: readFileRef(tab) || '', selectedText, ...meta };
+      if (tab && actMod?.resolveLocalPath) tabCtx.filePath = actMod.resolveLocalPath(tabCtx, win, doc) || tabCtx.filePath;
+      return tabCtx;
     }
 
     const auxBody = target.closest?.(AUX_BODY);
@@ -208,6 +206,18 @@
       const rawUrl = str(linkEl.getAttribute?.('data-omni-url') || linkEl.getAttribute?.('href'));
       const okUrl = actMod?.safeHttpUrl ? actMod.safeHttpUrl(rawUrl) : (/^https?:\/\/\S/i.test(rawUrl) ? rawUrl : '');
       if (okUrl) return { zone: 'conversation', kind: 'link', target, node: linkEl, selectedText, href: okUrl, label: str(linkEl.textContent), ...meta };
+    }
+    if (Number.isFinite(env.clientX) && Number.isFinite(env.clientY)) {
+      const omni = env.omni || win?.__agPrismOmni || G.__agPrismOmni;
+      const hit = typeof omni?.hitTestAtPoint === 'function' ? omni.hitTestAtPoint(env.clientX, env.clientY) : null;
+      if (hit?.kind === 'file' && hit.filePath) {
+        return { zone: 'conversation', kind: 'file-chip', target, node: target, selectedText, uri: hit.filePath + (hit.lineStart ? ':' + hit.lineStart : ''), rawUri: '', label: hit.rawText || hit.filePath, ...meta };
+      }
+      if (hit?.kind === 'url' && hit.url) {
+        const actMod = win?.__agPrismContextMenuActions || G.__agPrismContextMenuActions;
+        const okUrl = actMod?.safeHttpUrl ? actMod.safeHttpUrl(hit.url) : (/^https?:\/\/\S/i.test(hit.url) ? hit.url : '');
+        if (okUrl) return { zone: 'conversation', kind: 'link', target, node: target, selectedText, href: okUrl, label: hit.rawText || okUrl, ...meta };
+      }
     }
     const thumbEl = target.closest?.('.ag-cf-thumb, .ag-prism-codex-gallery-item, .ag-prism-codex-gallery-card');
     const imgEl = target.tagName === 'IMG' ? target : thumbEl?.querySelector?.('img') || null;
@@ -355,13 +365,6 @@
     return pastePlainIntoComposer(ed, quote, env);
   }
 
-  function openImageInLightbox(ctx, doc, win, share, portal, lang) {
-    if (ctx.thumbNode) { ctx.thumbNode.click?.(); return true; }
-    const lb = win?.__agPrismGalleryLightbox || G.__agPrismGalleryLightbox;
-    if (typeof lb?.openSingle === 'function' && lb.openSingle({ src: ctx.src, alt: ctx.alt, node: ctx.node, doc, win })) return true;
-    return Boolean(share?.openImageLightboxFallback?.({ src: ctx.src, alt: ctx.alt, doc, win, portal, lang }));
-  }
-
   async function writeClipboard(win, text) { try { await win?.navigator?.clipboard?.writeText?.(String(text || '')); return true; } catch { return false; } }
   async function copyWithToast(win, text, env, okMsg, failMsg) {
     const val = String(text || '');
@@ -369,40 +372,6 @@
     const ok = await writeClipboard(win, val);
     env?.onToast?.(ok ? okMsg : (failMsg || 'Copy failed'), ok ? 'ok' : 'warn');
     return ok;
-  }
-
-  function resolveAuxMarkdown(ctx, artApi) {
-    const raw = str(ctx?.markdownText);
-    if (raw) return raw;
-    if (typeof artApi?.extractMarkdown === 'function') {
-      const md = str(artApi.extractMarkdown(ctx?.bodyEl));
-      if (md) return md;
-    }
-    return str(ctx?.previewText);
-  }
-
-  function resolveAuxFilename(ctx, artApi) {
-    const fromPath = ctx?.filePath ? String(ctx.filePath).split(/[\\/]/).pop() : '';
-    const base = str(ctx?.tabTitle) || str(artApi?.getTitle?.()) || fromPath || 'document';
-    const clean = base.replace(/[\\/:*?"<>|]+/g, '_').replace(/\.+$/, '') || 'document';
-    return /\.mdx?$/i.test(clean) ? clean : `${clean}.md`;
-  }
-
-  async function exportAuxMarkdownFile(ctx, env, doc, win, t, share, artApi) {
-    const md = resolveAuxMarkdown(ctx, artApi);
-    if (!md) { env?.onToast?.(t('copyFailedToast'), 'warn'); return { ok: false }; }
-    const filename = resolveAuxFilename(ctx, artApi);
-    let res = null;
-    if (typeof share?.saveCodeBlockToFile === 'function') {
-      res = await share.saveCodeBlockToFile(md, { lang: 'markdown', ext: 'md', filename, doc, win });
-      if (res?.cancelled) return res;
-    }
-    if (!res?.ok) {
-      const ok = await writeClipboard(win, md);
-      if (!ok) { env?.onToast?.(t('copyFailedToast'), 'warn'); return { ok: false }; }
-    }
-    env?.onToast?.(t('exportMdFileToast'), 'ok');
-    return { ok: true, filename };
   }
 
   function buildMenuSpec(ctx, env = {}) {
@@ -416,7 +385,7 @@
     const btwTrigger = env.triggerBtw || win?.__agPrismContextMenuBtw?.triggerBtw || (() => {});
     const artApi = win?.__agPrismArtifactPolish || G.__agPrismArtifactPolish || null;
     const actMod = win?.__agPrismContextMenuActions || G.__agPrismContextMenuActions || null;
-    const actDeps = { doc, win, env, t, copyWithToast, quoteToComposer, openTurnAllDiffs };
+    const actDeps = { doc, win, env, t, copyWithToast, quoteToComposer, openTurnAllDiffs, draftDom: getDraftDom(win, env), strictFocus: getStrictFocus(win, env) };
     const copyPayload = ctx.selectedText || ctx.codeText || ctx.uri || ctx.filePath || ctx.href || ctx.messageText || ctx.tabTitle || ctx.title || ctx.previewText || '';
     const forkItem = makeForkItem(ctx, doc, win, lang, env);
     const qa = [];
@@ -448,8 +417,9 @@
         items.push(
           { id: 'copyImage', icon: 'copy', label: t('copyImage'), run: () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang, onToast: env.onToast }) },
           { id: 'saveImage', icon: 'save', label: t('saveImage'), run: () => share?.saveImageToFile?.(ctx.node, ctx.src, ctx.alt, { doc, win, lang, onToast: env.onToast }) },
-          { id: 'openImageLightbox', icon: 'eye', label: t('openImageLightbox'), run: () => openImageInLightbox(ctx, doc, win, share, portal, lang) }
+          { id: 'openImageLightbox', icon: 'eye', label: t('openImageLightbox'), run: () => actMod?.openImageInLightbox?.(ctx, doc, win, share, portal, lang) }
         );
+        actMod?.appendLocalFileActions?.(items, ctx, actDeps);
       } else if (ctx.kind === 'code-block') {
         items.push(
           { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.codeText, env, doc) },
@@ -506,7 +476,11 @@
         if (s) pastePlainIntoComposer(ed, s, env);
       };
       qa.push({ id: 'pastePlain', icon: 'clipboard', label: t('railPaste'), run: pasteFromClip });
-      if (ctx.hasSelection) qa.push({ id: 'copySelection', icon: 'copy', label: t('railCopy'), run: () => writeClipboard(win, ctx.selectedText) });
+      if (ctx.hasSelection) {
+        qa.push({ id: 'copySelection', icon: 'copy', label: t('railCopy'), run: () => writeClipboard(win, ctx.selectedText) });
+        qa.push({ id: 'cutSelection', icon: 'scissors', label: t('cutSelection'), run: () => actMod?.cutComposerSelection?.(ctx, actDeps) });
+      }
+      if (ctx.hasText) items.push({ id: 'selectAll', icon: 'selectAll', label: t('selectAll'), run: () => actMod?.selectAllComposer?.(ctx, actDeps) });
       items.push(
         {
           id: 'clearComposer', label: t('clearComposer'), disabled: !ctx.hasText,
@@ -528,98 +502,10 @@
         }
       );
     } else if (ctx.zone === 'aux') {
-      const auxAct = env.onAuxAction || win?.__agPrismOmni?.handleAuxAction;
-      const maxPaneLabel = str(doc?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.getAttribute?.('aria-label'));
-      const isFullscreen = Boolean(ctx.isFullscreen || doc?.querySelector?.('.agy-sheet[data-side-panel-maximized="true"]') || /\brestore\b|退出全屏|还原/i.test(maxPaneLabel));
-      const fsLabel = isFullscreen ? t('exitFullscreen') : t('enterFullscreen');
-      const fsIcon = isFullscreen ? 'exitFullscreen' : 'maximize';
-      const runFullscreen = () => { if (auxAct?.('toggle-fullscreen', ctx)) return true; doc?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.click?.(); return true; };
-      const wbHasPath = Boolean(ctx.isWorkspaceFile || (ctx.filePath && !ctx.isArtifact));
-      const canWidth = ctx.isWorkbenchMd ? Boolean(ctx.canToggleWidth) : Boolean(artApi?.canToggleWidth?.());
-      const widthMode = ctx.isWorkbenchMd ? (ctx.widthMode || 'centered') : (artApi?.getWidthMode?.() || 'centered');
-
-      const runCapture = () => (win?.__agPrismSideStage || G.__agPrismSideStage)?.startCapture?.();
-      if (ctx.kind === 'aux-tab' || ctx.kind === 'aux-strip') {
-        qa.push(
-          { id: 'copy', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.tabTitle || copyPayload, env, t('copied'), t('copyFailedToast')) },
-          { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen }
-        );
-        items.push(
-          { id: 'closeTab', label: t('closeTab'), run: () => auxAct?.('close', ctx) },
-          { id: 'closeOtherTabs', label: t('closeOtherTabs'), run: () => auxAct?.('close-others', ctx) },
-          { id: 'closeRightTabs', label: t('closeRightTabs'), run: () => auxAct?.('close-right', ctx) }
-        );
-      } else if (ctx.kind === 'aux-image') {
-        qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
-        items.push(
-          { id: 'copyImage', icon: 'copy', label: t('copyImage'), run: () => share?.copyImageToClipboard?.(ctx.node, ctx.src, { doc, win, lang, onToast: env.onToast }) },
-          { id: 'saveImage', icon: 'save', label: t('saveImage'), run: () => share?.saveImageToFile?.(ctx.node, ctx.src, ctx.alt, { doc, win, lang, onToast: env.onToast }) },
-          { id: 'openImageLightbox', icon: 'eye', label: t('openImageLightbox'), run: () => openImageInLightbox(ctx, doc, win, share, portal, lang) },
-          { id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }
-        );
-      } else if (ctx.kind === 'aux-link' && ctx.href) {
-        if (actMod?.buildWebLinkFlatMenu) items.push(...actMod.buildWebLinkFlatMenu(ctx, actDeps));
-        else {
-          qa.push({ id: 'copyLink', icon: 'copy', label: t('copyLink'), run: () => copyWithToast(win, ctx.href, env, t('copied'), t('copyFailedToast')) }, { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
-          items.push({ id: 'openLink', icon: 'openExternal', label: t('openLink'), run: () => (auxAct ? auxAct('open-link', ctx) : win?.open?.(ctx.href, '_blank', 'noopener,noreferrer')) });
-        }
-      } else if (ctx.kind === 'aux-code' && ctx.codeText) {
-        qa.push(
-          { id: 'copyCode', icon: 'copy', label: t('copyCode'), run: () => copyWithToast(win, ctx.codeText, env, t('copied'), t('copyFailedToast')) },
-          { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen }
-        );
-        items.push(
-          { id: 'quoteReply', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.codeText, env, doc) },
-          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText || ctx.codeText, ctx.target) },
-          { id: 'saveCodeBlock', icon: 'save', label: t('saveCodeBlock'), run: () => share?.saveCodeBlockToFile?.(ctx.codeText, { lang: ctx.codeLang, doc, win }) },
-          {
-            id: 'diffWithClipboard', icon: 'diff', label: t('diffWithClipboard'),
-            run: async () => {
-              let clipText = '';
-              try { clipText = String((await win?.navigator?.clipboard?.readText?.()) || ''); } catch {}
-              return share?.openClipboardDiffModal?.({ doc, win, portal, codeText: ctx.codeText, clipText, lang, onToast: env.onToast });
-            },
-          }
-        );
-      } else if (ctx.selectedText) {
-        qa.push({ id: 'copySelection', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) });
-        if (canWidth) {
-          qa.push({ id: 'widthToggle', icon: 'widthToggle', label: widthMode === 'full' ? t('narrowPreview') : t('widenPreview'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()) });
-        }
-        qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
-        items.push(
-          { id: 'quoteReply', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.selectedText, env, doc) },
-          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText, ctx.target) },
-          { id: 'copyMarkdown', icon: 'markdown', label: t('railCopyMd'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) }
-        );
-      } else if (ctx.isCanvasMode && (ctx.workbenchKind === 'html' || ctx.workbenchKind === 'svg' || ctx.workbenchKind === 'image')) {
-        items.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture });
-        if (ctx.workbenchKind !== 'image') items.push({ id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) });
-        if (ctx.workbenchKind === 'html') items.push({ id: 'reloadWb', icon: 'refresh', label: t('reloadWb'), run: () => auxAct?.('reload', ctx) });
-        else items.push({ id: 'copyText', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.markdownText || ctx.tabTitle || copyPayload, env, t('copied'), t('copyFailedToast')) });
-        if (wbHasPath) items.push({ id: 'openExternal', icon: 'openExternal', label: t('openExternal'), run: () => auxAct?.('open-external', ctx) });
-      } else {
-        const isMd = !ctx.workbenchKind || ctx.workbenchKind === 'markdown';
-        qa.push({ id: 'copyFullMarkdown', icon: 'copy', label: isMd ? t('copyFullMarkdown') : t('railCopy'), run: () => copyWithToast(win, resolveAuxMarkdown(ctx, artApi) || copyPayload, env, t('copied'), t('copyFailedToast')) });
-        if (canWidth) qa.push({ id: 'widthToggle', icon: 'widthToggle', label: widthMode === 'full' ? t('narrowPreview') : t('widenPreview'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-width', ctx) : artApi?.toggleWidth?.()) });
-        qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
-        if (isMd) {
-          items.push(
-            { id: 'exportMarkdown', icon: 'exportMd', label: t('exportMdFile'), run: () => exportAuxMarkdownFile(ctx, env, doc, win, t, share, artApi) },
-            { id: 'openToc', icon: 'toc', label: t('openToc'), run: () => (ctx.isWorkbenchMd ? auxAct?.('toggle-toc', ctx) : artApi?.toggleToc?.()) },
-            { id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }
-          );
-        }
-        if (wbHasPath) {
-          items.push(
-            { id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) },
-            { id: 'openExternal', icon: 'openExternal', label: t('openExternal'), run: () => auxAct?.('open-external', ctx) }
-          );
-        }
-      }
+      actMod?.buildAuxZoneMenu?.(ctx, qa, items, { ...actDeps, share, portal, btwTrigger, artApi, copyPayload, writeClipboard, lang });
     }
 
-    const quickActions = qa.slice(0, 4), qaSet = new Set(quickActions.map((q) => q.id)), maxItems = isFlatKind && !quickActions.length ? 8 : 5;
+    const quickActions = qa.slice(0, 4), qaSet = new Set(quickActions.map((q) => q.id)), maxItems = isFlatKind && !quickActions.length ? 8 : (ctx.kind === 'aux-image' ? 6 : 5);
     const boundedItems = items.reduce((acc, it) => {
       if (!it) return acc;
       const n = acc.filter((x) => !x.separator).length;
