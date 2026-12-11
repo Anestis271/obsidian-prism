@@ -46,8 +46,8 @@
     if (!s) return '';
     if (/^(?:file|vscode-file|antigravity-ide):/i.test(s)) {
       s = s.replace(/^(?:file|vscode-file|antigravity-ide):\/\/(?:file\/)?/i, '');
-      if (/^\/[A-Za-z]:/.test(s)) s = s.slice(1);
       try { s = decodeURIComponent(s); } catch {}
+      if (/^\/[A-Za-z]:/.test(s)) s = s.slice(1);
     }
     return s.split(/[?#]/)[0];
   }
@@ -166,23 +166,24 @@
       const out = [];
       if (!isObj(meta)) return out;
       const wsRoot = isStr(meta.workspaceRoot) ? meta.workspaceRoot : '';
+      const cid = isStr(meta.cascadeId) ? meta.cascadeId : '';
       for (const k of ['absolutePathUri', 'uri', 'filePath', 'path', 'screenshotUri', 'screenshotPath']) {
-        if (isLocalImagePath(meta[k])) out.push({ kind: 'path', path: normalizePathUri(meta[k]), workspaceRoot: wsRoot });
+        if (isLocalImagePath(meta[k])) out.push({ kind: 'path', path: normalizePathUri(meta[k]), workspaceRoot: wsRoot, cascadeId: cid });
       }
       if (Array.isArray(meta.uris)) {
-        for (const u of meta.uris) if (isLocalImagePath(u)) out.push({ kind: 'path', path: normalizePathUri(u), workspaceRoot: wsRoot });
+        for (const u of meta.uris) if (isLocalImagePath(u)) out.push({ kind: 'path', path: normalizePathUri(u), workspaceRoot: wsRoot, cascadeId: cid });
       }
       if (Array.isArray(meta.media)) {
         for (const m of meta.media) {
           if (!isObj(m)) continue;
-          if (isLocalImagePath(m.uri)) out.push({ kind: 'path', path: normalizePathUri(m.uri), workspaceRoot: wsRoot });
+          if (isLocalImagePath(m.uri)) out.push({ kind: 'path', path: normalizePathUri(m.uri), workspaceRoot: wsRoot, cascadeId: cid });
           else if (isStr(m.data) && m.data.length > 16) out.push({ kind: 'inline', mimeType: String(m.mimeType || 'image/png'), data: m.data, name: safeBasename(m.uri || 'generated.png') });
         }
       }
       const gm = meta.generatedMedia;
       if (isObj(gm)) {
-        if (isLocalImagePath(gm.uri)) out.push({ kind: 'path', path: normalizePathUri(gm.uri), workspaceRoot: wsRoot });
-        if (Array.isArray(gm.uris)) for (const u of gm.uris) if (isLocalImagePath(u)) out.push({ kind: 'path', path: normalizePathUri(u), workspaceRoot: wsRoot });
+        if (isLocalImagePath(gm.uri)) out.push({ kind: 'path', path: normalizePathUri(gm.uri), workspaceRoot: wsRoot, cascadeId: cid });
+        if (Array.isArray(gm.uris)) for (const u of gm.uris) if (isLocalImagePath(u)) out.push({ kind: 'path', path: normalizePathUri(u), workspaceRoot: wsRoot, cascadeId: cid });
       }
       const inl = meta.inlineData || gm?.inlineData;
       if (isObj(inl) && isStr(inl.data) && inl.data.length > 16) {
@@ -206,16 +207,18 @@
       if (!turnEl || !isFn(turnEl.querySelectorAll)) return [];
       const items = [], seen = new Set();
       const addUniq = (key, entry) => { if (key && !seen.has(key)) { seen.add(key); items.push(entry); } };
-      const addLocalPath = (rawPath, wsRoot, sourceEl) => {
+      const bridge = win?.__agPrismHostLsBridge;
+      let turnCid = '';
+      try { turnCid = String(bridge?.readTurnMeta?.(turnEl)?.cascadeId || '').trim(); } catch {}
+      const fallbackWs = resolveFallbackWsRoot(turnEl);
+      const addLocalPath = (rawPath, wsRoot, sourceEl, itemCid) => {
         if (!isLocalImagePath(rawPath)) return;
         let p = normalizePathUri(rawPath);
         if (!/^(?:[A-Za-z]:[\\/]|\/)/.test(p) && win?.__agPrismOmni?.resolvePath) {
           try { const r = win.__agPrismOmni.resolvePath(p); if (r?.filePath) p = r.filePath; } catch {}
         }
-        addUniq('p:' + canonPathKey(p), { kind: 'path', path: p, workspaceRoot: wsRoot || '', displayName: safeBasename(p), isSvg: SVG_EXT_RE.test(p), sourceEl });
+        addUniq('p:' + canonPathKey(p), { kind: 'path', path: p, workspaceRoot: wsRoot || '', cascadeId: itemCid || turnCid || '', displayName: safeBasename(p), isSvg: SVG_EXT_RE.test(p), sourceEl });
       };
-      const bridge = win?.__agPrismHostLsBridge;
-      const fallbackWs = resolveFallbackWsRoot(turnEl);
       const stepSel = '[data-testid="view-file-step"],[data-testid="tool-call-row"],[data-ag-tool-row="1"],[data-testid="entity-pill"],button.inline-pill,.inline-pill[data-uri],.inline-pill[title],a[href]';
       const stepNodes = turnEl.querySelectorAll(stepSel);
       for (let i = 0; i < stepNodes.length; i++) {
@@ -225,16 +228,18 @@
           const href = String(el.getAttribute?.('href') || '');
           if (!/^(?:file|vscode-file|antigravity-ide):/i.test(href)) continue;
         }
+        let stepCid = turnCid;
         if (bridge && isFn(bridge.readStepMeta)) {
           let meta = null;
           try { meta = bridge.readStepMeta(el); } catch {}
+          if (isStr(meta?.cascadeId) && meta.cascadeId) stepCid = meta.cascadeId;
           for (const c of extractMetaCandidates(meta)) {
-            if (c.kind === 'path') addLocalPath(c.path, c.workspaceRoot || fallbackWs, el);
+            if (c.kind === 'path') addLocalPath(c.path, c.workspaceRoot || fallbackWs, el, c.cascadeId || stepCid);
             else addUniq('inl:' + c.data.slice(0, 32) + ':' + c.data.length, { kind: 'inline', mimeType: c.mimeType, data: c.data, displayName: safeBasename(c.name), isSvg: /svg/i.test(c.mimeType), sourceEl: el });
           }
         }
         const rawUri = el.getAttribute?.('data-uri') || el.getAttribute?.('data-path') || el.getAttribute?.('href') || el.getAttribute?.('title') || '';
-        addLocalPath(rawUri, fallbackWs, el);
+        addLocalPath(rawUri, fallbackWs, el, stepCid);
       }
       const proseNodes = turnEl.querySelectorAll('[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="worked-for-collapsible"],[data-testid="tool-group-collapsible"]');
       for (let i = 0; i < proseNodes.length; i++) {
@@ -245,7 +250,7 @@
         BARE_IMG_RE.lastIndex = 0;
         let m;
         while ((m = BARE_IMG_RE.exec(txt)) !== null) {
-          addLocalPath(m[0], fallbackWs, box);
+          addLocalPath(m[0], fallbackWs, box, turnCid);
         }
       }
       const imgs = turnEl.querySelectorAll('img');
@@ -312,10 +317,11 @@
         item.hydrated = true;
         return item;
       }
-      const cacheKey = cascadeId + '|' + item.path;
+      const effCid = item.cascadeId || cascadeId || '';
+      const cacheKey = effCid + '|' + item.path;
       const hit = mediaCache.get(cacheKey);
       if (hit) { Object.assign(item, { mediaId: hit.mediaId, fullUrl: hit.url, thumbUrl: hit.thumbUrl || hit.url, isSvg: hit.isSvg, hydrated: true }); return item; }
-      const rpcReq = { action: 'register', paths: [item.path], cascadeId };
+      const rpcReq = { action: 'register', paths: [item.path], cascadeId: effCid };
       const wsRoot = item.workspaceRoot || resolveFallbackWsRoot(item.sourceEl);
       if (wsRoot) rpcReq.workspaceRoot = wsRoot;
       const resp = await callMediaRpc(rpcReq);

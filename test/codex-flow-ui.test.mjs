@@ -234,8 +234,8 @@ test('M1 Turn Discovery & Legacy Fold Retirement: ignores 6px nav dots, unwraps 
   assert.equal(doc.documentElement.getAttribute('data-ag-cs-codex-flow'), null);
 });
 
-test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, dedupes Windows/URI, basename pill & lightbox actions', async () => {
-  const { doc, win, makeEl } = createTestEnv();
+test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, dedupes %3A/Windows/URI, prefers meta cascadeId, basename pill & lightbox actions', async () => {
+  const { doc, win, makeEl, rpcCalls } = createTestEnv();
   doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
   const openedFiles = [];
   const revealedFiles = [];
@@ -243,6 +243,15 @@ test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, 
     getState: () => ({ workspaceRoot: 'C:\\secret-proj' }),
     openFile: (uri) => openedFiles.push(uri),
     revealInFolder: (uri) => revealedFiles.push(uri),
+  };
+  win.__agPrismHostLsBridge = {
+    readCascadeId: () => '00000000-0000-0000-0000-000000000001',
+    readStepMeta: (el) => el.getAttribute('data-uri') ? {
+      uri: el.getAttribute('data-uri'),
+      uris: ['file:///C:/secret-proj/shot_a.png', 'c:\\secret-proj\\shot_a.png'],
+      cascadeId: '3ab83682-35d0-4279-a936-da9324330dda',
+      workspaceRoot: null,
+    } : null,
   };
 
   const turn = makeEl('div');
@@ -257,10 +266,10 @@ test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, 
   userMedia.appendChild(userPill);
   turn.appendChild(userMedia);
 
-  // AI inline-pill + duplicate Windows bare path + <a> file link + .bmp bare path
+  // AI inline-pill with %3A encoded drive + duplicate Windows bare path + <a> file link + .bmp bare path
   const aiPill = makeEl('span');
   aiPill.className = 'inline-pill';
-  aiPill.setAttribute('data-uri', 'file:///C:/secret-proj/shot_a.png');
+  aiPill.setAttribute('data-uri', 'file:///c%3A/secret-proj/shot_a.png');
   turn.appendChild(aiPill);
 
   const aiLink = makeEl('a');
@@ -286,6 +295,7 @@ test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, 
   const names = turn.querySelectorAll('.ag-cf-thumb-name').map((n) => n.textContent);
   assert.deepEqual(names, ['shot_a.png', 'shot_b.webp', 'preview_c.bmp']);
   assert.equal(names.some((s) => s.includes('secret-proj')), false);
+  assert.ok(rpcCalls.some((c) => c.cascadeId === '3ab83682-35d0-4279-a936-da9324330dda'));
 
   // Mock fetch + ClipboardItem + navigator.clipboard.write for PNG copy verification
   const copiedPayloads = [];
