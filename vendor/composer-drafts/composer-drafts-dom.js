@@ -345,6 +345,14 @@
     focusSafe(ed);
   }
 
+  function collapseEnd(win, doc, ed) {
+    if (!doc || !isFn(doc.createRange) || !isFn(doc.getSelection)) return;
+    var s = doc.getSelection(), r = s && isFn(s.removeAllRanges) && isFn(s.addRange) ? doc.createRange() : null;
+    if (r) { r.selectNodeContents(ed); if (isFn(r.collapse)) r.collapse(false); s.removeAllRanges(); s.addRange(r); }
+    var E = pickCtor(win, 'Event');
+    if (isFn(E) && isFn(doc.dispatchEvent)) try { doc.dispatchEvent(new E('selectionchange')); } catch {}
+  }
+
   function makePaste(win, ed, fillFn) {
     var DT = pickCtor(win, 'DataTransfer'), CEv = pickCtor(win, 'ClipboardEvent');
     if (!DT || !CEv || !isFn(ed.dispatchEvent)) return null;
@@ -371,10 +379,7 @@
         if (isFn(E) && isFn(ed.dispatchEvent)) ed.dispatchEvent(new E('input', { bubbles: true }));
         return true;
       }
-      if (doc && isFn(doc.createRange) && isFn(doc.getSelection)) {
-        var s = doc.getSelection(), r = s && isFn(s.removeAllRanges) && isFn(s.addRange) ? doc.createRange() : null;
-        if (r) { r.selectNodeContents(ed); if (isFn(r.collapse)) r.collapse(false); s.removeAllRanges(); s.addRange(r); }
-      }
+      collapseEnd(win, doc, ed);
       var lex = getAttr(ed, 'data-lexical-editor') === 'true' && (ed.isContentEditable === true || getAttr(ed, 'contenteditable') === 'true');
       var pev = makePaste(win, ed, (dt) => isFn(dt.setData) && dt.setData('text/plain', pay));
       if (pev && (pev.defaultPrevented || lex)) return true;
@@ -402,6 +407,7 @@
     if (!ed || !pngBlob) return false;
     try {
       allowAndFocus(win, doc, ed);
+      collapseEnd(win, doc, ed);
       var FC = pickCtor(win, 'File'), f = FC ? new FC([pngBlob], filename || 'visual-feedback.png', { type: pngBlob.type || 'image/png' }) : pngBlob;
       return Boolean(makePaste(win, ed, (dt) => Boolean(dt.items && isFn(dt.items.add) && (dt.items.add(f), 1))));
     } catch { return false; }
