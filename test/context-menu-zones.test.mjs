@@ -771,11 +771,13 @@ test('9. Round 7: bare hitTestAtPoint routing, expanded FILE_SEL, composer Cut/S
   const csrfImg = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-image', src: '/static/artifacts/foo.png?csrf=secret', target: root }, { doc, win: fakeWin, omni: fakeOmni });
   assert.equal(csrfImg.items.some((x) => x.id === 'revealFolder' || x.id === 'copyFilePath'), false, 'must reject /static/artifacts/...?csrf= HTTP paths');
 
-  // Verify active aux-tab reads data-wb-path from .ag-omni-aux-layer[data-active-mode="workbench"]
+  // Verify active aux-tab reads data-wb-path from .ag-omni-aux-layer[data-active-mode="workbench"] & data-tab-id="file__..."
   const wbLayer = makeNode('div', { class: 'ag-omni-aux-layer', 'data-active-mode': 'workbench', 'data-wb-path': 'C:/repo/wb-tab.html' });
   const activeTab = makeNode('button', { role: 'tab', 'data-tab-id': 't3', 'aria-selected': 'true' }, 'wb-tab.html');
+  const hostFileTab = makeNode('button', { type: 'button', 'data-tab-id': 'file__file:///C:/repo/host-file.html' }, 'host-file.html');
   const stripEl = makeNode('div', { 'data-side-panel-strip': '1' });
   stripEl.appendChild(activeTab);
+  stripEl.appendChild(hostFileTab);
   root.appendChild(stripEl);
   root.appendChild(wbLayer);
   const wbTabCtx = zones.detectContextZone(activeTab, '', { doc, win: fakeWin });
@@ -783,6 +785,9 @@ test('9. Round 7: bare hitTestAtPoint routing, expanded FILE_SEL, composer Cut/S
   const wbTabSpec = zones.buildMenuSpec(wbTabCtx, { doc, win: fakeWin, omni: fakeOmni });
   assert.equal(wbTabSpec.items.some((x) => x.id === 'revealFolder'), true);
   assert.equal(wbTabSpec.items.some((x) => x.id === 'copyFilePath'), true);
+  const hostFileTabSpec = zones.buildMenuSpec(zones.detectContextZone(hostFileTab, '', { doc, win: fakeWin }), { doc, win: fakeWin, omni: fakeOmni });
+  assert.equal(hostFileTabSpec.items.some((x) => x.id === 'revealFolder'), true);
+  assert.equal(hostFileTabSpec.items.some((x) => x.id === 'copyFilePath'), true);
 
   const stylesSb = { console };
   stylesSb.globalThis = stylesSb; stylesSb.window = stylesSb;

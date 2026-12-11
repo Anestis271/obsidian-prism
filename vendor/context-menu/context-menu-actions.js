@@ -212,12 +212,30 @@
       let f = key ? el[key] : null;
       for (let i = 0; f && i < 8; i++, f = f.return) {
         const p = f.memoizedProps || f.pendingProps || f;
-        for (const cand of [p?.fileUri, p?.filePath, p?.uri, p?.path, p?.tab?.content?.fileUri, p?.tab?.filePath]) {
+        for (const cand of [p?.fileUri, p?.filePath, p?.uri, p?.path, p?.tab?.fileUri, p?.tab?.filePath, p?.tab?.uri, p?.tab?.content?.fileUri, p?.tab?.content?.filePath, p?.tab?.content?.uri]) {
           if (typeof cand === 'string' && cand.trim()) return cand.trim();
         }
       }
     } catch {}
     return '';
+  }
+
+  function isTabElementActive(el, ctx) {
+    if (!el) return false;
+    if (el.getAttribute?.('aria-selected') === 'true' || el.getAttribute?.('data-active') === '1') return true;
+    const tid = el.getAttribute?.('data-tab-id');
+    if (tid && ctx?.stripEl) {
+      const stripActive = ctx.stripEl.getAttribute?.('data-active-tab-id');
+      if (stripActive && stripActive === tid) return true;
+    }
+    try {
+      const fk = Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+      let f = fk ? el[fk] : null;
+      for (let i = 0; f && i < 5; i++, f = f.return) {
+        if ((f.memoizedProps || f.pendingProps)?.isActive === true) return true;
+      }
+    } catch {}
+    return false;
   }
 
   function resolveLocalPath(ctx, win, doc) {
@@ -227,11 +245,12 @@
       for (const a of ['data-uri', 'data-omni-path', 'data-omni-file', 'data-file-path', 'data-path', 'data-wb-path', 'src', 'href']) {
         candidates.push(el.getAttribute(a));
       }
+      const tid = str(el.getAttribute('data-tab-id'));
+      if (tid.startsWith('file__')) candidates.push(tid.slice(6));
       candidates.push(readFiberFileRef(el));
     }
-    if (ctx?.kind === 'aux-tab') {
-      const isActiveTab = el?.getAttribute?.('aria-selected') === 'true' || el?.getAttribute?.('data-active') === '1';
-      const wbLayer = isActiveTab ? doc?.querySelector?.('.ag-omni-aux-layer[data-active-mode="workbench"]') : null;
+    if (ctx?.kind === 'aux-tab' && isTabElementActive(el, ctx)) {
+      const wbLayer = doc?.querySelector?.('.ag-omni-aux-layer[data-active-mode="workbench"]');
       if (wbLayer) candidates.push(wbLayer.getAttribute?.('data-wb-path'));
     }
     for (const raw of candidates) {
