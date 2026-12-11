@@ -611,6 +611,10 @@
 
       const grid = mk('div', 'ag-cf-gal-grid');
       const limit = state.showAll ? items.length : Math.min(items.length, MAX_VISIBLE_THUMBS);
+      const syncRootVis = () => {
+        const vis = items.slice(0, limit);
+        rootEl.hidden = Boolean(vis.length && vis.every((it) => it.hydrated) && !vis.some((it) => !it.failed && (it.thumbUrl || it.fullUrl)));
+      };
       for (let i = 0; i < limit; i++) {
         const item = items[i];
         const btn = mk('button', 'ag-cf-thumb');
@@ -620,12 +624,14 @@
         const mount = () => {
           while (btn.firstChild) btn.removeChild(btn.firstChild);
           if (item.mediaId) btn.setAttribute('data-ag-cf-media-id', item.mediaId);
-          if (item.failed || !(item.thumbUrl || item.fullUrl)) { btn.appendChild(mk('span', 'ag-cf-thumb-fallback', tr('imageLoadErr'))); return; }
+          if (item.failed || !(item.thumbUrl || item.fullUrl)) { btn.hidden = true; btn.appendChild(mk('span', 'ag-cf-thumb-fallback', tr('imageLoadErr'))); syncRootVis(); return; }
+          btn.hidden = false;
           const im = mk('img', '');
           im.src = item.thumbUrl || item.fullUrl; im.alt = item.displayName || 'image';
           im.setAttribute('decoding', 'async'); im.setAttribute('loading', 'lazy');
           btn.appendChild(im);
           btn.appendChild(mk('span', 'ag-cf-thumb-name', item.displayName || 'image'));
+          syncRootVis();
         };
         if (item.hydrated) mount();
         else hydrateItem(item, cascadeId).then(() => { if (!dead && btn.isConnected !== false) mount(); });

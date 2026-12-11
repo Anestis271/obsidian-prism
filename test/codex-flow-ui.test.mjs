@@ -332,6 +332,28 @@ test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, 
   assert.equal(openedFiles.length, 1);
 
   gal.destroy();
+
+  // Verify 100%-failed unresolvable gallery (e.g. text-only filename pills) auto-hides cleanly
+  const failEnv = createTestEnv();
+  failEnv.win.__agPrismCodexMediaRpc = (raw) => {
+    const req = JSON.parse(raw);
+    if (req.action === 'register') failEnv.win.__agPrismCodexMediaResolve?.(req.reqId, { ok: true, items: [{ index: 0, ok: false, code: 'file-not-found' }] });
+  };
+  const failTurn = failEnv.makeEl('div');
+  failTurn.setAttribute('data-testid', 'conversation-turn');
+  const deadPill = failEnv.makeEl('span');
+  deadPill.className = 'inline-pill';
+  deadPill.setAttribute('data-uri', 'file:///C:/missing/ghost.png');
+  failTurn.appendChild(deadPill);
+  failEnv.doc.body.appendChild(failTurn);
+  const galFail = galleryMod.createCodexFlowGallery({ win: failEnv.win, doc: failEnv.doc });
+  galFail.syncTurns([failTurn]);
+  for (let w = 0; w < 20; w += 1) {
+    await new Promise((r) => setTimeout(r, 5));
+    if (failTurn.querySelector('.ag-cf-gallery')?.hidden) break;
+  }
+  assert.equal(failTurn.querySelector('.ag-cf-gallery')?.hidden, true);
+  galFail.destroy();
 });
 
 test('M1 Inline Gallery: recent 2 turns auto-expand first 6 thumbs + overflow pill, older collapsed, 0 path leak in DOM', async () => {
