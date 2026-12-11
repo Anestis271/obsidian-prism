@@ -297,8 +297,45 @@
     return res;
   }
 
+  function stepHoverPet(states, ent, evt, now, blocked) {
+    if (!ent) return false;
+    let st = states.get(ent);
+    if (!evt) { if (st) { st.x = null; st.dir = st.flips = st.span = st.t0 = st.at = 0; } return false; }
+    if (evt.buttons > 0) return false;
+    const x = evt.clientX;
+    if (!isFin(x)) return false;
+    if (blocked || (st && st.cd && now < st.cd)) {
+      if (st) { st.x = null; st.dir = st.flips = st.span = st.t0 = st.at = 0; }
+      return false;
+    }
+    if (!st) { st = { x: null, dir: 0, flips: 0, span: 0, t0: 0, at: 0, cd: 0 }; states.set(ent, st); }
+    if (st.x == null || now - st.at > 600 || now - st.t0 > 1500) {
+      st.x = x; st.dir = st.flips = st.span = 0; st.t0 = st.at = now;
+      return false;
+    }
+    const dx = x - st.x, adx = Math.abs(dx);
+    if (!dx) return false;
+    st.at = now;
+    if (adx >= 6 && (!st.dir || dx * st.dir < 0)) {
+      if (st.dir) st.flips += 1;
+      st.dir = dx > 0 ? 1 : -1;
+      st.span += adx;
+      st.x = x;
+    } else if (st.dir && dx * st.dir > 0) {
+      st.span += adx;
+      st.x = x;
+    }
+    if (st.flips >= 3 && st.span >= 24) {
+      st.x = null; st.dir = st.flips = st.span = st.t0 = st.at = 0;
+      st.cd = now + 2500;
+      return true;
+    }
+    return false;
+  }
+
   function mountRigBond(win, cfg) {
     const store = createBondStore(win, { storage: cfg.storage, nowFn: cfg.nowFn });
+    const petStates = new WeakMap();
     const mK = () => cfg.mains().map((a) => a.kind);
     const wK = () => { const w = cfg.workers(); return (w.length ? w : cfg.mains()).map((a) => a.kind); };
     const tK = (id) => cfg.tower(id).map(cfg.ent).filter((e) => e && !cfg.isMini(e)).map((e) => e.kind);
@@ -311,7 +348,8 @@
       return res;
     };
     const ri = (type, pair, now) => recordStageInteraction(store, type, pair, now, { mK, wK, mains: cfg.mains });
-    return { rb, ri, state: store.getSnapshot, flush: store.flush, dispose: store.dispose };
+    const pet = (ent, evt, blocked) => stepHoverPet(petStates, ent, evt, cfg.nowFn(), blocked);
+    return { rb, ri, pet, state: store.getSnapshot, flush: store.flush, dispose: store.dispose };
   }
 
   function openCodex(opts) {
