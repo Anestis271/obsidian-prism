@@ -201,7 +201,8 @@
 
     function syncStripControls() {
       const strip = doc?.querySelector?.('[data-side-panel-strip]');
-      if (!strip || !isVisualCaptureSurface()) { unmountStripControls(); return; }
+      const wbHasInlineBtn = Boolean(doc?.querySelector?.('#ag-prism-aux-portal .ag-omni-aux-layer[data-active-mode="workbench"][data-wb-annotatable="1"]'));
+      if (!strip || !isVisualCaptureSurface() || wbHasInlineBtn) { unmountStripControls(); return; }
 
       const anchor = strip.querySelector?.('[data-testid="toggle-maximize-pane"]') || strip.querySelector?.('[data-testid="toggle-aux-sidebar"]');
       const targetParent = anchor?.parentNode || strip;

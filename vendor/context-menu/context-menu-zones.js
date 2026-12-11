@@ -587,7 +587,7 @@
           { id: 'copyMarkdown', icon: 'markdown', label: t('railCopyMd'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) }
         );
       } else if (ctx.isCanvasMode && (ctx.workbenchKind === 'html' || ctx.workbenchKind === 'svg' || ctx.workbenchKind === 'image')) {
-        qa.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture }, { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
+        items.push({ id: 'startCapture', icon: 'capture', label: t('captureAnnotate'), run: runCapture });
         if (ctx.workbenchKind !== 'image') items.push({ id: 'togglePreviewSource', icon: 'togglePreviewSource', label: t('togglePreviewSource'), run: () => auxAct?.('toggle-source', ctx) });
         if (ctx.workbenchKind === 'html') items.push({ id: 'reloadWb', icon: 'refresh', label: t('reloadWb'), run: () => auxAct?.('reload', ctx) });
         else items.push({ id: 'copyText', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.markdownText || ctx.tabTitle || copyPayload, env, t('copied'), t('copyFailedToast')) });

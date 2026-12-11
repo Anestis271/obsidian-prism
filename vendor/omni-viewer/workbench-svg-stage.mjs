@@ -183,7 +183,7 @@ export function createWorkbenchSvgStage({
       for (const d of hudDotBtns) d.setAttribute('data-active', d.getAttribute('data-hud-bg') === backdrop ? '1' : '0');
     };
 
-    // 1. Minimalist single-row topbar: [Canvas | Source] + [Annotate (canvas only)] + [Copy/Export v] + [Fullscreen]
+    // 1. Minimalist single-row topbar: [Canvas | Source] + [Annotate (canvas only)] + [Copy/Export v]
     const modeSeg = el('div', 'wb-seg');
     const bCanvas = el('button', 'wb-seg-btn', tr('viewCanvas'));
     const bSrc = el('button', 'wb-seg-btn', tr('viewSource'));
@@ -231,20 +231,7 @@ export function createWorkbenchSvgStage({
     dropBtn.onclick = (ev) => { ev?.stopPropagation?.(); dropMenu.hidden = !dropMenu.hidden; };
     dropWrap.append(dropBtn, dropMenu);
 
-    const fsBtn = el('button', 'wb-btn wb-icon-btn');
-    fsBtn.type = 'button';
-    fsBtn.title = tr('fullscreen');
-    fsBtn.setAttribute('aria-label', tr('fullscreen'));
-    fsBtn.appendChild(mkSvgIcon(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7']));
-    fsBtn.onclick = () => {
-      if (typeof document !== 'undefined' && document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
-      else if (typeof viewport.requestFullscreen === 'function') {
-        viewport.requestFullscreen().catch?.(() => viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') !== '1' ? '1' : '0'));
-      } else {
-        viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') !== '1' ? '1' : '0');
-      }
-    };
-    toolsEl.append(modeSeg, btnAnnotate, dropWrap, fsBtn);
+    toolsEl.append(modeSeg, btnAnnotate, dropWrap);
 
     // 2. Centered bottom translucent HUD ONLY (zero topbar duplication, 4 distinct backdrop dots)
     const dotGroup = el('div', 'wb-hud-group');

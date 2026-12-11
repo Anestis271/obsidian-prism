@@ -416,16 +416,7 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes, o
     const btnAnnotate = mkFramelessBtn(['M12 3v3', 'M12 18v3', 'M3 12h3', 'M18 12h3', 'M12 7a5 5 0 1 0 0 10 5 5 0 0 0 0-10z'], tr('annotateBtn'));
     btnAnnotate.setAttribute('data-testid', 'wb-annotate-btn');
     btnAnnotate.onclick = () => onStartCapture?.();
-    const fsBtn = mkFramelessBtn(['M15 3h6v6', 'M9 21H3v-6', 'M21 3l-7 7', 'M3 21l7-7'], tr('fullscreen'));
-    fsBtn.onclick = () => {
-      if (typeof document !== 'undefined' && document.fullscreenElement) document.exitFullscreen?.().catch?.(() => {});
-      else if (typeof viewport.requestFullscreen === 'function') {
-        viewport.requestFullscreen().catch?.(() => viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') === '1' ? '0' : '1'));
-      } else {
-        viewport.setAttribute('data-fullscreen', viewport.getAttribute('data-fullscreen') === '1' ? '0' : '1');
-      }
-    };
-    toolsEl.append(btnAnnotate, fsBtn);
+    toolsEl.append(btnAnnotate);
 
     const dotGroup = el('div', 'wb-hud-group');
     for (const [dotId, dotTitleKey] of [['checker-light', 'bgCheckerLight'], ['checker-dark', 'bgCheckerDark'], ['light', 'bgLight'], ['dark', 'bgDark']]) {

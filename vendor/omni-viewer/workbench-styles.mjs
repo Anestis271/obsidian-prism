@@ -345,10 +345,10 @@ html[data-wb-embed="aux"] .wb-filename { max-width: min(190px, 34vw); }
   display: inline-flex; align-items: center; gap: 8px; padding: 5px 10px; height: 32px;
   border-radius: 10px; background: rgba(20, 21, 26, 0.78);
   border: 1px solid rgba(255,255,255,0.08); backdrop-filter: blur(12px);
-  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34); max-width: calc(100% - 24px); overflow-x: auto;
+  box-shadow: 0 8px 26px rgba(0, 0, 0, 0.34); max-width: calc(100% - 24px); overflow: hidden; white-space: nowrap; flex-wrap: nowrap;
 }
 html[data-wb-theme="light"] .wb-float-hud { background: rgba(255, 255, 255, 0.88); box-shadow: 0 8px 24px rgba(15, 23, 42, 0.14); }
-.wb-hud-group { display: inline-flex; align-items: center; gap: 3px; }
+.wb-hud-group { display: inline-flex; align-items: center; gap: 3px; flex-shrink: 0; }
 .wb-hud-dot {
   width: 14px; height: 14px; padding: 0; border-radius: 999px; border: 1px solid var(--wb-border-strong);
   cursor: pointer; background: #F8FAFC;
