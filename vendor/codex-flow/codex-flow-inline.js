@@ -161,7 +161,7 @@
       im.src = src; im.alt = item.displayName || 'image';
       const foot = mk('div', 'ag-cf-hover-foot');
       foot.appendChild(mk('span', '', item.displayName || 'image'));
-      foot.appendChild(mk('span', '', tr('viewFull') + ' ->'));
+      foot.appendChild(mk('span', '', tr('viewFull') + ' \u2197'));
       pop.appendChild(im); pop.appendChild(foot);
       const r = pillEl.getBoundingClientRect?.() || { left: 24, top: 80, bottom: 100 };
       const vw = Number(win?.innerWidth || 1280), vh = Number(win?.innerHeight || 800);
@@ -334,7 +334,7 @@
         renderSlot(it, btn, (b) => {
           const cap = mk('div', 'ag-cf-inline-cap');
           cap.appendChild(mk('span', 'ag-cf-inline-name', it.displayName || 'image'));
-          cap.appendChild(mk('span', 'ag-cf-inline-hint', tr('viewFull') + ' ->'));
+          cap.appendChild(mk('span', 'ag-cf-inline-hint', tr('viewFull') + ' \u2197'));
           b.appendChild(cap);
         });
         card.appendChild(btn);
