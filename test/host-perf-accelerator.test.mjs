@@ -457,8 +457,9 @@ test('style.css & migrated channels (Ch1/Ch5/Ch9/Ch12) maintain reduced budgets 
   assert.ok(styleCss.includes('.ag-cs-home-stat[data-skeleton] .ag-cs-home-stat-value{'), 'w6-css-turbo-perf locked skeleton pulse rule must remain in style.css');
 
   const homeStudioText = fs.readFileSync(path.join(ROOT, 'home-studio-panel.js'), 'utf8');
+  const homeStudioModelsChartText = fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'home-studio-models-chart.js'), 'utf8');
   assert.ok(Buffer.byteLength(homeStudioText, 'utf8') <= 63268);
-  assert.ok(homeStudioText.includes('.ag-cs-home-stats{'));
+  assert.ok((homeStudioText + '\n' + homeStudioModelsChartText).includes('.ag-cs-home-stats{'));
 
   const settingsPanelText = fs.readFileSync(path.join(ROOT, 'settings-panel.js'), 'utf8');
   assert.ok(Buffer.byteLength(settingsPanelText, 'utf8') <= 8192);

@@ -524,6 +524,7 @@ export class ChannelOrchestrator {
   ensureWallpaperService() { return this.services.ensureWallpaperService(); }
   ensureSuggesterService() { return this.services.ensureSuggesterService(); }
   ensurePromptEnhancerService() { return this.services.ensurePromptEnhancerService(); }
+  ensureCodexMediaService() { return this.services.ensureCodexMediaService(); }
   ensureComposerDraftsStore() {
     if (this.services?._disposing || this.services?._composerDraftsStopped) return null;
     if (this._deps && this._deps.composerDraftsStore) {

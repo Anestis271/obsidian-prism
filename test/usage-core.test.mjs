@@ -4377,10 +4377,11 @@ test('Home Studio labels retained session usage as history across all 9 locales 
     // 3) Static source redlines & preserved exports
     assert.equal(typeof homeStudioPanel.hasPersistedTokens, 'function', 'hasPersistedTokens export must remain intact');
     const hspSrc = fs.readFileSync(require.resolve('../home-studio-panel.js'), 'utf8');
+    const chartSrc = fs.readFileSync(require.resolve('../src/runtime/home-studio-models-chart.js'), 'utf8');
     assert.equal(hspSrc.includes('⇄'), false, 'Session scope toggle must use inline SVG instead of Unicode ⇄');
     assert.ok(hspSrc.includes('M7 10h14l-4-4m0 8H3l4 4'));
     assert.ok(hspSrc.includes("'aria-hidden', 'true'") && hspSrc.includes("'aria-pressed'"));
-    assert.ok(hspSrc.includes(':focus-visible{outline:2px solid var(--_a)'));
+    assert.ok((hspSrc + '\n' + chartSrc).includes(':focus-visible{outline:2px solid var(--_a)'));
     assert.ok(hspSrc.includes('ag-prism:homeSessionScope.v1'));
     assert.equal(hspSrc.includes("lang === 'yue'"), false, 'home-studio-panel.js must not reintroduce legacy yue branches');
   } finally {
@@ -4516,7 +4517,7 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
       const tokSub = dom.doc.querySelector('[data-stat="tokens"] .ag-cs-home-stat-sub');
       const tokVal = dom.doc.querySelector('[data-stat="tokens"] .ag-cs-home-stat-value');
       assert.ok(tokSub && tokVal, `Tokens stat subtext and value must render (${lang})`);
-      assert.ok(tokVal.title.includes(expNote), `Tokens tooltip must include localized local-scope note (${lang})`);
+      assert.equal(tokVal.title.includes(expNote), false, `Tokens tooltip must omit verbose local/cloud disclaimer (${lang})`);
       if (withSubagent) {
         const expSubPct = withArchived ? 47 : 50;
         assert.equal(tokSub.textContent, ui.swarmSplitSub(100 - expSubPct, expSubPct), 'Tokens subtext must preserve swarm split when subagent tokens exist');
@@ -4528,7 +4529,7 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
       const cacheVal = dom.doc.querySelector('[data-stat="cache"] .ag-cs-home-stat-value');
       assert.ok(cacheSub && cacheVal);
       assert.equal(cacheSub.textContent, expTag);
-      assert.ok(cacheVal.title.includes(expNote));
+      assert.equal(cacheVal.title.includes(expNote), false);
 
       if (withArchived) {
         const sesSub = dom.doc.querySelector('[data-stat="sessions"] .ag-cs-home-stat-sub');
@@ -4538,16 +4539,11 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
       const heatEl = dom.doc.querySelector('.ag-cs-home-heat');
       assert.ok(heatEl);
       assert.equal(heatEl.getAttribute('data-local-only'), '1');
-      assert.equal(heatEl.getAttribute('aria-label'), expNote);
       assert.equal(heatEl.title, '', 'Heatmap must not set native title to avoid overlapping hover tips');
 
-      const noteOverview = dom.doc.querySelector('.ag-cs-home-local-note');
-      assert.ok(noteOverview);
-      assert.equal(noteOverview.getAttribute('data-local-scope-note'), '1');
-      assert.equal(noteOverview.textContent, expNote);
+      assert.equal(dom.doc.querySelector('.ag-cs-home-local-note'), null, `Overview must omit verbose local disclaimer banner (${lang})`);
       if (NON_CJK.has(lang)) {
         assert.equal(HAN_RE.test(cacheSub.textContent), false, `Local tag must have zero Han chars in ${lang}`);
-        assert.equal(HAN_RE.test(noteOverview.textContent), false, `Local scope note must have zero Han chars in ${lang}`);
       }
 
       const clickTab = (tabId) => {
@@ -4557,9 +4553,7 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
       };
 
       clickTab('models');
-      const noteModels = dom.doc.querySelector('.ag-cs-home-local-note');
-      assert.ok(noteModels, 'Models tab with data must render local-scope note');
-      assert.equal(noteModels.textContent, expNote);
+      assert.equal(dom.doc.querySelector('.ag-cs-home-local-note'), null, 'Models tab must omit verbose local disclaimer banner');
 
       clickTab('quotas');
       assert.equal(dom.doc.querySelector('.ag-cs-home-local-note'), null, 'Quotas tab must not render local-scope note');
@@ -4572,7 +4566,7 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
     await runScenario('en', true, true);
     await runScenario('zh-CN', true, true);
 
-    // Empty Models tab also displays local-scope note
+    // Empty Models tab also omits local disclaimer banner
     const emptyDom = createMockStudioDom('obsidian-prism — Antigravity');
     globalThis.document = emptyDom.doc;
     globalThis.window = { document: emptyDom.doc, location: { href: 'vscode-file://vscode-app/workbench.html' } };
@@ -4593,9 +4587,7 @@ test('PR #49: Home Studio clarifies local-sessions-only scope across all 8 langu
     const modelsTab = emptyDom.doc.querySelectorAll('.ag-cs-home-tab').find((b) => b.getAttribute('data-tab') === 'models');
     modelsTab.click();
     assert.ok(emptyDom.doc.querySelector('.ag-cs-home-models-empty'));
-    const emptyNote = emptyDom.doc.querySelector('.ag-cs-home-local-note');
-    assert.ok(emptyNote, 'Empty Models tab must still render local-scope note');
-    assert.equal(emptyNote.textContent, EXPECTED_LOCAL_8.de[1]);
+    assert.equal(emptyDom.doc.querySelector('.ag-cs-home-local-note'), null, 'Empty Models tab must omit verbose local disclaimer banner');
   } finally {
     if (prevWin === undefined) delete globalThis.window;
     else globalThis.window = prevWin;

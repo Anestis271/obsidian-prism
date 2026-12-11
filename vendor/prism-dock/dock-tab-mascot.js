@@ -79,7 +79,8 @@ function renderMascot(ct,x){
   const gr=M(x,'div',{class:'mascot-grid',role:'radiogroup','aria-label':tr(x,'masGrpRoster'),'data-prism-key':'mascot','data-field-id':'mascot'},cs);
   syR(cur());
   const gS=kit.section(x,{id:'mascot-squad',title:tr(x,'masGrpRoster'),children:[rb,gr],attrs:{'data-prism-group':'mascot-squad','data-dock-section':'mascot-squad'}});
-  if(rst)gS.querySelector?.('.group-head')?.appendChild(rst);
+  const gh=gS.querySelector?.('.group-head'),gt=gh?.querySelector?.('.group-title');
+  if(gh){const bb=M(x,'span',{class:'micro-badge is-warn',text:'Beta'});if(gt&&gt.parentNode===gh){gt.remove?.();gh.appendChild(M(x,'div',{class:'module-name-row'},[gt,bb]));}else gh.appendChild(bb);if(rst)gh.appendChild(rst);}
 
   let ld=false,oB=null;const ih=M(x,'div',{class:'prism-tavern-inline',hidden:true,'data-testid':'prism-mascot-tavern-inline'});
   const syBtn=()=>{if(!oB)return;const on=actCln!==null;oB.textContent=tr(x,on?'masTavernClose':'masTavernOpen');oB.classList?.toggle?.('is-active',on);oB.setAttribute('aria-pressed',on?'true':'false');};

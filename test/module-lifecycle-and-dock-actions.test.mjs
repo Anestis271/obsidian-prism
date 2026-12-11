@@ -1050,6 +1050,24 @@ test('config-reset preserves v2 FRE defaults for configVersion>=2 and supports C
     if (modId === 'customAssets') assert.equal(en.config.uiFont, 'inter');
   }
 
+  // 2b) Codex Experience Suite (Beta) composite disable/enable links codexFlow + sideStage atomically
+  currentCfg = { ...currentCfg, codexFlow: 'on', sideStage: 'on' };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(currentCfg, null, 2), 'utf8');
+  const cat0 = await executePrismDockAction('modules-catalog', {}, ctx);
+  const suiteEntry = cat0.modules.find((m) => m.id === 'codexSuite');
+  assert.ok(suiteEntry && suiteEntry.enabled === true && suiteEntry.beta === true);
+  assert.equal(cat0.modules.some((m) => m.id === 'nativeSkin'), false, 'nativeSkin must not be exposed as a module');
+
+  const suiteDis = await executePrismDockAction('module-disable', { id: 'codexSuite' }, ctx);
+  assert.equal(suiteDis.ok, true);
+  assert.equal(suiteDis.config.codexFlow, 'off');
+  assert.equal(suiteDis.config.sideStage, 'off');
+
+  const suiteEn = await executePrismDockAction('module-enable', { id: 'codexSuite' }, ctx);
+  assert.equal(suiteEn.ok, true);
+  assert.equal(suiteEn.config.codexFlow, 'on');
+  assert.equal(suiteEn.config.sideStage, 'on');
+
   // 3) Sub-key-only enabled customAssets (customCss='off', uiFont='inter') preserves customCss='off' on disable->enable
   currentCfg = { ...currentCfg, customCss: 'off', uiFont: 'inter', configVersion: 3 };
   fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(currentCfg, null, 2), 'utf8');
@@ -1062,4 +1080,58 @@ test('config-reset preserves v2 FRE defaults for configVersion>=2 and supports C
   const v3Reset = await executePrismDockAction('config-reset', {}, ctx);
   assert.equal(v3Reset.config.configVersion, 3);
   assert.equal(v3Reset.config.mascot, 'off');
+});
+
+test('codexSuite bidirectional toggle on fresh default config syncs codexFlow & sideStage even with empty module-memory.json', async (t) => {
+  const dir = makeTmpDir('prism-codex-suite-fresh-');
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+
+  let currentCfg = createFreshInstallConfig();
+  assert.equal(currentCfg.codexFlow, 'on');
+  assert.equal(currentCfg.sideStage, 'on');
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(currentCfg, null, 2), 'utf8');
+
+  const memPath = path.join(dir, 'backups', 'snapshots', 'module-memory.json');
+  const ctx = {
+    baseDir: dir,
+    configDir: dir,
+    legacyConfigDir: dir,
+    readConfig: () => currentCfg,
+    writeConfig: (c) => {
+      currentCfg = c;
+      fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(c, null, 2), 'utf8');
+    },
+    broadcastConfigRefresh: async () => {},
+  };
+
+  // 1) Disable codexSuite from fresh default config -> both codexFlow & sideStage switch to 'off'
+  const disRes = await executePrismDockAction('module-disable', { id: 'codexSuite' }, ctx);
+  assert.equal(disRes.ok, true);
+  assert.equal(disRes.config.codexFlow, 'off');
+  assert.equal(disRes.config.sideStage, 'off');
+
+  // 2) Clear module-memory.json completely -> re-enabling codexSuite still restores BOTH codexFlow & sideStage to 'on'
+  fs.writeFileSync(memPath, JSON.stringify({ version: 1, modules: {}, sleepingDlcs: {}, disabledDlcs: {} }), 'utf8');
+  const enFromEmptyMem = await executePrismDockAction('module-enable', { id: 'codexSuite' }, ctx);
+  assert.equal(enFromEmptyMem.ok, true);
+  assert.equal(enFromEmptyMem.memoryRestored, false);
+  assert.equal(enFromEmptyMem.config.codexFlow, 'on');
+  assert.equal(enFromEmptyMem.config.sideStage, 'on');
+
+  // 3) Starting with missing module-memory.json and both keys 'off' -> enable -> disable syncs both 'on' then 'off'
+  fs.rmSync(memPath, { force: true });
+  currentCfg = { ...createFreshInstallConfig(), codexFlow: 'off', sideStage: 'off' };
+  fs.writeFileSync(path.join(dir, 'config.json'), JSON.stringify(currentCfg, null, 2), 'utf8');
+
+  const enMissingMem = await executePrismDockAction('module-enable', { id: 'codexSuite' }, ctx);
+  assert.equal(enMissingMem.ok, true);
+  assert.equal(enMissingMem.memoryRestored, false);
+  assert.equal(enMissingMem.config.codexFlow, 'on');
+  assert.equal(enMissingMem.config.sideStage, 'on');
+
+  fs.rmSync(memPath, { force: true });
+  const disMissingMem = await executePrismDockAction('module-disable', { id: 'codexSuite' }, ctx);
+  assert.equal(disMissingMem.ok, true);
+  assert.equal(disMissingMem.config.codexFlow, 'off');
+  assert.equal(disMissingMem.config.sideStage, 'off');
 });

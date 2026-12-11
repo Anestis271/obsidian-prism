@@ -184,7 +184,7 @@
       tabNavPending = false; tabNavUntil = 0;
       if (isAuthorizedForFocus(target, now, true)) { authorizedInputEl = target; gestureRevoked = false; return; }
       blockedCount += 1; try { if (isFn(target?.blur)) target.blur(); } catch {}
-      if (normalizeEl(doc.activeElement) === target && doc.body && isFn(doc.body.focus)) try { doc.body.focus(); } catch {}
+      if (normalizeEl(doc.activeElement) === target && doc.body && isFn(doc.body.focus)) try { doc.body.focus({ preventScroll: true }); } catch {}
     };
     const onFocusOut = (ev) => { if (enabled && !destroyed) { const target = normalizeEl(ev?.target), nextTarget = normalizeEl(ev?.relatedTarget); if (target === authorizedInputEl && getNow() > authUntil && !isComposerInputElement(nextTarget) && !isSlashMenuTarget(nextTarget) && !isPromptEnhancerControl(nextTarget)) authorizedInputEl = null; } };
     const DOC_LS = [['pointerdown', onPointerDown, CAP_PASSIVE], ['touchstart', onPointerDown, CAP_PASSIVE], ['focusin', onFocusIn, CAP_PASSIVE], ['focusout', onFocusOut, CAP_PASSIVE], ['compositionstart', onCompositionStart, CAP_PASSIVE], ['compositionend', onCompositionEnd, CAP_PASSIVE], ['compositioncancel', onCompositionEnd, CAP_PASSIVE], ['keydown', onKeyDown, CAP_PASSIVE]];

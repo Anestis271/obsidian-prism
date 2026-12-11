@@ -24,9 +24,14 @@ const OMNI_REMOVE_EXPRESSION = `(() => {
   try { window.__agPrismOmni?.destroy?.(); } catch {}
   try { window.__agPrismOmniBridge?.dispose?.(); } catch {}
   try { document.getElementById?.('ag-prism-omni-css')?.remove?.(); } catch {}
-  try { document.querySelectorAll?.('.ag-omni-dock, .ag-omni-menu, .ag-prism-omni-menu, .ag-prism-omni-pane, [data-ag-prism-omni-owned="1"], #ag-prism-aux-portal')?.forEach?.((n) => n.remove()); } catch {}
+  try { document.getElementById?.('ag-prism-artifact-polish-css')?.remove?.(); } catch {}
+  try { document.querySelectorAll?.('[data-ag-artifact-fm-target="1"]')?.forEach?.((n) => { n.hidden = false; n.removeAttribute?.('data-ag-artifact-fm-target'); }); } catch {}
+  try { document.querySelectorAll?.('[data-ag-artifact-polished]')?.forEach?.((n) => n.removeAttribute?.('data-ag-artifact-polished')); } catch {}
+  try { document.querySelectorAll?.('.ag-omni-dock, .ag-omni-menu, .ag-prism-omni-menu, .ag-prism-omni-pane, [data-ag-prism-omni-owned="1"], [data-ag-prism-artifact-polish="1"], [data-ag-artifact-owned="1"], #ag-prism-aux-portal')?.forEach?.((n) => n.remove()); } catch {}
   try { delete window.__agPrismOmni; } catch {}
   try { delete globalThis.__agPrismOmni; } catch {}
+  try { delete window.__agPrismOmniArtifactPolish; } catch {}
+  try { delete globalThis.__agPrismOmniArtifactPolish; } catch {}
   try { delete window.__agPrismOmniBridge; } catch {}
   try { delete window.__agPrismOmniResolve; } catch {}
   try { delete window.__agPrismOmniServerMeta; } catch {}
@@ -217,6 +222,10 @@ const INLINE_DIFF_REMOVE_EXPRESSION = `(() => {
   try { delete globalThis.__agPrismInlineDiff; } catch {}
   try { delete window.__agPrismInlineDiffFactory; } catch {}
   try { delete globalThis.__agPrismInlineDiffFactory; } catch {}
+  try { delete window.__agPrismInlineDiffI18n; } catch {}
+  try { delete window.__agPrismInlineDiffCss; } catch {}
+  try { delete window.__agPrismInlineDiffSyntax; } catch {}
+  try { delete window.__agPrismInlineDiffRenderer; } catch {}
   try { delete window.__agPrismInlineDiffResolve; } catch {}
   try { delete window.__agPrismResolveInlineDiff; delete globalThis.__agPrismResolveInlineDiff; } catch {}
   return { ok: true, status: 'off' };
@@ -536,6 +545,8 @@ const HOME_STUDIO_REMOVE_EXPRESSION = `(() => {
   try { delete globalThis.__agPrismHomeStorage; } catch {}
   try { delete window.__agPrismHomeExpand; } catch {}
   try { delete globalThis.__agPrismHomeExpand; } catch {}
+  try { delete window.__agPrismHomeModelsChart; } catch {}
+  try { delete globalThis.__agPrismHomeModelsChart; } catch {}
   try { delete window.__agPrismHomeI18n; } catch {}
   try { delete globalThis.__agPrismHomeI18n; } catch {}
   try { delete window.__agCsUsageCore; } catch {}
@@ -608,21 +619,34 @@ const WORKBENCH_ENHANCER_REMOVE_EXPRESSION = `(() => {
 
 const CONTEXT_MENU_REMOVE_EXPRESSION = `(() => {
   try { (window.__agPrismContextMenu || globalThis.__agPrismContextMenu)?.destroy?.(); } catch {}
-  try { document.querySelectorAll?.('.ag-cs-ctx-menu,.ag-cs-ctx-toast')?.forEach?.((n) => n.remove()); } catch {}
-  try { delete window.__agPrismContextMenu; } catch {}
-  try { delete globalThis.__agPrismContextMenu; } catch {}
+  try { (window.__agPrismContextMenuTurnBar || globalThis.__agPrismContextMenuTurnBar)?.destroy?.(); } catch {}
+  try { document.getElementById?.('ag-prism-ctx-menu-css')?.remove?.(); } catch {}
+  try { document.getElementById?.('ag-prism-share-card-css')?.remove?.(); } catch {}
+  try { document.querySelectorAll?.('.ag-cs-ctx-menu,.ag-cs-ctx-toast,.ag-prism-share-backdrop,[data-ag-prism-ctx-menu="1"],[data-ag-prism-turn-btn],[data-ag-prism-turn-bar="1"],.ag-prism-turn-bar-menu')?.forEach?.((n) => n.remove()); } catch {}
+  try {
+    const portal = document.getElementById?.('ag-prism-overlay-portal');
+    if (portal && (typeof portal.childElementCount === 'number' ? portal.childElementCount === 0 : Array.isArray(portal.children) && portal.children.length === 0)) portal.remove();
+  } catch {}
+  for (const k of ['__agPrismContextMenu', '__agPrismContextMenuTurnBar', '__agPrismContextMenuZones', '__agPrismContextMenuShareCard', '__agPrismContextMenuShare', '__agPrismContextMenuStyles', '__agPrismContextMenuCss', '__agPrismContextMenuI18n']) {
+    try { delete window[k]; } catch {}
+    try { delete globalThis[k]; } catch {}
+  }
   return { ok: true, status: 'off' };
 })()`;
 
 const PROJECT_PARTITIONS_REMOVE_EXPRESSION = `(() => {
   try { (window.__agPrismProjectPartitions || globalThis.__agPrismProjectPartitions)?.destroy?.(); } catch {}
   try { document.documentElement?.removeAttribute?.('data-ag-prism-project-partitions'); } catch {}
-  try { document.getElementById?.('ag-prism-project-partitions-css')?.remove?.(); } catch {}
-  try { document.getElementById?.('ag-prism-part-hide-css')?.remove?.(); } catch {}
+  for (const id of ['ag-prism-project-partitions-css', 'ag-prism-part-hide-css', 'ag-prism-partitions-dnd-css']) {
+    try { document.getElementById?.(id)?.remove?.(); } catch {}
+  }
   try {
-    document.querySelectorAll?.('.ag-prism-partitions-root,.ag-prism-part-add-btn,.ag-prism-part-menu-item,.ag-prism-part-menu-sep,.ag-prism-part-popup,.ag-prism-part-dialog-backdrop')?.forEach?.((n) => n.remove());
+    document.querySelectorAll?.('.ag-pp-drag-src,.ag-pp-drop-target')?.forEach?.((n) => n.classList?.remove('ag-pp-drag-src', 'ag-pp-drop-target'));
   } catch {}
-  for (const k of ['__agPrismProjectPartitions', '__agPrismProjectPartitionsFactory', '__agPrismProjectPartitionsUi', '__agPrismProjectPartitionsHost']) {
+  try {
+    document.querySelectorAll?.('.ag-prism-partitions-root,.ag-prism-part-add-btn,.ag-prism-part-menu-item,.ag-prism-part-menu-sep,.ag-prism-part-popup,.ag-prism-part-dialog-backdrop,.ag-pp-drop-line,.ag-pp-drag-ghost,.ag-pp-sec-expall,.ag-pp-sec-addproj')?.forEach?.((n) => n.remove());
+  } catch {}
+  for (const k of ['__agPrismProjectPartitions', '__agPrismProjectPartitionsFactory', '__agPrismProjectPartitionsUi', '__agPrismProjectPartitionsHost', '__agPrismPartitionsDnd']) {
     try { delete window[k]; } catch {}
     try { delete globalThis[k]; } catch {}
   }
@@ -706,6 +730,9 @@ const CHANNEL_TEARDOWN_MAP = Object.freeze({
   contextGuard: CONTEXT_GUARD_REMOVE_EXPRESSION,
   composerDrafts: COMPOSER_DRAFTS_REMOVE_EXPRESSION,
   hostPerf: require('./builders-ch26.cjs').HOST_PERF_REMOVE_EXPRESSION,
+  codexFlow: require('./builders-ch27.cjs').CODEX_FLOW_REMOVE_EXPRESSION,
+  sideStage: require('./builders-ch28-ch29.cjs').SIDE_STAGE_REMOVE_EXPRESSION,
+  nativeSkin: require('./builders-ch28-ch29.cjs').NATIVE_SKIN_REMOVE_EXPRESSION,
 });
 
 module.exports = {
@@ -737,5 +764,6 @@ module.exports = {
   CONTEXT_GUARD_REMOVE_EXPRESSION,
   COMPOSER_DRAFTS_REMOVE_EXPRESSION,
   HOST_PERF_REMOVE_EXPRESSION: require('./builders-ch26.cjs').HOST_PERF_REMOVE_EXPRESSION,
+  CODEX_FLOW_REMOVE_EXPRESSION: require('./builders-ch27.cjs').CODEX_FLOW_REMOVE_EXPRESSION,
   CHANNEL_TEARDOWN_MAP,
 };

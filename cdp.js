@@ -116,6 +116,8 @@ module.exports = {
   PRISM_DOCK_BINDING: schema.PRISM_DOCK_BINDING,
   PROMPT_ENHANCER_BINDING: schema.PROMPT_ENHANCER_BINDING || '__agPrismPromptEnhancerCall',
   COMPOSER_DRAFTS_BINDING: schema.COMPOSER_DRAFTS_BINDING || '__agPrismComposerDraftsRpc',
+  CODEX_MEDIA_BINDING: schema.CODEX_MEDIA_BINDING || '__agPrismCodexMediaRpc',
+  VISUAL_CAPTURE_BINDING: schema.VISUAL_CAPTURE_BINDING || '__agPrismVisualCaptureRpc',
   PORT_FILE: fsSafe.PORT_FILE,
   PID_FILE,
   CONFIG_FILE: configStore.CONFIG_FILE,

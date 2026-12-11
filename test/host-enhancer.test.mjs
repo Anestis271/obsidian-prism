@@ -899,13 +899,14 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
   }
   for (const ch6Sel of [
     '[data-ag-diff-chip="1"]',
-    '.ag-cs-diff-ctx-menu',
     '.ag-cs-inline-diff-loading',
   ]) {
     const hasOwnRule = ch6Sel.startsWith('.') ? css.includes(`${ch6Sel}{`) : css.includes(ch6Sel);
     assert.equal(hasOwnRule, false, `Channel 1 style.css must decouple Inline Diff rule ${ch6Sel} into Channel 6`);
     assert.ok(inlineDiffMod.INLINE_DIFF_CSS.includes(ch6Sel), `Channel 6 inline-diff-client.js CSS must cover ${ch6Sel}`);
   }
+  assert.equal(css.includes('.ag-cs-diff-ctx-menu{'), false);
+  assert.equal(inlineDiffMod.INLINE_DIFF_CSS.includes('.ag-cs-diff-ctx-menu'), false, 'M3 removes legacy .ag-cs-diff-ctx-menu');
   for (const d11Sel of [
     '[data-ag-perm-selected="1"]',
     '[data-testid="permissions-sandbox-hint"]',
@@ -1403,24 +1404,12 @@ test('D11: vertical flex-row->flex-col inline diff (no header bar + floating SVG
     assert.ok(box.querySelectorAll('.ag-cs-inline-diff-line.is-add').length >= 2);
     assert.ok(box.querySelectorAll('.ag-cs-inline-diff-line.is-del').length >= 1);
 
-    // Right-click on merged chip or diff box opens Obsidian context menu; clicking "Open in Sidebar" triggers native badge click
-    let ctxPrevented = false;
-    env.win.dispatchEvent({
-      type: 'contextmenu',
-      target: fileChip,
-      clientX: 120,
-      clientY: 160,
-      preventDefault() { ctxPrevented = true; },
-      stopPropagation() {},
-    });
-    assert.equal(ctxPrevented, true, 'Right-click on merged diff chip must open custom Obsidian menu');
-    const ctxMenu = env.body.querySelector('.ag-cs-diff-ctx-menu');
-    assert.ok(ctxMenu, 'Must mount .ag-cs-diff-ctx-menu on right-click');
-    const ctxItems = ctxMenu.querySelectorAll('.ag-cs-diff-ctx-item');
-    assert.ok(ctxItems.length >= 2, 'Context menu must provide toggle + open in sidebar');
-    ctxItems[1].dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {} });
-    assert.equal(nativeSidebarClicks, 1, 'Sidebar menu item must trigger native diff click');
-    assert.equal(env.body.querySelector('.ag-cs-diff-ctx-menu'), null, 'Context menu must close after click');
+    // Clicking [Open in Sidebar] button inside M3 32px topbar triggers native badge click; Ch6 leaves contextmenu to Ch16
+    const openSbBtn = box.querySelector('[data-ag-diff-act="sidebar"]');
+    assert.ok(openSbBtn, 'M3 topbar must mount [data-ag-diff-act="sidebar"] button');
+    openSbBtn.dispatchEvent({ type: 'click', preventDefault() {}, stopPropagation() {} });
+    assert.equal(nativeSidebarClicks, 1, 'Sidebar button must trigger native diff click');
+    assert.equal(env.body.querySelector('.ag-cs-diff-ctx-menu'), null, 'M3 removes legacy .ag-cs-diff-ctx-menu');
 
     // Toggling again closes inline diff cleanly
     assert.equal(ctl.toggleInlineDiffPreview(diffBadge), true);
@@ -1429,7 +1418,8 @@ test('D11: vertical flex-row->flex-col inline diff (no header bar + floating SVG
     assert.equal(diffBadge.hasAttribute('data-ag-inline-diff-open'), false);
     assert.equal(spanWrap.hasAttribute('data-ag-inline-diff-open'), false);
 
-    // Fast inertial scroll-to-bottom glide
+    // Fast inertial scroll-to-bottom glide (clear prior inline-diff syncOverflow rAF first)
+    rafQueue.length = 0;
     assert.equal(ctl.runFastScrollToBottom(scrollBtn), true);
     assert.equal(scrollBtn.getAttribute('data-ag-scrolling'), '1');
     nowMs = 200;
@@ -1690,9 +1680,9 @@ test('D13: inline diff escapes narrow 255px inner block to full-width 754px step
 
     const addLines = diffBox.querySelectorAll('.ag-cs-inline-diff-line.is-add');
     assert.equal(addLines.length, 3);
-    assert.equal(addLines[0].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'First row in contiguous add group shows +');
-    assert.equal(addLines[1].querySelector('.ag-cs-inline-diff-sign')?.textContent, '┆', 'Continuation row shows ┆ merged connector');
-    assert.equal(addLines[2].querySelector('.ag-cs-inline-diff-sign')?.textContent, '┆', 'End row shows ┆ merged connector');
+    assert.equal(addLines[0].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'First row in add group shows +');
+    assert.equal(addLines[1].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'M3 renders clean + without jagged dashes');
+    assert.equal(addLines[2].querySelector('.ag-cs-inline-diff-sign')?.textContent, '+', 'End row renders clean + without jagged dashes');
     assert.ok(addLines[2].querySelector('.ag-cs-inline-diff-wrap-tag'), 'Truncated single long line renders wrap indicator tag');
 
     const css = fs.readFileSync(path.join(__dirname, '..', 'style.css'), 'utf8');
@@ -2557,14 +2547,13 @@ test('inline-diff narrow-pane chip overflow guard & CJK action-verb exclusion', 
     'diff chip file pill must truncate long filenames with ellipsis'
   );
   assert.ok(
-    chipLine.includes('& [data-testid="diff-line-count"]{flex-shrink:0 !important;white-space:nowrap;') &&
+    chipLine.includes('& [data-testid="diff-line-count"]{flex-shrink:0;white-space:nowrap;') &&
       css.includes('[data-testid="diff-line-count"]{display:inline-flex;align-items:center;flex-shrink:0;white-space:nowrap;'),
     'diff-line-count badge must remain flex-shrink:0 so +N -M never clips offscreen'
   );
-  const lightChipLine = css.split('\n').slice(25).find((l) => l.includes('[data-ag-diff-chip="1"]{')) || '';
   assert.ok(
-    lightChipLine.includes('[data-ag-diff-chip-file="1"] :is([data-testid="entity-pill"],.inline-pill){background:transparent !important;border-color:transparent !important;box-shadow:none !important;}'),
-    'light theme must clear inner entity-pill box chrome inside merged diff chip'
+    chipLine.includes('[data-ag-diff-chip-file="1"] :is([data-testid="entity-pill"],.inline-pill){background:transparent !important;border-color:transparent !important;border-width:0 !important;box-shadow:none !important;'),
+    'Merged diff chip must clear inner entity-pill box chrome using theme-adaptive tokens'
   );
 
   const env = createMockEnv();

@@ -436,6 +436,23 @@
   display: flex; flex-direction: column; gap: 9px; padding: 12px 13px; border-radius: 11px; background: var(--recessed);
 }
 .dock-mod-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; min-width: 0; }
+.module-name-row { display: inline-flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.dock-help-tip {
+  position: relative; width: 16px; height: 16px; padding: 0; border-radius: 50%;
+  border: 1px solid var(--hairline-strong); background: transparent; color: var(--ink-muted);
+  font-size: 10.5px; font-weight: 600; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+  cursor: help; flex-shrink: 0; transition: color 140ms ease, border-color 140ms ease, background 140ms ease;
+}
+.dock-help-tip:hover, .dock-help-tip:focus-visible { color: var(--ink-primary); border-color: var(--accent-edge); background: var(--group-hover); outline: 0; }
+.dock-help-tip::after {
+  content: attr(data-tip); position: absolute; left: 50%; bottom: calc(100% + 7px); z-index: 20;
+  width: max-content; max-width: 242px; padding: 8px 10px; border-radius: 8px;
+  background: var(--dock-solid); border: 1px solid var(--hairline-strong); box-shadow: 0 8px 22px -6px rgba(0,0,0,0.45);
+  color: var(--ink-primary); font-size: 11.5px; font-weight: 400; line-height: 1.45; white-space: normal; text-align: left;
+  opacity: 0; pointer-events: none; transform: translate(-52%, 4px);
+  transition: opacity 140ms ease, transform 140ms ease;
+}
+.dock-help-tip:hover::after, .dock-help-tip:focus-visible::after { opacity: 1; transform: translate(-52%, 0); }
 .dock-mod-tags { display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
 .dock-tag-zero { background: var(--group-bg); color: var(--ink-muted); }
 .dock-tag-gpu { background: var(--accent-soft); color: var(--ink-primary); }
@@ -471,7 +488,7 @@
 /* Reduced motion */
 @media (prefers-reduced-motion: reduce) {
   .prism-dock, .rail-btn, .rail-tooltip, .prism-switch, .prism-switch::after, .dock-switch, .dock-switch::after,
-  .wp-card, .dock-group, .prism-group, .dock-card, .prism-card, .ctrl-row, .prism-row, .dock-row, .ws-subparams, .is-highlighted, .prism-metric-pill {
+  .wp-card, .dock-group, .prism-group, .dock-card, .prism-card, .ctrl-row, .prism-row, .dock-row, .ws-subparams, .is-highlighted, .prism-metric-pill, .dock-help-tip, .dock-help-tip::after {
     transition: none !important; animation: none !important;
   }
 }

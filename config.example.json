@@ -79,5 +79,9 @@
   "composerDrafts": "off",
   "inlineDiff": "on",
   "strictInputFocus": "on",
-  "batterySaver": "off"
+  "batterySaver": "off",
+  "codexFlow": "on",
+  "sideStage": "on",
+  "sideStageMiniPod": "off",
+  "nativeSkin": "off"
 }

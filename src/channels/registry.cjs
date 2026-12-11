@@ -80,6 +80,10 @@ function createChannelRegistry({ builders, readConfig, teardownMap = null }) {
     bindEntry('contextGuard', builders.shouldEnableContextGuard, builders.buildContextGuardChannel),
     bindEntry('composerDrafts', builders.shouldEnableComposerDrafts, builders.buildComposerDraftsChannel),
     bindEntry('hostPerf', builders.shouldEnableHostPerf, builders.buildHostPerfChannel),
+    bindEntry('codexFlow', builders.shouldEnableCodexFlow, builders.buildCodexFlowChannel),
+    bindEntry('sideStage', builders.shouldEnableSideStage, builders.buildSideStageChannel),
+    // Deferred to post-beta M6 polish:
+    // bindEntry('nativeSkin', builders.shouldEnableNativeSkin, builders.buildNativeSkinChannel),
   ]);
 
   const registryById = new Map(CHANNEL_REGISTRY.map((ch) => [ch.id, ch]));

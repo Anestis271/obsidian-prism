@@ -57,6 +57,7 @@ function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleC
   function readCompiledOmniClient(opts = null) {
     const urlPathPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-url-path.js');
     const auxOverlayPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-aux-overlay.js');
+    const polishPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-artifact-polish.js');
     const omniPath = path.join(rootDir, 'vendor', 'omni-viewer', 'omni-client.js');
     if (!fs.existsSync(omniPath)) {
       return { minCode: '', codeHash: '' };
@@ -64,6 +65,7 @@ function createCoreChannelBuilders({ rootDir, pluginVersion, readConfig, bundleC
     const fileEntries = [
       ...(fs.existsSync(urlPathPath) ? [{ rel: 'vendor/omni-viewer/omni-url-path.js', fullPath: urlPathPath }] : []),
       ...(fs.existsSync(auxOverlayPath) ? [{ rel: 'vendor/omni-viewer/omni-aux-overlay.js', fullPath: auxOverlayPath }] : []),
+      ...(fs.existsSync(polishPath) ? [{ rel: 'vendor/omni-viewer/omni-artifact-polish.js', fullPath: polishPath }] : []),
       { rel: 'vendor/omni-viewer/omni-client.js', fullPath: omniPath },
     ];
     const sig = fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|');
@@ -458,17 +460,22 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
   }
 
   function readCompiledInlineDiffClient(opts = null) {
-    const stylesPath = path.join(rootDir, 'vendor', 'inline-diff', 'inline-diff-styles.js');
-    const rendererPath = path.join(rootDir, 'vendor', 'inline-diff', 'inline-diff-renderer.js');
     const clientPath = path.join(rootDir, 'vendor', 'inline-diff', 'inline-diff-client.js');
     if (!fs.existsSync(clientPath)) {
       return { sig: '', minCode: '', codeHash: '' };
     }
-    const fileEntries = [
-      ...(fs.existsSync(stylesPath) ? [{ rel: 'vendor/inline-diff/inline-diff-styles.js', fullPath: stylesPath }] : []),
-      ...(fs.existsSync(rendererPath) ? [{ rel: 'vendor/inline-diff/inline-diff-renderer.js', fullPath: rendererPath }] : []),
-      { rel: 'vendor/inline-diff/inline-diff-client.js', fullPath: clientPath },
+    const candidates = [
+      'src/runtime/host-ls-bridge.js',
+      'src/runtime/annotation-basket.js',
+      'vendor/inline-diff/inline-diff-i18n.js',
+      'vendor/inline-diff/inline-diff-styles.js',
+      'vendor/inline-diff/inline-diff-syntax.js',
+      'vendor/inline-diff/inline-diff-renderer.js',
+      'vendor/inline-diff/inline-diff-client.js',
     ];
+    const fileEntries = candidates
+      .map((rel) => ({ rel, fullPath: path.join(rootDir, ...rel.split('/')) }))
+      .filter((e) => fs.existsSync(e.fullPath));
     const sig = fileEntries.map((f) => `${f.rel}:${getFileSig(f.fullPath)}`).join('|');
     const cachePath = resolveBundleCachePathOption(opts);
     const curMem = bundleCache.getChannelMemCache('inlineDiff');
@@ -540,6 +547,10 @@ ${CHANNEL_MAIN_FRAME_HOST_GUARD}
       try { delete globalThis.__agPrismInlineDiff; } catch {}
       try { delete window.__agPrismInlineDiffFactory; } catch {}
       try { delete globalThis.__agPrismInlineDiffFactory; } catch {}
+      try { delete window.__agPrismInlineDiffI18n; } catch {}
+      try { delete window.__agPrismInlineDiffCss; } catch {}
+      try { delete window.__agPrismInlineDiffSyntax; } catch {}
+      try { delete window.__agPrismInlineDiffRenderer; } catch {}
       try { delete window.__agPrismInlineDiffResolve; } catch {}
     };
     const getLiveCfg = () => {

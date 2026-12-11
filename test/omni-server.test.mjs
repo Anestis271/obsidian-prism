@@ -608,14 +608,14 @@ test('OmniServer /sandbox/ enforces strict opaque-origin CSP on .html/.htm and /
   assert.equal(cssRes.statusCode, 200);
   assert.equal(cssRes.text, 'body{margin:0}');
 
-  // Direct /sandbox/ access to .svg / .xhtml enforces strict default-src 'none' sandbox CSP
+  // Direct /sandbox/ access to .svg enforces strict default-src 'none' sandbox CSP, while .xhtml follows SANDBOX_HTML_CSP
   const strictDocCsp = "default-src 'none'; style-src 'unsafe-inline'; sandbox";
-  for (const assetName of ['vector.svg', 'doc.xhtml']) {
+  for (const [assetName, expectedCsp] of [['vector.svg', strictDocCsp], ['doc.xhtml', expectedSandboxCsp]]) {
     const assetRes = await httpGetRaw(initHtml.sandboxUrl.replace(/demo\.html$/, assetName));
     assert.equal(assetRes.statusCode, 200);
     assert.equal(
       assetRes.headers['content-security-policy'],
-      strictDocCsp,
+      expectedCsp,
       `/sandbox/ must enforce strict sandbox CSP on ${assetName}`
     );
   }

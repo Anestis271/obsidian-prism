@@ -4178,12 +4178,13 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
     }
   }
 
-  // B) Backend retains all 16 DOCK_CATALOG_MODULES while System Modules UI renders only the 3 primary rail modules + standalone packs across locales with zero raw camelCase IDs
+  // B) Backend retains all 17 DOCK_CATALOG_MODULES while System Modules UI renders the 3 primary rail modules + Beta suite card + standalone packs across locales with zero raw camelCase IDs
   {
-    assert.equal(DOCK_CATALOG_MODULES.length, 16);
+    assert.equal(DOCK_CATALOG_MODULES.length, 17);
+    assert.equal(DOCK_CATALOG_MODULES.includes('nativeSkin'), false, 'M6 nativeSkin must NOT enter Dock modules');
     const RAW_CAMEL_IDS = [
       'sidePanelVtabs', 'customAssets', 'visualAccents', 'promptEnhancer', 'contextGuard', 'composerDrafts', 'hostPerf',
-      'periodicModelPicker', 'effortSlider', 'sidebarStudio', 'projectPartitions', 'omniViewer',
+      'periodicModelPicker', 'effortSlider', 'sidebarStudio', 'projectPartitions', 'omniViewer', 'codexSuite',
     ];
     const { doc, sandbox } = loadDockScripts([
       'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
@@ -4195,6 +4196,7 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
     const catalogPayload = DOCK_CATALOG_MODULES.map((id) => ({
       id,
       enabled: true,
+      beta: id === 'codexSuite',
       group: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'standalone' : 'embedded',
       category: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'visual' : 'tools',
       impactLevel: 'light',
@@ -4220,14 +4222,27 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
       sysMod.renderModules(host, ctx);
       await new Promise((r) => setImmediate(r));
 
-      const cards = host.querySelectorAll('.dock-mod-card');
-      assert.equal(cards.length, 3, `Locale ${loc} System Modules must render strictly the 3 primary rail cards`);
-      assert.deepEqual(cards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+      const primarySec = host.querySelector('[data-dock-section="modules-standalone"]');
+      const primaryCards = primarySec.querySelectorAll('.dock-mod-card');
+      assert.equal(primaryCards.length, 3, `Locale ${loc} System Modules must render strictly the 3 primary rail cards`);
+      assert.deepEqual(primaryCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+      const mascotPrimaryCard = primaryCards.find((c) => c.getAttribute('data-module-id') === 'mascot');
+      assert.ok(
+        mascotPrimaryCard?.querySelectorAll('.micro-badge').some((b) => b.textContent === 'Beta' && b.classList.contains('is-warn')),
+        `${loc} mascot primary card must carry Beta micro-badge.is-warn`
+      );
+      const betaSec = host.querySelector('[data-dock-section="modules-beta"]');
+      const betaCards = betaSec ? betaSec.querySelectorAll('.dock-mod-card') : [];
+      assert.equal(betaCards.length, 1, `Locale ${loc} must render the Codex Experience Suite Beta card`);
+      assert.equal(betaCards[0].getAttribute('data-module-id'), 'codexSuite');
+      assert.ok(betaCards[0].querySelectorAll('.micro-badge').some((b) => b.textContent === 'Beta'), `${loc} codexSuite must show Beta badge`);
+      const tipBtn = betaCards[0].querySelector('.dock-help-tip');
+      assert.ok(tipBtn && String(tipBtn.getAttribute('data-tip') || '').length > 10, `${loc} codexSuite must carry ? tooltip copy`);
       assert.ok(
         host.querySelector('[data-dock-section="dlc-extras"]')?.querySelector('[data-dlc-id="periodic-keyboard-3d"]'),
         `Locale ${loc} must surface standalone 3D DLC pack`
       );
-      for (const card of cards) {
+      for (const card of [...primaryCards, ...betaCards]) {
         const modId = card.getAttribute('data-module-id');
         const nameText = String(card.querySelector('.module-name')?.textContent || '').trim();
         const descText = String(card.querySelector('.ctrl-desc')?.textContent || '').trim();
@@ -4417,8 +4432,12 @@ test('35. Primary-rail System Modules IA slimming, Appearance customAssets/visua
   dock.open({ tab: 'system', subtab: 'modules', skipHydrate: true });
   await new Promise((r) => setTimeout(r, 20));
 
-  const modCards = mainEl.querySelectorAll('.dock-mod-card');
-  assert.deepEqual(modCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+  const standaloneCards = mainEl.querySelector('[data-dock-section="modules-standalone"]').querySelectorAll('.dock-mod-card');
+  assert.deepEqual(standaloneCards.map((c) => c.getAttribute('data-module-id')), ['wallpaper', 'mascot', 'ai']);
+  const betaCard = mainEl.querySelector('[data-dock-section="modules-beta"]')?.querySelector('.dock-mod-card[data-module-id="codexSuite"]');
+  assert.ok(betaCard, 'System Modules must render codexSuite card under modules-beta');
+  assert.ok(betaCard.querySelector('.dock-help-tip')?.getAttribute('data-tip'), 'codexSuite card must expose ? tooltip');
+  assert.equal(mainEl.querySelector('.dock-mod-card[data-module-id="nativeSkin"]'), null, 'M6 nativeSkin must remain excluded');
   assert.ok(mainEl.textContent.includes('停用后将从右侧功能轨隐藏并停止加载'));
   assert.ok(mainEl.querySelector('[data-parent-dlc-tree="wallpaper"]')?.querySelector('[data-dlc-id="wallpaper-scene-engine"]'), 'wallpaper-scene-engine stays attached to wallpaper');
   assert.ok(mainEl.querySelector('[data-dock-section="dlc-extras"]')?.querySelector('[data-dlc-id="periodic-keyboard-3d"]'), '3D Periodic Keyboard appears in standalone expansion packs section');
@@ -5187,4 +5206,89 @@ test('Ch20 PrismDock: data-agi18n-ignore stamping, 9-locale tpSwitchHint toggle 
   const banner = sysWarnHost.querySelector('[data-testid="prism-tp-mutex-banner"]');
   assert.ok(banner, 'Mutex/heavyThemes conflict must render 1 read-only banner');
   assert.ok(banner.textContent.includes('agy-claude-style') && banner.textContent.includes('chuanban'));
+});
+
+test('Beta badges: mascot keeps primary System card + mascot tab header & first group Beta badges, and Workspace context-guard shows Beta badge', async () => {
+  const { DOCK_CATALOG_MODULES } = await import('../src/daemon/module-lifecycle-service.mjs');
+  const { doc, sandbox: win } = loadDockScripts([
+    'dock-i18n-cjk.js', 'dock-i18n-latin.js', 'dock-i18n-v2-cjk.js', 'dock-i18n-v2-latin.js',
+    'dock-bridges.js', 'dock-store.js', 'dock-ui-kit.js',
+    'dock-tab-appearance.js', 'dock-tab-wallpaper-optics.js', 'dock-wp-gallery-filter.js',
+    'dock-wp-gallery.js', 'dock-tab-wallpaper.js', 'dock-we-props-parser.js', 'dock-we-props.js',
+    'dock-tab-workspace.js', 'dock-tab-mascot.js', 'dock-tab-ai-profiles.js', 'dock-tab-ai.js',
+    'dock-tab-system-modules.js', 'dock-tab-system-about.js', 'dock-tab-system.js',
+    'dock-host-trigger.js', 'dock-shell.js',
+  ], {
+    navigator: { language: 'zh-CN' },
+    MutationObserver: class { observe() {} disconnect() {} },
+    localStorage: { getItem: () => null, setItem() {}, removeItem() {} },
+    __agPrismDockCall(raw) {
+      const req = JSON.parse(raw);
+      if (req.action === 'modules-catalog') {
+        win.__agPrismDockResolve?.(req.id, {
+          ok: true,
+          modules: DOCK_CATALOG_MODULES.map((id) => ({
+            id,
+            enabled: true,
+            beta: id === 'codexSuite',
+            group: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'standalone' : 'embedded',
+            category: ['wallpaper', 'mascot', 'ai'].includes(id) ? 'visual' : 'tools',
+            impactLevel: 'light',
+            tags: [],
+            attachedDlcs: [],
+          })),
+        });
+      } else if (req.action === 'dlc-state') {
+        win.__agPrismDockResolve?.(req.id, { ok: true, installed: [], packs: [] });
+      } else {
+        win.__agPrismDockResolve?.(req.id, { ok: true });
+      }
+    },
+  });
+
+  const dock = win.__agPrismDock;
+  try {
+    dock.sync({ language: 'zh-CN', hiddenDockTabs: '', mascot: 'crab' });
+    const hostEl = doc.querySelector('[data-testid="ag-prism-dock-host"]');
+    const rootEl = hostEl.shadowRoot || hostEl;
+    const mainEl = rootEl.querySelector('.dock-main');
+
+    // 1) System -> Modules: mascot remains in primary card zone with Beta badge; codexSuite sits in Beta zone
+    dock.open({ tab: 'system', subtab: 'modules', skipHydrate: true });
+    await new Promise((r) => setTimeout(r, 20));
+    const primarySec = mainEl.querySelector('[data-dock-section="modules-standalone"]');
+    const mascotCard = primarySec?.querySelector('.dock-mod-card[data-module-id="mascot"]');
+    assert.ok(mascotCard, 'mascot must remain in modules-standalone primary card section');
+    const mascotCardBeta = mascotCard.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
+    assert.ok(mascotCardBeta && mascotCardBeta.classList.contains('is-warn'), 'mascot System card must carry micro-badge.is-warn Beta badge');
+    assert.equal(mainEl.querySelector('[data-dock-section="modules-beta"]')?.querySelector('.dock-mod-card[data-module-id="mascot"]'), null);
+
+    // 2) Mascot tab: top bar [data-dock-tab-beta="mascot"] and first group head both display Beta badge
+    dock.switchTab('mascot');
+    const topBeta = rootEl.querySelector('[data-dock-tab-beta="mascot"]');
+    assert.ok(topBeta, 'dock header must mount [data-dock-tab-beta="mascot"]');
+    assert.equal(topBeta.textContent, 'Beta');
+    assert.equal(topBeta.classList.contains('micro-badge'), true);
+    assert.equal(topBeta.classList.contains('is-warn'), true);
+    assert.equal(topBeta.hidden, false, 'mascot tab top Beta badge must be visible when activeTab=mascot');
+    assert.equal(topBeta.hasAttribute('hidden'), false);
+
+    const firstMascotGroup = mainEl.querySelector('[data-dock-section="mascot-squad"]');
+    const groupBeta = firstMascotGroup?.querySelector('.group-head')?.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
+    assert.ok(groupBeta && groupBeta.classList.contains('is-warn'), 'mascot first group head must carry micro-badge.is-warn Beta badge');
+
+    // 3) Workspace tab: mascot header Beta hides, and context-guard card title displays micro-badge.is-warn Beta badge
+    dock.switchTab('workspace', 'telemetry');
+    assert.equal(topBeta.hidden, true, 'mascot tab top Beta badge must hide on non-mascot tabs');
+    assert.equal(topBeta.hasAttribute('hidden'), true);
+
+    const cgCard = mainEl.querySelector('[data-dock-section="context-guard"]');
+    assert.ok(cgCard, 'Workspace telemetry subtab must render context-guard card');
+    const cgTitleRow = cgCard.querySelector('.module-name-row');
+    assert.ok(cgTitleRow?.querySelector('.prism-card-title'), 'context-guard Beta badge must sit beside .prism-card-title');
+    const cgBeta = cgTitleRow.querySelectorAll('.micro-badge').find((b) => b.textContent === 'Beta');
+    assert.ok(cgBeta && cgBeta.classList.contains('is-warn'), 'context-guard card title must carry micro-badge.is-warn Beta badge');
+  } finally {
+    dock.destroy();
+  }
 });

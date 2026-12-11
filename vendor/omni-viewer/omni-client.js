@@ -101,14 +101,17 @@
     mp4: 'video', webm: 'video', mov: 'video', m4v: 'video', mkv: 'video', ogv: 'video',
     mp3: 'audio', wav: 'audio', ogg: 'audio', flac: 'audio', m4a: 'audio', aac: 'audio', opus: 'audio',
     svg: 'svg', png: 'image', jpg: 'image', jpeg: 'image', webp: 'image', gif: 'image', avif: 'image', bmp: 'image', ico: 'image',
-    html: 'html', htm: 'html', pdf: 'pdf',
+    html: 'html', htm: 'html', xhtml: 'html', pdf: 'pdf',
     csv: 'table', tsv: 'table', jsonl: 'table', ndjson: 'table',
     ttf: 'font', otf: 'font', woff: 'font', woff2: 'font',
     mmd: 'mermaid', mermaid: 'mermaid',
+    md: 'markdown', mdx: 'markdown',
+    json: 'data', jsonc: 'data', yaml: 'data', yml: 'data',
   };
+  const AUX_PANE_ANCHOR_SEL = '[data-testid="aux-pane-split"], [data-side-panel-body], [data-side-panel-maximized]';
 
   const AUX_SWITCHABLE_EXTS = new Set(Object.keys(PREVIEW_KIND_BY_EXT));
-  const AUTO_PREVIEW_EXTS = new Set(['html', 'htm', 'svg']);
+  const AUTO_PREVIEW_EXTS = new Set(['html', 'htm', 'xhtml', 'svg']);
 
   const KNOWN_FILE_EXTS = new Set([
     ...AUX_SWITCHABLE_EXTS,
@@ -220,7 +223,7 @@
     `.ag-omni-autolink:hover{background:color-mix(in srgb,${ACC} 16%,transparent);text-decoration-color:${ACC}}`,
     'html[data-ag-cs-motion="off"] .ag-omni-autolink,html[data-ag-cs-motion="off"] .ag-omni-menu,html[data-ag-cs-motion="off"] .ag-omni-mermaid-zoom-btn{transition:none!important;animation:none!important}',
     '.ag-omni-menu{position:fixed;z-index:2147483640;min-width:208px;max-width:300px;padding:5px;border-radius:var(--ag-cs-r-lg,10px);background:var(--ag-cs-popover-bg,var(--card,rgba(23,24,30,.95)));color:var(--foreground,#F2F2F5);border:1px solid var(--ag-cs-border-2,var(--card-border,rgba(255,255,255,.12)));box-shadow:var(--ag-cs-surface-sh,0 14px 36px rgba(0,0,0,.38));backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:12.5px;line-height:1.35;user-select:none;outline:none}',
-    'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-motion="off"]) :is(.ag-omni-menu,.ag-prism-omni-menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
+    'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-perf-mode="eco"],[data-ag-cs-motion="off"]) :is(.ag-omni-menu,.ag-prism-omni-menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
     `.ag-omni-menu-header{padding:4px 8px 5px;font-size:11px;color:var(--muted-foreground,rgba(148,163,184,.85));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.14)));margin-bottom:4px;font-family:${MONO}}`,
     '.ag-omni-menu-sep{height:1px;margin:4px;background:var(--ag-cs-border-1,var(--border,rgba(148,163,184,.15)))}',
     '.ag-omni-menu-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:6px 9px;border:0;border-radius:var(--ag-cs-r-sm,4px);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
@@ -235,9 +238,11 @@
     `.ag-omni-mermaid-zoom-btn:hover{opacity:1!important;background:color-mix(in srgb,${ACC} 18%,var(--card,#1e293b))}`,
     '.ag-omni-aux-layer{position:fixed;display:flex;flex-direction:column;pointer-events:none;overflow:hidden;z-index:20}',
     '.ag-omni-aux-layer[data-active-mode="workbench"]{background:var(--ag-cs-tonal-0,var(--background,#0B0B0E))}',
-    '.ag-omni-aux-bar{display:flex;align-items:center;gap:6px;padding:4px 10px;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.16)));background:var(--ag-cs-tonal-2,var(--card,var(--ag-cs-panel-bg,rgba(20,23,30,.94))));font-size:11.5px;flex-shrink:0;pointer-events:auto}',
-    '.ag-omni-aux-notice{font-size:11px;color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;user-select:none}',
-    '.ag-omni-sandbox-badge{margin-left:auto;display:inline-flex;align-items:center;gap:4px;height:20px;padding:0 7px;border-radius:999px;border:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.2)));background:var(--ag-cs-tonal-1,rgba(255,255,255,.04));color:var(--muted-foreground,var(--ag-cs-muted,#94a3b8));font-size:10.5px;font-weight:500;letter-spacing:.01em;line-height:1;white-space:nowrap;user-select:none;opacity:.86}',
+    '.ag-omni-hdr-toggle{appearance:none;display:inline-flex;align-items:center;justify-content:center;width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent;color:var(--secondary-foreground,#c4c4ce);opacity:1;cursor:pointer;flex:none;transition:background-color .11s ease,color .11s ease,transform .11s ease}',
+    '.ag-omni-hdr-toggle:hover{background:var(--secondary,rgba(255,255,255,.08));color:var(--foreground,#fff)}',
+    '.ag-omni-hdr-toggle[data-active="1"]{background:transparent;color:var(--ag-cs-accent,var(--primary,#669DF6))}',
+    '.ag-omni-hdr-toggle:active{transform:scale(.95)}',
+    '.ag-omni-hdr-toggle svg{width:18px;height:18px;display:block;flex:none}',
     '.ag-omni-aux-overlay{width:100%;flex:1 1 0%;min-height:0;border:0;display:block;pointer-events:auto;background:var(--ag-cs-tonal-0,var(--background,#0B0B0E));opacity:0;transition:opacity 140ms ease}',
     '.ag-omni-aux-overlay[data-wb-ready="1"]{opacity:1}',
     '.ag-omni-aux-overlay[hidden]{display:none!important;pointer-events:none!important}',
@@ -530,15 +535,46 @@
     }
 
     function openHostSidePanel(reduxStore, hasV2, st, treeId) {
-      reduxStore.dispatch({ type: 'sidePanel/setSidePanelOpen', payload: { treeId, isOpen: true } });
+      reduxStore.dispatch({
+        type: 'sidePanel/setSidePanelOpen',
+        payload: { ...(hasV2 ? { panelScope: treeId } : {}), treeId, isOpen: true },
+      });
       if (hasV2 && treeId?.kind === 'cascadeId' && st.sidePanelV2?.overviewPanelOpen?.[treeId.cascadeId]) {
         reduxStore.dispatch({ type: 'sidePanelV2/setOverviewPanelOpen', payload: { cascadeId: treeId.cascadeId, open: false } });
       }
     }
 
+    function scheduleHostTabActivate(reduxStore, treeId, tabId, wantName) {
+      if (!D?.querySelectorAll || !W?.setTimeout) return;
+      const syncTab = (triesLeft) => {
+        if (destroyed) return;
+        try {
+          const curUrlTab = new URLSearchParams(W.location?.search || '').get('tab') || '';
+          const curSt = reduxStore.getState?.() || {};
+          const curPane = getSidePanelPaneSlice(curSt.sidePanelV2, treeId);
+          if (curUrlTab === tabId && curPane?.activeTabId === tabId) return;
+          const split = D.querySelector('[data-testid="aux-pane-split"]') || D;
+          const byId = Array.from(split.querySelectorAll('button[data-tab-id], [data-tab-id]')).find(
+            (el) => el.getAttribute?.('data-tab-id') === tabId
+          );
+          const tabBtn = byId || (() => {
+            if (!wantName) return null;
+            const leaf = Array.from(split.querySelectorAll('span, div, button')).find(
+              (el) => el.children.length === 0 && String(el.textContent || '').trim() === wantName
+            );
+            return leaf && (findClosest(leaf, '[role="tab"], [draggable="true"], button') || leaf);
+          })();
+          if (tabBtn?.click) { tabBtn.click(); return; }
+        } catch (_) {}
+        if (triesLeft > 0) W.setTimeout(() => syncTab(triesLeft - 1), 60);
+      };
+      W.setTimeout(() => syncTab(6), 40);
+    }
+
     function openInHostNativeBrowserTab(rawUrl, opts = {}) {
       const url = String(rawUrl || '').trim();
       if (!url) return false;
+      try { W?.__agPrismSideStage?.setMainTabActive?.(false); } catch (_) {}
 
       const title = String(opts.title || '').trim();
       const preferredTabId = String(opts.preferredTabId || '').trim();
@@ -649,6 +685,7 @@
             type: hasV2 ? 'sidePanelV2/setActiveTab' : 'sidePanel/setActiveTab',
             payload: hasV2 ? { panelScope: treeId, treeId, tabId } : { treeId, tabId },
           });
+          if (hasV2) scheduleHostTabActivate(reduxStore, treeId, tabId, title);
           recordNativeTabOpen({ method: 'redux', url, tabId, title, treeId });
           return true;
         } catch (_) {}
@@ -772,6 +809,8 @@
         ['theme', vs.theme], ['palette', vs.palette], ['lightPreset', vs.lightPreset],
         ['accent', vs.accent], ['corners', vs.corners], ['lang', vs.lang],
       ];
+      if (opts.embed) pairs.push(['embed', String(opts.embed)]);
+      if (W?.location?.origin && W.location.origin !== 'null') pairs.push(['parentOrigin', String(W.location.origin)]);
       if (opts.name) pairs.push(['name', String(opts.name)]);
       if (opts.lineStart) pairs.push(['lineStart', String(opts.lineStart)]);
       if (opts.lineEnd) pairs.push(['lineEnd', String(opts.lineEnd)]);
@@ -782,12 +821,27 @@
       return `${meta.baseUrl}/viewer?${qs}${hash}`;
     }
 
+    function readHostCssVariables() {
+      const out = {};
+      try {
+        const cs = D?.documentElement && typeof W?.getComputedStyle === 'function' ? W.getComputedStyle(D.documentElement) : null;
+        if (!cs) return out;
+        for (const k of ['--ag-cs-tonal-0', '--ag-cs-tonal-1', '--ag-cs-tonal-2', '--ag-cs-tonal-3', '--font-sans', '--ag-prism-bg-popover', '--ag-prism-border-default', '--ag-prism-text-primary']) {
+          const v = String(cs.getPropertyValue(k) || '').trim();
+          if (v) out[k] = v;
+        }
+      } catch (_) {}
+      return out;
+    }
+
     function buildSyncPayload(sessionOverride) {
       const { theme, palette, lightPreset, accent, corners, lang } = readVisualState();
       return {
         type: 'ag-prism-workbench-sync',
         theme, palette, lightPreset, accent, corners, lang,
+        cssVariables: readHostCssVariables(),
         path: sessionOverride?.filePath || '',
+        ...(typeof sessionOverride?.floatingComposerInset === 'number' ? { floatingComposerInset: sessionOverride.floatingComposerInset } : {}),
         ...(sessionOverride?.lineStart ? { lineStart: sessionOverride.lineStart } : {}),
         ...(sessionOverride?.lineEnd ? { lineEnd: sessionOverride.lineEnd } : {}),
         ...(sessionOverride?.rawContent ? { rawContent: sessionOverride.rawContent } : {}),
@@ -801,7 +855,16 @@
       } catch (_) {}
     }
 
+    let artifactPolishCtl = null;
+    function syncArtifactPolish(scopeEl) {
+      const mod = W?.__agPrismOmniArtifactPolish || G.__agPrismOmniArtifactPolish;
+      if (!mod?.createArtifactPolishController) return;
+      if (!artifactPolishCtl) artifactPolishCtl = mod.createArtifactPolishController({ win: W, doc: D });
+      try { artifactPolishCtl.sync(scopeEl); } catch (_) {}
+    }
+
     function broadcastThemeAndLocaleSync() {
+      syncArtifactPolish(D);
       const s = getStrings();
       for (const rec of mountedAuxSwitches) {
         if (rec.iframe && rec.iframe.isConnected && rec.iframe.contentWindow) {
@@ -826,6 +889,44 @@
       return openInHostNativeBrowserTab(url);
     }
 
+    function openLocalFileInHostPanel(absPath, opts = {}) {
+      const clean = String(absPath || '').trim();
+      if (!clean) return false;
+      const fileUri = toFileUri(clean);
+      if (!fileUri) return false;
+      const { reduxStore } = discoverHostBridge();
+      if (reduxStore && typeof reduxStore.dispatch === 'function') {
+        try {
+          const st = reduxStore.getState?.() || {};
+          const hasV2 = Boolean(st.sidePanelV2);
+          const treeId = resolveHostTreeId(reduxStore, null);
+          const cascadeId = treeId?.kind === 'cascadeId' ? treeId.cascadeId : undefined;
+          const baseUri = fileUri.split('#')[0];
+          const tabId = `file__${baseUri}`;
+          openHostSidePanel(reduxStore, hasV2, st, treeId);
+          reduxStore.dispatch({
+            type: hasV2 ? 'sidePanelV2/setContent' : 'sidePanel/setContent',
+            payload: {
+              ...(hasV2 ? { panelScope: treeId } : {}),
+              treeId,
+              tabId,
+              keepOpen: true,
+              background: false,
+              content: { type: 'fileView', fileView: { fileUri: baseUri, ...(cascadeId ? { cascadeId } : {}) } },
+            },
+          });
+          reduxStore.dispatch({
+            type: hasV2 ? 'sidePanelV2/setActiveTab' : 'sidePanel/setActiveTab',
+            payload: hasV2 ? { panelScope: treeId, treeId, tabId } : { treeId, tabId },
+          });
+          if (hasV2) scheduleHostTabActivate(reduxStore, treeId, tabId, opts.title || getBaseName(clean));
+          recordNativeTabOpen({ method: 'fileView', url: baseUri, tabId, title: opts.title || getBaseName(clean), treeId });
+          return true;
+        } catch (_) {}
+      }
+      return false;
+    }
+
     async function openFile(rawFilePath, opts = {}) {
       const parsed = parseFileUriToPath(rawFilePath);
       const cleanPath = parsed.filePath;
@@ -844,15 +945,30 @@
         if (res?.ok && res.absPath) finalPath = res.absPath;
         else if (wsHint) finalPath = normalizeSlashes(wsHint).replace(/\/$/, '') + '/' + finalPath.replace(/^\.\//, '');
       }
+
+      const baseTitle = opts.title || (finalPath ? getBaseName(finalPath) : getStrings().omniZoomDiagram);
+      const resolvedKind = isInlineMermaid ? 'mermaid' : detectPreviewKind(finalPath, opts.kind);
+
+      if (!isInlineMermaid && finalPath) {
+        if (openLocalFileInHostPanel(finalPath, { lineStart, lineEnd, title: baseTitle, kind: resolvedKind })) {
+          try { W?.__agPrismSideStage?.setMainTabActive?.(false); } catch (_) {}
+          return true;
+        }
+        if (typeof env.onNativeTabOpen === 'function') {
+          const fallbackEntry = { method: 'fallback', url: toFileUri(finalPath) || finalPath, tabId: `file__${finalPath}`, title: baseTitle, treeId: null };
+          recordNativeTabOpen(fallbackEntry);
+          try { env.onNativeTabOpen(fallbackEntry); } catch (_) {}
+          return true;
+        }
+        return openExternalTarget(finalPath);
+      }
+
       const meta = await ensureServerMeta();
       if (!meta) return finalPath ? openExternalTarget(finalPath) : false;
-
-      const resolvedKind = isInlineMermaid ? 'mermaid' : detectPreviewKind(finalPath, opts.kind);
-      const baseTitle = opts.title || (finalPath ? getBaseName(finalPath) : getStrings().omniZoomDiagram);
       const rangeSuffix = lineStart ? (lineEnd ? ` #L${lineStart}-L${lineEnd}` : ` #L${lineStart}`) : '';
-      const preferredTabId = isInlineMermaid ? 'prism-omni__mermaid' : `prism-omni__${shortStableHash(normalizeSlashes(finalPath).toLowerCase())}`;
+      const preferredTabId = 'prism-omni__mermaid';
       const viewerUrl = buildViewerUrl(meta, {
-        filePath: finalPath, kind: resolvedKind, name: baseTitle, lineStart, lineEnd, rawContent: isInlineMermaid ? opts.rawContent || '' : '',
+        filePath: finalPath, kind: resolvedKind, name: baseTitle, lineStart, lineEnd, rawContent: opts.rawContent || '',
       });
       return openInHostNativeBrowserTab(viewerUrl, { title: `${baseTitle}${rangeSuffix}`, preferredTabId });
     }
@@ -895,7 +1011,23 @@
       return p || b;
     }
 
-    function getAuxPortal() {
+    function getAuxPortal(hostEl) {
+      const focusScope = hostEl && typeof findClosest === 'function' ? findClosest(hostEl, '[data-side-panel-focus-scope="true"]') : null;
+      if (focusScope && D && typeof D.createElement === 'function') {
+        try {
+          if (W?.getComputedStyle?.(focusScope)?.position === 'static' && focusScope.style) focusScope.style.position = 'relative';
+        } catch (_) {}
+        let sp = focusScope.querySelector?.('[data-ag-prism-aux-portal="1"]') || null;
+        if (!sp) {
+          sp = markNoTranslate(D.createElement('div'));
+          sp.setAttribute('data-ag-prism-aux-portal', '1');
+          sp.setAttribute('data-ag-owned', '1');
+          sp.setAttribute('data-ag-prism-omni-owned', '1');
+          if (sp.style) sp.style.cssText = 'position:absolute;inset:0;pointer-events:none;z-index:5;contain:layout style';
+          focusScope.appendChild(sp);
+        }
+        return sp;
+      }
       const b = D?.body || D?.documentElement;
       if (!b) return null;
       let p = D.getElementById?.('ag-prism-aux-portal') || b.querySelector?.('#ag-prism-aux-portal');
@@ -911,7 +1043,7 @@
     }
 
     function openContextMenuAt(clientX, clientY, headerLabel, entries) {
-      if (!D) return;
+      if (!D || W?.__agPrismContextMenu?.isActive?.()) return;
       closeContextMenu();
 
       const menu = markNoTranslate(D.createElement('div'));
@@ -1213,12 +1345,202 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         else if (ev?.type === 'scroll') scheduleAuxLayoutSync(true);
       }
     }
+    function findMountedAuxRec(ctx) {
+      for (const rec of mountedAuxSwitches) {
+        if (ctx?.target && rec.iframe === ctx.target) return rec;
+        if (ctx?.filePath && rec.filePath === ctx.filePath) return rec;
+      }
+      return Array.from(mountedAuxSwitches).find((r) => r.activeMode === 'workbench' && r.iframe?.isConnected) || null;
+    }
+
+    function listStripNativeTabs(ctx) {
+      const strip = ctx?.stripEl?.isConnected ? ctx.stripEl : D?.querySelector?.('[data-side-panel-strip]');
+      if (!strip || typeof strip.querySelectorAll !== 'function') return { strip: null, tabs: [], targetTab: null, targetIdx: -1 };
+      const tabs = Array.from(strip.querySelectorAll('[data-tab-id], [role="tab"]')).filter(
+        (el) => el && el.getAttribute?.('data-ag-ss-main-tab-btn') !== '1'
+      );
+      let targetTab = ctx?.tabEl && tabs.includes(ctx.tabEl) ? ctx.tabEl : null;
+      if (!targetTab && ctx?.tabId) targetTab = tabs.find((el) => el.getAttribute?.('data-tab-id') === ctx.tabId) || null;
+      if (!targetTab) {
+        const aid = strip.getAttribute?.('data-active-tab-id');
+        if (aid) targetTab = tabs.find((el) => el.getAttribute?.('data-tab-id') === aid) || null;
+      }
+      return { strip, tabs, targetTab, targetIdx: targetTab ? tabs.indexOf(targetTab) : -1 };
+    }
+
+    function readTabFiberHandlers(tabEl) {
+      if (!tabEl || typeof Object.keys !== 'function') return null;
+      try {
+        const fk = Object.keys(tabEl).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactProps$'));
+        let f = fk ? tabEl[fk] : null;
+        for (let d = 0; f && d < 8; d++, f = f.return) {
+          const p = f.memoizedProps || f.pendingProps;
+          if (p && (typeof p.onClose === 'function' || typeof p.onCloseOtherTabs === 'function')) return p;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function closeSingleStripTab(tabEl) {
+      if (!tabEl) return false;
+      const fp = readTabFiberHandlers(tabEl);
+      if (typeof fp?.onClose === 'function') {
+        try { fp.onClose(); return true; } catch (_) {}
+      }
+      const innerBtn = tabEl.querySelector?.('button[aria-label*="Close" i], button[aria-label*="关闭"], [data-testid*="close"]');
+      if (innerBtn?.click) { innerBtn.click(); return true; }
+      const sibBtns = Array.from(tabEl.parentElement?.querySelectorAll?.('button') || []);
+      const sibClose = sibBtns.find((b) => b !== tabEl && /close|关闭/i.test(String(b.getAttribute?.('aria-label') || b.getAttribute?.('title') || '')));
+      if (sibClose?.click) { sibClose.click(); return true; }
+      return false;
+    }
+
+    function handleAuxAction(action, ctx) {
+      if (action === 'close' || action === 'close-others' || action === 'close-right') {
+        const { tabs, targetTab, targetIdx } = listStripNativeTabs(ctx);
+        if (!targetTab || targetIdx < 0) return false;
+        if (action === 'close') return closeSingleStripTab(targetTab);
+        if (action === 'close-others') {
+          const others = tabs.filter((_, i) => i !== targetIdx);
+          if (!others.length) return false;
+          const fp = readTabFiberHandlers(targetTab);
+          if (typeof fp?.onCloseOtherTabs === 'function') {
+            try { fp.onCloseOtherTabs(); return true; } catch (_) {}
+          }
+          let closed = 0;
+          for (let i = others.length - 1; i >= 0; i--) { if (closeSingleStripTab(others[i])) closed++; }
+          return closed > 0;
+        }
+        const rightTabs = tabs.slice(targetIdx + 1);
+        if (!rightTabs.length) return false;
+        let closed = 0;
+        for (let i = rightTabs.length - 1; i >= 0; i--) { if (closeSingleStripTab(rightTabs[i])) closed++; }
+        return closed > 0;
+      }
+      if (action === 'toggle-fullscreen') {
+        D?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.click?.();
+        return true;
+      }
+      if (action === 'open-link' && ctx?.href) {
+        void openUrl(ctx.href, 'auto');
+        return true;
+      }
+      if (ctx?.isArtifact) {
+        const artApi = W?.__agPrismArtifactPolish || G.__agPrismArtifactPolish;
+        if (action === 'toggle-toc') { artApi?.toggleToc?.(); return true; }
+        if (action === 'toggle-width') { artApi?.toggleWidth?.(); return true; }
+        return false;
+      }
+      const rec = findMountedAuxRec(ctx);
+      if (action === 'open-editor') {
+        if (rec?.switchMode) { void rec.switchMode(false); return true; }
+        const fp = ctx?.filePath || rec?.filePath || '';
+        if (fp) { void openExternalTarget(fp); return true; }
+        return false;
+      }
+      if (action === 'open-external') {
+        const fp = ctx?.filePath || rec?.filePath || '';
+        if (fp) { void openExternalTarget(fp); return true; }
+        return false;
+      }
+      if (action === 'toggle-source' || action === 'toggle-toc' || action === 'toggle-width' || action === 'reload') {
+        if (rec?.iframe?.contentWindow && serverMeta?.baseUrl) {
+          try {
+            rec.iframe.contentWindow.postMessage({ type: 'ag-prism-workbench-command', action }, serverMeta.baseUrl);
+            return true;
+          } catch (_) {}
+        }
+        if (action === 'toggle-source' && rec?.switchMode) {
+          void rec.switchMode(rec.activeMode !== 'workbench');
+          return true;
+        }
+      }
+      return false;
+    }
+
     function onWindowMessage(ev) {
-      if (!enabled || !ev || !ev.data || typeof ev.data !== 'object' || !serverMeta?.baseUrl || ev.origin !== serverMeta.baseUrl || ev.data.type !== 'ag-prism-workbench-ready') return;
+      if (!enabled || !ev || !ev.data || typeof ev.data !== 'object' || !serverMeta?.baseUrl || ev.origin !== serverMeta.baseUrl) return;
+      let matchedRec = null;
       for (const rec of mountedAuxSwitches) {
         if (rec.iframe && rec.iframe.isConnected && ev.source === rec.iframe.contentWindow) {
-          rec.iframe.setAttribute('data-wb-ready', '1'); pushWorkbenchSyncToIframe(rec.iframe, { filePath: rec.filePath }); return;
+          matchedRec = rec;
+          break;
         }
+      }
+      if (!matchedRec) return;
+      if (ev.data.type === 'ag-prism-workbench-dismiss') {
+        try { (W?.__agPrismContextMenu || G.__agPrismContextMenu)?.close?.(true); } catch (_) {}
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-ready') {
+        matchedRec.iframe.setAttribute('data-wb-ready', '1');
+        matchedRec.annotatable = Boolean(ev.data.canAnnotate);
+        if (matchedRec.layer) {
+          if (matchedRec.annotatable) matchedRec.layer.setAttribute('data-wb-annotatable', '1');
+          else matchedRec.layer.removeAttribute('data-wb-annotatable');
+        }
+        try { (W?.__agPrismSideStage || G.__agPrismSideStage)?.syncStageNow?.(); } catch (_) {}
+        pushWorkbenchSyncToIframe(matchedRec.iframe, { filePath: matchedRec.filePath, floatingComposerInset: matchedRec.floatingComposerInset || 0 });
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-state') {
+        matchedRec.annotatable = Boolean(ev.data.canAnnotate);
+        if (matchedRec.layer) {
+          if (matchedRec.annotatable) matchedRec.layer.setAttribute('data-wb-annotatable', '1');
+          else matchedRec.layer.removeAttribute('data-wb-annotatable');
+        }
+        try { (W?.__agPrismSideStage || G.__agPrismSideStage)?.syncStageNow?.(); } catch (_) {}
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-start-capture') {
+        (W?.__agPrismSideStage || G.__agPrismSideStage)?.startCapture?.();
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-aux-action') {
+        handleAuxAction(ev.data.action, { filePath: ev.data.path || matchedRec.filePath, target: matchedRec.iframe });
+        return;
+      }
+      if (ev.data.type === 'ag-prism-workbench-contextmenu') {
+        const cm = W?.__agPrismContextMenu || G.__agPrismContextMenu;
+        if (!cm?.openAt) return;
+        const ir = matchedRec.iframe.getBoundingClientRect?.() || { left: 0, top: 0 };
+        const hostX = Math.round((ir.left || 0) + (Number(ev.data.clientX) || 0));
+        const hostY = Math.round((ir.top || 0) + (Number(ev.data.clientY) || 0));
+        const wbKind = String(ev.data.workbenchKind || detectPreviewKind(matchedRec.filePath) || '');
+        const rawHref = String(ev.data.href || '').trim();
+        let safeHref = '';
+        if (/^https?:\/\//i.test(rawHref)) {
+          try { const u = new URL(rawHref); if (u.protocol === 'http:' || u.protocol === 'https:') safeHref = u.href; } catch (_) {}
+        }
+        const kind = ev.data.contextKind === 'code-block'
+          ? 'aux-code'
+          : (ev.data.contextKind === 'link' && safeHref)
+            ? 'aux-link'
+            : (wbKind === 'image' && ev.data.contextKind === 'image')
+              ? 'aux-image'
+              : 'aux-preview';
+        const ctx = {
+          zone: 'aux',
+          kind,
+          workbenchKind: wbKind,
+          isCanvasMode: Boolean(ev.data.isCanvasMode),
+          canAnnotate: Boolean(ev.data.canAnnotate),
+          isWorkbenchMd: wbKind === 'markdown',
+          isWorkspaceFile: Boolean(matchedRec.filePath),
+          filePath: matchedRec.filePath,
+          tabTitle: ev.data.title || getBaseName(matchedRec.filePath),
+          selectedText: String(ev.data.selectedText || ''),
+          codeText: String(ev.data.codeText || ''),
+          codeLang: String(ev.data.codeLang || ''),
+          href: safeHref,
+          markdownText: String(ev.data.markdownText || ''),
+          isSourceMode: Boolean(ev.data.isSourceMode),
+          canToggleWidth: Boolean(ev.data.canToggleWidth),
+          widthMode: ev.data.widthMode || 'centered',
+          target: matchedRec.iframe,
+          bodyEl: matchedRec.hostEl,
+        };
+        cm.openAt(hostX, hostY, { ctx, target: matchedRec.iframe, selectedText: ctx.selectedText });
       }
     }
 
@@ -1616,9 +1938,10 @@ if (findClosest(r, SCAN_CONTAINER_SELECTOR)) scanContainerForBareTokens(r);
 else if (typeof r.querySelectorAll === 'function') for (const c of r.querySelectorAll(SCAN_CONTAINER_SELECTOR)) scanContainerForBareTokens(c);
 decorateMermaidContainers(r);
 if (!findClosest(r, '[data-testid="conversation-view"]')) {
-const auxRoot = !scannedAuxSplit && (findClosest(r, '[data-testid="aux-pane-split"]') || r.querySelector?.('[data-testid="aux-pane-split"]'));
-if (auxRoot) { scannedAuxSplit = true; decorateAuxUnsupportedViews(auxRoot); }
+const auxRoot = !scannedAuxSplit && (findClosest(r, AUX_PANE_ANCHOR_SEL) || r.querySelector?.(AUX_PANE_ANCHOR_SEL));
+if (auxRoot) { scannedAuxSplit = true; decorateAuxUnsupportedViews(auxRoot); syncArtifactPolish(auxRoot); }
 else if ((typeof r.matches === 'function' && r.matches(AUX_FILE_VIEW_SELECTOR)) || r.querySelector?.(AUX_FILE_VIEW_SELECTOR)) decorateAuxUnsupportedViews(r);
+else if ((typeof r.matches === 'function' && r.matches('[data-testid="artifact-view"]')) || r.querySelector?.('[data-testid="artifact-view"]')) syncArtifactPolish(r);
 }
 processed += 1;
 if (scanWorkHead < scanWorkQueue.length && nowFn() - t0 >= 6) {
@@ -1684,6 +2007,7 @@ box.removeAttribute?.('data-omni-orig-pos'); box.removeAttribute?.('data-omni-me
 decoratedMermaidBoxes.clear();
 for (const rec of Array.from(mountedAuxSwitches)) unmountSingleAuxSwitch(rec);
 mountedAuxSwitches.clear();
+if (artifactPolishCtl) { try { artifactPolishCtl.destroy(); } catch (_) {} artifactPolishCtl = null; }
 }
 function getDomBus() { return (W && (W.__agDomBus || W.__agPrismDomBus)) || null; }
 function ensureRootAttrObserver() {
@@ -1720,14 +2044,14 @@ D.addEventListener('click', onDocClickCapture, true); D.addEventListener('contex
 D.addEventListener('keydown', onDocKeyDown, true); D.addEventListener('mousemove', onDocPointerMove, { passive: true });
 D.addEventListener('visibilitychange', onWindowBlurOrScroll); D.addEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
 W.addEventListener?.('blur', onWindowBlurOrScroll); W.addEventListener?.('resize', onWindowBlurOrScroll); W.addEventListener?.('message', onWindowMessage);
-const domAttrFilter = ['data-ag-cs-spark-streaming', 'data-ag-cs-thought-streaming', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path'];
+const domAttrFilter = ['data-ag-cs-spark-streaming', 'data-ag-cs-thought-streaming', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path', 'data-split-transition', 'data-side-panel-maximized'];
 const onDomMutations = (mutations) => {
 const batchIgnored = typeof WeakMap === 'function' ? new WeakMap() : null;
 const auxCache = mountedAuxSwitches.size > 0 ? new Map() : null;
 const inAuxSplit = (el) => {
 if (!el) return false;
 if (auxCache) { const h = auxCache.get(el); if (h !== undefined) return h; }
-const v = Boolean(findClosest(el, '[data-testid="aux-pane-split"]'));
+const v = Boolean(findClosest(el, AUX_PANE_ANCHOR_SEL));
 if (auxCache) auxCache.set(el, v);
 return v;
 };
@@ -1752,7 +2076,8 @@ if (mountedAuxSwitches.size > 0 && inAuxSplit(m.target)) scheduleIncrementalScan
 } else scheduleIncrementalScan(m.target);
 } else if (m.type === 'attributes') {
 const a = m.attributeName;
-if ((a === 'data-ag-cs-spark-streaming' || a === 'data-ag-cs-thought-streaming') && m.target && !m.target.hasAttribute?.(a)) scheduleIncrementalScan(m.target);
+if (a === 'data-split-transition' || a === 'data-side-panel-maximized') { if (mountedAuxSwitches.size > 0) scheduleAuxLayoutSync(false, a === 'data-split-transition'); }
+else if ((a === 'data-ag-cs-spark-streaming' || a === 'data-ag-cs-thought-streaming') && m.target && !m.target.hasAttribute?.(a)) scheduleIncrementalScan(m.target);
 else if ((a === 'data-active-file-uri' || a === 'data-file-uri' || a === 'data-uri' || a === 'data-file-path') && m.target && inAuxSplit(m.target)) scheduleIncrementalScan(m.target);
 }
 }
@@ -1781,8 +2106,9 @@ D.removeEventListener('click', onDocClickCapture, true); D.removeEventListener('
 D.removeEventListener('keydown', onDocKeyDown, true); D.removeEventListener('mousemove', onDocPointerMove, { passive: true });
 D.removeEventListener('visibilitychange', onWindowBlurOrScroll); D.removeEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
 try { D.getElementById?.(STYLE_EL_ID)?.remove?.(); } catch (_) {}
-const ap = D.getElementById?.('ag-prism-aux-portal') || D.body?.querySelector?.('#ag-prism-aux-portal');
-if (ap && !ap.children?.length) try { ap.remove(); } catch (_) {}
+for (const ap of Array.from(D.querySelectorAll?.('#ag-prism-aux-portal, [data-ag-prism-aux-portal="1"]') || [])) {
+  if (!ap.children?.length) try { ap.remove(); } catch (_) {}
+}
 if (removeRootAttrs) { const pr = D.getElementById?.('ag-prism-overlay-portal'); if (pr && !pr.children?.length) try { pr.remove(); } catch (_) {} }
 if (D.documentElement) {
 D.documentElement.removeAttribute?.('data-ag-omni-hover-token');
@@ -1860,10 +2186,25 @@ broadcastThemeAndLocaleSync();
         linkTarget,
         hasServerMeta: Boolean(serverMeta?.baseUrl && serverMeta?.token),
         serverMeta: serverMeta ? { ...serverMeta } : null,
+        workspaceRoot: cachedWorkspaceRoot || discoverWorkspaceRoot() || '',
         dockOpen: false,
         lastOpenedTab: lastOpenedTab ? { ...lastOpenedTab } : null,
         openedTabsCount: openedNativeTabs.length,
         menuOpen: Boolean(activeMenuEl && activeMenuEl.isConnected),
+      };
+    }
+
+    function hitTestAtPoint(x, y) {
+      if (!enabled) return null;
+      const hit = hitTestHighlightedToken(x, y);
+      if (!hit) return null;
+      return {
+        kind: hit.kind === 'url' ? 'url' : 'file',
+        filePath: hit.filePath || '',
+        lineStart: hit.lineStart || null,
+        lineEnd: hit.lineEnd || null,
+        url: hit.url || '',
+        rawText: hit.text || '',
       };
     }
 
@@ -1872,7 +2213,15 @@ broadcastThemeAndLocaleSync();
       sync,
       openUrl,
       openFile,
+      hitTestAtPoint,
       openInHostNativeBrowserTab,
+      openInBuiltinBrowser: openInHostNativeBrowserTab,
+      openExternal: openExternalTarget,
+      revealInFolder: revealFileInFolder,
+      insertFileMention: insertFileMentionIntoComposer,
+      toRelativePath: (p) => computeRelativePath(splitPathAndLineRange(p).pathPart, discoverWorkspaceRoot()),
+      resolvePath: (raw) => callOmniRpc('resolvePath', { rawPath: raw, workspaceHint: discoverWorkspaceRoot() }),
+      handleAuxAction,
       destroy,
       getState,
       _getOpenedTabs: () => openedNativeTabs.map((x) => ({ ...x })),

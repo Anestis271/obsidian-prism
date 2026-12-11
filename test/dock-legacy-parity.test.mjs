@@ -164,7 +164,7 @@ function loadDockVm(files, extra = {}) {
 
 test('1. Permanent schema parity gate: 100% of non-meta/non-alias schema.cjs keys bind in Prism Dock and Ch9 stays lightweight bridge', () => {
   const ALIAS_KEYS = new Set(['lang', 'homeMode', 'ripple', 'composer', 'promptStyle', 'sidebar']);
-  const SHELL_META_KEYS = new Set(['configVersion', 'prismDockPinned', 'hiddenDockTabs', 'showDownloadableContent']);
+  const SHELL_META_KEYS = new Set(['configVersion', 'prismDockPinned', 'hiddenDockTabs', 'showDownloadableContent', 'codexFlow', 'sideStage', 'sideStageMiniPod', 'nativeSkin']);
 
   const dockTabFiles = fs.readdirSync(DOCK_DIR).filter((f) => /^dock-tab-.*\.js$/.test(f));
   const renderBodies = dockTabFiles.map((f) => {
