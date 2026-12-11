@@ -565,8 +565,18 @@
           paintRange(0, -1);
         }
       };
+      if (isFn(bodyEl._agDragCleanup)) try { bodyEl._agDragCleanup(); } catch {}
+      bodyEl._agDragCleanup = () => {
+        if (bodyEl._agDragUp && isFn(doc?.removeEventListener)) {
+          try { doc.removeEventListener('pointerup', bodyEl._agDragUp); } catch {}
+        }
+        bodyEl._agDragUp = null;
+        dragging = false;
+        dragStartLn = null;
+        dragEndLn = null;
+        lineNodes.length = 0;
+      };
       if (isFn(doc?.addEventListener)) {
-        if (bodyEl._agDragUp) try { doc.removeEventListener('pointerup', bodyEl._agDragUp); } catch {}
         bodyEl._agDragUp = finishDrag;
         doc.addEventListener('pointerup', finishDrag);
       }

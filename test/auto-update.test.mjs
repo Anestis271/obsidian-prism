@@ -1652,3 +1652,64 @@ test('Issue #404: UpdateService HTTP 429 propagates ok:false/http_429 through ch
     assert.ok(toasts.some((item) => String(item.msg || '').includes('HTTP 429')), `[${loc}] must toast HTTP 429 human error`);
   }
 });
+
+test('UpdateService caches manual HTTP 429 during manualCooldownMs so rapid manual clicks return throttled error without hammering GitHub', async () => {
+  let now = 50_000;
+  let fetchCount = 0;
+  let return429 = true;
+
+  const svc = new UpdateService({
+    platform: 'win32',
+    currentVersion: '1.0.9',
+    manualCooldownMs: 10_000,
+    nowFn: () => now,
+    fetchFn: async () => {
+      fetchCount += 1;
+      if (return429) {
+        return { ok: false, status: 429, body: { cancel: async () => {} } };
+      }
+      return {
+        ok: true,
+        status: 200,
+        json: async () => ({
+          tag_name: 'v1.0.10',
+          draft: false,
+          prerelease: false,
+          html_url: 'https://github.com/RMvdesi/obsidian-prism/releases/tag/v1.0.10',
+          assets: [],
+        }),
+      };
+    },
+  });
+
+  const first = await svc.checkForUpdates({ force: true, manual: true });
+  assert.equal(fetchCount, 1);
+  assert.equal(first.ok, false);
+  assert.equal(first.error, 'http_429');
+  assert.equal(first.lastError, 'http_429');
+
+  // Immediate repeated manual click within manualCooldownMs must return cached throttled 429 without fetching
+  now += 2_000;
+  const second = await svc.checkForUpdates({ force: true, manual: true });
+  assert.equal(fetchCount, 1, 'Repeated manual click within manualCooldownMs must not hit GitHub');
+  assert.equal(second.ok, false);
+  assert.equal(second.error, 'http_429');
+  assert.equal(second.lastError, 'http_429');
+  assert.equal(second.cached, true);
+  assert.equal(second.throttled, true);
+
+  // Non-manual check still bypasses manualCooldownMs
+  const nonManual = await svc.checkForUpdates({ force: true, manual: false });
+  assert.equal(fetchCount, 2);
+  assert.equal(nonManual.ok, false);
+  assert.equal(nonManual.error, 'http_429');
+
+  // Once cooldown expires, manual check hits GitHub again and recovers
+  now += 9_000;
+  return429 = false;
+  const recovered = await svc.checkForUpdates({ force: true, manual: true });
+  assert.equal(fetchCount, 3);
+  assert.equal(recovered.ok, true);
+  assert.equal(recovered.hasUpdate, true);
+  assert.equal(recovered.latestVersion, '1.0.10');
+});

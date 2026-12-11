@@ -59,9 +59,12 @@ const CODEX_FLOW_CLEANUP_SNIPPET = `
         });
       } catch {}
       try {
-        document.querySelectorAll?.('[data-ag-prism-codex-flow-owned="1"],[data-ag-cf-inline="1"],.ag-cf-hover-pop,.ag-cf-group-bar,.ag-af-new-out-pill,.ag-af-recall-btn,.ag-af-perm-toggle,.ag-af-side-bar,.ag-af-outline-pop,.ag-af-subagent-badge,.ag-cf-cust-back')?.forEach?.((n) => n.remove?.());
+        document.querySelectorAll?.('[data-ag-prism-codex-flow-owned="1"],[data-ag-cf-inline="1"],.ag-cf-hover-pop,.ag-cf-group-bar,.ag-af-new-out-pill,.ag-af-new-out-dot,.ag-af-recall-btn,.ag-af-perm-toggle,.ag-af-side-bar,.ag-af-outline-pop,.ag-af-subagent-badge,.ag-cf-cust-back')?.forEach?.((n) => n.remove?.());
       } catch {}
-      try { document.documentElement?.removeAttribute?.('data-ag-prism-codex-flow'); } catch {}
+      try {
+        document.documentElement?.removeAttribute?.('data-ag-prism-codex-flow');
+        document.documentElement?.removeAttribute?.('data-ag-cs-codex-flow');
+      } catch {}
       for (const k of [
         '__agPrismCodexFlow',
         '__agPrismCodexFlowFactory',

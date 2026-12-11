@@ -80,7 +80,7 @@ function createDiffEnv() {
     removeEventListener(t, fn) { const a = winListeners.get(t); if (a) winListeners.set(t, a.filter((f) => f !== fn)); },
     dispatchEvent(ev) { for (const fn of winListeners.get(ev.type) || []) fn(ev); },
   };
-  return { doc, win, mk: (t) => doc.createElement(t) };
+  return { doc, win, mk: (t) => doc.createElement(t), docListeners };
 }
 
 test('M3 Inline Diff 11-locale completeness, 0 standalone yue, and 0 CJK in all 8 non-CJK locales', () => {
@@ -513,4 +513,50 @@ test('M3 Step 3 (A1/A2/A3): word-level micro-pills (>75% & 320B/160tok guards), 
   } finally {
     client.destroy();
   }
+});
+
+test('Wave 5 Slice 5-A: toggle open->close (noAnim & animated) and destroy() leave 0 leaked pointerup listeners on document', async () => {
+  const { doc, win, mk, docListeners } = createDiffEnv();
+  win.requestAnimationFrame = (fn) => { fn(); return 1; };
+  win.cancelAnimationFrame = () => {};
+
+  const col = mk('div'); col.className = 'flex flex-col';
+  const row = mk('div'); row.setAttribute('data-testid', 'tool-call-row');
+  const badge = mk('span');
+  badge.setAttribute('data-testid', 'diff-line-count');
+  badge.setAttribute('data-ag-diff-json', JSON.stringify({
+    file: 'leak-check.js',
+    startLine: 1,
+    oldText: 'const a = 1;\nconst b = 2;',
+    newText: 'const a = 10;\nconst b = 20;',
+  }));
+  badge.textContent = '+2 -2';
+  row.appendChild(badge);
+  col.appendChild(row);
+  doc.body.appendChild(col);
+
+  const client = clientMod.createInlineDiffClient({ win, doc, getLang: () => 'zh-CN' });
+  try {
+    // 1) Open -> 1 pointerup listener attached on document
+    assert.equal(client.toggleInlineDiffPreview(badge, { noAnim: true }), true);
+    assert.equal(docListeners.get('pointerup')?.length || 0, 1, 'Open diff box attaches exactly 1 document pointerup listener');
+
+    // 2) Close (noAnim) -> 0 pointerup listeners remain
+    assert.equal(client.toggleInlineDiffPreview(badge, { noAnim: true }), true);
+    assert.equal(docListeners.get('pointerup')?.length || 0, 0, 'Closing diff box must detach document pointerup listener');
+
+    // 3) Re-open and close with animation -> 0 pointerup listeners immediately on close start
+    assert.equal(client.toggleInlineDiffPreview(badge), true);
+    assert.equal(docListeners.get('pointerup')?.length || 0, 1);
+    assert.equal(client.toggleInlineDiffPreview(badge), true);
+    assert.equal(docListeners.get('pointerup')?.length || 0, 0, 'Animated close must immediately detach document pointerup listener');
+    await new Promise((r) => setTimeout(r, 150));
+
+    // 4) Open again and destroy() -> 0 pointerup listeners remain
+    assert.equal(client.toggleInlineDiffPreview(badge, { noAnim: true }), true);
+    assert.equal(docListeners.get('pointerup')?.length || 0, 1);
+  } finally {
+    client.destroy();
+  }
+  assert.equal(docListeners.get('pointerup')?.length || 0, 0, 'destroy() must detach all document pointerup listeners');
 });

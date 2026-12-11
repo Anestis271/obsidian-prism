@@ -2,7 +2,9 @@
 
 import crypto from 'node:crypto';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
+import { fileURLToPath } from 'node:url';
 
 export const MAX_TEXT_SLICE_BYTES = 2 * 1024 * 1024;
 export const DEFAULT_HEAD_BYTES = 262144;
@@ -126,13 +128,11 @@ export const BLOCKED_EXTERNAL_EXEC_EXTS = new Set([
   '.library-ms', '.app', '.command', '.terminal', '.chm', '.iso', '.img', '.vhd', '.vhdx', '.inf',
 ]);
 
-const SENSITIVE_BASENAMES = new Set([
-  'keys.txt',
-  'secrets.json',
-  '.npmrc',
-  '.pypirc',
-  '.git-credentials',
-  '.netrc',
+const SENSITIVE_PATH_RULES = JSON.parse(
+  fs.readFileSync(new URL('../../sidecars/daemon/sensitive-path-rules.json', import.meta.url), 'utf8')
+);
+
+const EXTRA_SENSITIVE_BASENAMES = [
   '.envrc',
   '.pgpass',
   '.bash_history',
@@ -140,22 +140,114 @@ const SENSITIVE_BASENAMES = new Set([
   'hosts.yml',
   'logins.json',
   'key4.db',
-  'obsidian-prism-sidebar.json',
-  'credentials.json',
-  'kubeconfig',
-  'cookies',
-  'cookies-journal',
-  'login data',
-  'login data-journal',
-  'local state',
-  'web data',
+];
+
+const SENSITIVE_BASENAMES = new Set([
+  ...(Array.isArray(SENSITIVE_PATH_RULES.basenames) ? SENSITIVE_PATH_RULES.basenames : []),
+  ...EXTRA_SENSITIVE_BASENAMES,
 ]);
 
 const SENSITIVE_EXTS = new Set([
-  '.pem', '.key', '.pfx', '.p12', '.kdbx', '.jks', '.keystore', '.ppk', '.ovpn',
+  '.env', '.pem', '.key', '.pfx', '.p12', '.kdbx', '.jks', '.keystore', '.ppk', '.ovpn',
+  ...(Array.isArray(SENSITIVE_PATH_RULES.extensions) ? SENSITIVE_PATH_RULES.extensions : []),
 ]);
 
-const SENSITIVE_DIR_SEGMENTS = new Set(['.ssh', '.aws', '.gnupg', '.kube']);
+const SENSITIVE_DIR_SEGMENTS = new Set(
+  Array.isArray(SENSITIVE_PATH_RULES.directories)
+    ? SENSITIVE_PATH_RULES.directories
+    : ['.ssh', '.aws', '.gnupg', '.kube', '.gemini', '.azure', '.claude', '.codex']
+);
+const SENSITIVE_SSH_KEYS = new Set(
+  Array.isArray(SENSITIVE_PATH_RULES.sshKeyNames)
+    ? SENSITIVE_PATH_RULES.sshKeyNames
+    : ['id_rsa', 'id_ed25519', 'id_ecdsa', 'id_dsa', 'id_ed25519_sk', 'id_ecdsa_sk']
+);
+const SENSITIVE_SYS_PREFIX_RE = new RegExp(SENSITIVE_PATH_RULES.sysPrefixPattern);
+const SENSITIVE_SUBPATH_RE = new RegExp(SENSITIVE_PATH_RULES.subpathPattern);
+const SENSITIVE_SYS_SUFFIXES = Array.isArray(SENSITIVE_PATH_RULES.sysSuffixes)
+  ? SENSITIVE_PATH_RULES.sysSuffixes
+  : [];
+
+const ARCHIVE_TOPLEVEL_SCRIPT_EXTS = new Set(['.mjs', '.js', '.cmd', '.sh', '.md']);
+const BLOCKED_GEMINI_PLUGIN_SEGMENTS = new Set([
+  'dlc',
+  'wallpapers',
+  'module-memory.json',
+  'module-memory.json.tmp',
+  'project-partitions.json',
+  'project-partitions.json.tmp',
+]);
+
+export function isWindowsShortNameSegment(seg) {
+  const idx = seg.lastIndexOf('~');
+  if (idx < 0 || idx === seg.length - 1) return false;
+  for (let i = idx + 1; i < seg.length; i++) {
+    const code = seg.charCodeAt(i);
+    if (code < 48 || code > 57) return false;
+  }
+  return true;
+}
+
+export function hasWindowsShortNameSegment(candidatePath) {
+  const s = String(candidatePath || '');
+  if (process.platform !== 'win32' && !/^\/?[a-zA-Z]:[\\/]/.test(s)) {
+    return false;
+  }
+  const segs = s.replace(/\\/g, '/').toLowerCase().split('/');
+  for (let i = 0; i < segs.length; i++) {
+    if (segs[i] && isWindowsShortNameSegment(segs[i])) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function hasUserShortNameOutsideOsTmp(candidatePath) {
+  const s = String(candidatePath || '');
+  if (!hasWindowsShortNameSegment(s)) return false;
+  if (process.platform === 'win32') {
+    try {
+      const tmp = path.resolve(os.tmpdir()).replace(/[\\/]+$/, '');
+      const resolved = path.resolve(s);
+      if (
+        tmp &&
+        hasWindowsShortNameSegment(tmp) &&
+        (resolved.toLowerCase() === tmp.toLowerCase() ||
+          resolved.toLowerCase().startsWith(tmp.toLowerCase() + path.sep))
+      ) {
+        return hasWindowsShortNameSegment(resolved.slice(tmp.length));
+      }
+    } catch {}
+  }
+  return true;
+}
+
+function isBlockedGeminiPluginSubpath(segs, geminiIdx) {
+  const relSegs = segs.slice(geminiIdx + 3).map((seg) => String(seg || '').replace(/[. ]+$/, ''));
+  for (let i = 0; i < relSegs.length; i += 1) {
+    const cur = relSegs[i];
+    if (BLOCKED_GEMINI_PLUGIN_SEGMENTS.has(cur)) return true;
+    if (cur === 'backups' && relSegs[i + 1] === 'snapshots') return true;
+  }
+  return false;
+}
+
+function isAllowedGeminiSubpath(segs, geminiIdx) {
+  if (geminiIdx + 3 >= segs.length) return false;
+  const s1 = segs[geminiIdx + 1];
+  const s2 = segs[geminiIdx + 2];
+  if (s1 === 'config' && s2 === 'plugins') {
+    return !isBlockedGeminiPluginSubpath(segs, geminiIdx);
+  }
+  if (s1 === 'config' && (s2 === 'skills' || s2 === 'rules')) return true;
+  if (s1 === 'antigravity' && (s2 === 'worktrees' || s2 === 'brain')) return true;
+  if (s1 === 'antigravity' && s2 === 'conversations_archive' && segs.length === geminiIdx + 4) {
+    const leaf = String(segs[geminiIdx + 3] || '').replace(/[. ]+$/, '');
+    const ext = path.posix.extname(leaf);
+    if (ext && ARCHIVE_TOPLEVEL_SCRIPT_EXTS.has(ext)) return true;
+  }
+  return false;
+}
 
 // 拦截远程 Windows UNC / SMB 路径（防 NetNTLMv2 哈希泄露，仅放行本地盘符或 WSL 回路）
 export function isBlockedUncPath(rawInput) {
@@ -215,19 +307,79 @@ export function isBlockedUncPath(rawInput) {
 // 敏感凭据文件统一黑名单校验
 export function isSensitiveFilePath(filePath) {
   if (!filePath || typeof filePath !== 'string') return false;
-  const normalized = filePath.replace(/\\/g, '/').replace(/\/+$/, '');
-  const base = path.posix.basename(normalized).toLowerCase();
+  let normalized = filePath.replace(/\\/g, '/');
+  while (normalized.endsWith('/')) normalized = normalized.slice(0, -1);
+  if (!normalized) return false;
+  const lower = normalized.toLowerCase();
+  const base = path.posix.basename(lower);
   if (!base) return false;
-  if (base === '.env' || base.startsWith('.env.')) return true;
-  if (/^obsidian-prism-thought.*\.json(?:\.tmp)?$/i.test(base)) return true;
-  if (SENSITIVE_BASENAMES.has(base)) return true;
-  const ext = path.posix.extname(base);
-  if (ext && SENSITIVE_EXTS.has(ext)) return true;
-  if (/^id_(?:rsa|ed25519|ecdsa|dsa)(?:\.pem|\.key)?$/.test(base)) return true;
-  const segs = normalized.toLowerCase().split('/');
-  for (let i = 0; i < segs.length; i++) {
-    if (SENSITIVE_DIR_SEGMENTS.has(segs[i])) return true;
-    if (segs[i] === 'thought-translator' && base.endsWith('.json')) return true;
+  // 防 Windows 末尾点/空格归一化绕过（例如 secrets.json. / .env ）
+  const cleanBase = base.replace(/[. ]+$/, '');
+  const basesToCheck = cleanBase && cleanBase !== base ? [base, cleanBase] : [base];
+  for (const b of basesToCheck) {
+    if (b.startsWith('.env')) return true;
+    if (b.endsWith('_history')) return true;
+    if (/^transcript.*\.jsonl$/.test(b)) return true;
+    if (
+      /^obsidian-prism-(?:thought|suggester|wallpaper|sidebar|storage-guard|usage-rollup).*\.json(?:\.tmp)?$/.test(b)
+    ) {
+      return true;
+    }
+    if (/^config\.backup(?:\.|$)/.test(b)) return true;
+    if (SENSITIVE_BASENAMES.has(b)) return true;
+    if (SENSITIVE_SSH_KEYS.has(b)) return true;
+    if (/^id_(?:rsa|ed25519|ecdsa|dsa)(?:_sk)?(?:\.pem|\.key)?$/.test(b)) return true;
+    const ext = path.posix.extname(b);
+    if (ext && SENSITIVE_EXTS.has(ext)) return true;
+  }
+  const cleanLower = lower.replace(/[. ]+$/, '');
+  if (
+    SENSITIVE_SYS_PREFIX_RE.test(lower) ||
+    SENSITIVE_SYS_PREFIX_RE.test(cleanLower) ||
+    SENSITIVE_SUBPATH_RE.test(lower) ||
+    SENSITIVE_SUBPATH_RE.test(cleanLower)
+  ) {
+    return true;
+  }
+  const rawSegs = lower.split('/').filter(Boolean);
+  const segPairs = rawSegs
+    .map((raw) => ({ raw, clean: raw.replace(/[. ]+$/, '') }))
+    .filter((p) => p.clean);
+  const segs = segPairs.map((p) => p.clean);
+  const cleanRelPath = (lower.startsWith('/') ? '/' : '') + segs.join('/');
+  if (
+    cleanRelPath !== lower &&
+    (SENSITIVE_SYS_PREFIX_RE.test(cleanRelPath) || SENSITIVE_SUBPATH_RE.test(cleanRelPath))
+  ) {
+    return true;
+  }
+  for (let i = 0; i < segs.length; i += 1) {
+    const seg = segs[i];
+    if (seg === '.gemini') {
+      if (
+        segPairs[i].raw !== '.gemini' ||
+        (segPairs[i + 1] && segPairs[i + 1].raw !== segPairs[i + 1].clean) ||
+        (segPairs[i + 2] && segPairs[i + 2].raw !== segPairs[i + 2].clean) ||
+        !isAllowedGeminiSubpath(segs, i)
+      ) {
+        return true;
+      }
+      continue;
+    }
+    if (SENSITIVE_DIR_SEGMENTS.has(seg)) return true;
+    if (seg === 'thought-translator' && basesToCheck.some((b) => b.endsWith('.json'))) return true;
+  }
+  for (const suffix of SENSITIVE_SYS_SUFFIXES) {
+    if (
+      lower === suffix ||
+      lower.endsWith(suffix) ||
+      cleanLower === suffix ||
+      cleanLower.endsWith(suffix) ||
+      cleanRelPath === suffix ||
+      cleanRelPath.endsWith(suffix)
+    ) {
+      return true;
+    }
   }
   return false;
 }
@@ -284,7 +436,11 @@ export function parseRawPathInput(rawInput, workspaceHint = '') {
       const u = new URL(raw);
       raw = fileURLToPath(u);
     } catch {
-      raw = decodeURIComponent(raw.replace(/^file:\/\/\/?/i, ''));
+      try {
+        raw = decodeURIComponent(raw.replace(/^file:\/\/\/?/i, ''));
+      } catch {
+        return { cleanPath: '', blockedUnc: false, lineStart, lineEnd, col: null };
+      }
       if (process.platform === 'win32' && /^\/[A-Za-z]:/.test(raw)) {
         raw = raw.slice(1);
       }
@@ -400,7 +556,7 @@ export async function resolveSafeFileRealPath(absPath, { allowDir = false } = {}
     err.statusCode = 403;
     throw err;
   }
-  if (isSensitiveFilePath(absPath)) {
+  if (hasUserShortNameOutsideOsTmp(absPath) || isSensitiveFilePath(absPath)) {
     const err = new Error('Access to sensitive file blocked');
     err.statusCode = 403;
     throw err;
@@ -414,7 +570,7 @@ export async function resolveSafeFileRealPath(absPath, { allowDir = false } = {}
     err.statusCode = 404;
     throw err;
   }
-  if (isBlockedUncPath(realTarget) || isSensitiveFilePath(realTarget)) {
+  if (isBlockedUncPath(realTarget) || hasWindowsShortNameSegment(realTarget) || isSensitiveFilePath(realTarget)) {
     const err = new Error('Access to sensitive target blocked');
     err.statusCode = 403;
     throw err;

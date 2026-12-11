@@ -1155,3 +1155,95 @@ test('PR #409 Wave 4-C: boot.mjs early compile-cache ordering, UNC + dual entryp
     fs.rmSync(tmpBase, { recursive: true, force: true });
   }
 });
+
+test('Wave 5 Slice 5-C: install-plugin.cjs macOS launcher boot.mjs detection & installPlugin boot.mjs-preferred daemon launch with main.mjs fallback', async () => {
+  const macScript = installTool.generateMacosLauncherScript('/Applications/Antigravity.app');
+  assert.match(
+    macScript,
+    /index\(low, "boot\.mjs"\) > 0 \|\| index\(low, "main\.mjs"\) > 0/,
+    'detect_host_state awk check must exclude both boot.mjs and main.mjs'
+  );
+  for (const needle of [
+    'index(low, "sidecars/daemon/boot.mjs") > 0',
+    'index(low, "/daemon/boot.mjs") > 0',
+    'index(low, "sidecars/daemon/main.mjs") > 0',
+    'index(low, "/daemon/main.mjs") > 0',
+  ]) {
+    assert.ok(macScript.includes(needle), `list_family_pids awk check must include ${needle}`);
+  }
+
+  const tmpRoot = mkTmp('prism-w5c-install-boot-');
+  const probeModPath = require.resolve(path.join(ROOT, 'src', 'platform', 'process-probe.cjs'));
+  const installerModPath = require.resolve(path.join(ROOT, 'tools', 'install-plugin.cjs'));
+  const probeMod = require(probeModPath);
+  const origSpawn = probeMod.spawnBreakawayNodeProcess;
+  const origAlive = probeMod.isPidAlive;
+  const spawnedCalls = [];
+
+  try {
+    probeMod.spawnBreakawayNodeProcess = (args, opts) => {
+      spawnedCalls.push({ args: [...args], cwd: opts?.cwd });
+      const rootIdx = args.indexOf('--root');
+      if (rootIdx >= 0 && args[rootIdx + 1]) {
+        fs.writeFileSync(path.join(args[rootIdx + 1], '.daemon.pid'), JSON.stringify({ pid: 999999 }), 'utf8');
+      }
+      return { spawned: true, pid: 999999, method: 'mock' };
+    };
+    probeMod.isPidAlive = (pid) => pid === 999999;
+
+    delete require.cache[installerModPath];
+    const mockedInstaller = require(installerModPath);
+
+    // 1) When sidecars/daemon/boot.mjs exists on disk, installPlugin prefers boot.mjs
+    const targetWithBoot = path.join(tmpRoot, 'target-with-boot');
+    const hostCfg1 = path.join(tmpRoot, 'host-cfg-1');
+    const res1 = await mockedInstaller.installPlugin({
+      sourceDir: ROOT,
+      targetDir: targetWithBoot,
+      hostConfigDir: hostCfg1,
+      hostProbe: () => null,
+      cdpPort: 1,
+      startDaemon: true,
+      syncShortcuts: false,
+      cleanLegacySibling: false,
+    });
+    assert.equal(res1.ok, true);
+    assert.equal(spawnedCalls.length, 1);
+    assert.equal(
+      spawnedCalls[0].args[0],
+      path.join(targetWithBoot, 'sidecars', 'daemon', 'boot.mjs'),
+      'installPlugin must spawn boot.mjs when present'
+    );
+
+    // 2) When sidecars/daemon/boot.mjs is absent on disk, installPlugin falls back to main.mjs
+    const srcNoBoot = path.join(tmpRoot, 'src-no-boot');
+    fs.mkdirSync(path.join(srcNoBoot, 'sidecars', 'daemon'), { recursive: true });
+    fs.writeFileSync(path.join(srcNoBoot, 'sidecars', 'daemon', 'main.mjs'), '// legacy main\n', 'utf8');
+    fs.writeFileSync(path.join(srcNoBoot, 'config.example.json'), fs.readFileSync(path.join(ROOT, 'config.example.json'), 'utf8'), 'utf8');
+    const targetNoBoot = path.join(tmpRoot, 'target-no-boot');
+    const hostCfg2 = path.join(tmpRoot, 'host-cfg-2');
+    const res2 = await mockedInstaller.installPlugin({
+      sourceDir: srcNoBoot,
+      targetDir: targetNoBoot,
+      hostConfigDir: hostCfg2,
+      hostProbe: () => null,
+      cdpPort: 1,
+      startDaemon: true,
+      syncShortcuts: false,
+      cleanLegacySibling: false,
+    });
+    assert.equal(res2.ok, true);
+    assert.equal(spawnedCalls.length, 2);
+    assert.equal(
+      spawnedCalls[1].args[0],
+      path.join(targetNoBoot, 'sidecars', 'daemon', 'main.mjs'),
+      'installPlugin must fall back to main.mjs when boot.mjs is absent'
+    );
+  } finally {
+    probeMod.spawnBreakawayNodeProcess = origSpawn;
+    probeMod.isPidAlive = origAlive;
+    delete require.cache[installerModPath];
+    require(installerModPath);
+    fs.rmSync(tmpRoot, { recursive: true, force: true });
+  }
+});

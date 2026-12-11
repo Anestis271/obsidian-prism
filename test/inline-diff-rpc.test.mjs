@@ -660,6 +660,37 @@ test('inline-diff-rpc 6: handleInlineDiffRpcBinding falls back to entry.workspac
     assert.equal(sensResp?.ok, true);
     assert.equal(sensResp?.allowed, false);
     assert.equal(sensResp?.sensitive, true);
+
+    // file:// workspaceRoot normalization (.candidatePath) for relative path + uri, plus Windows 8.3 short-path rejection
+    const wsFileUri = pathToFileURL(tmpWs).href;
+    const relFromFileUri = checkInlineDiffPath({
+      path: 'packages/web/styles.css',
+      uri: 'packages/web/app.ts',
+      workspaceRoot: wsFileUri,
+    });
+    assert.equal(relFromFileUri.ok, true);
+    assert.equal(relFromFileUri.allowed, true);
+
+    const sensFromFileUri = checkInlineDiffPath({
+      path: 'sub/.env',
+      workspaceRoot: wsFileUri,
+    });
+    assert.equal(sensFromFileUri.ok, true);
+    assert.equal(sensFromFileUri.allowed, false);
+    assert.equal(sensFromFileUri.sensitive, true);
+
+    const { resolveInlineDiffCandidatePath } = await import('../src/daemon/inline-diff-filter.mjs');
+    for (const shortPath of [
+      'C:\\Users\\ADMINI~1\\project\\app.js',
+      'file:///C:/Users/PROGRA~1/project/app.js',
+    ]) {
+      const filtRes = resolveInlineDiffCandidatePath(shortPath);
+      assert.equal(filtRes.ok, false, `Expected 8.3 short path blocked: ${shortPath}`);
+      assert.equal(filtRes.error, 'blocked_sensitive');
+      const chkShort = checkInlineDiffPath({ uri: shortPath });
+      assert.equal(chkShort.allowed, false);
+      assert.equal(chkShort.sensitive, true);
+    }
   } finally {
     fs.rmSync(tmpWs, { recursive: true, force: true });
   }

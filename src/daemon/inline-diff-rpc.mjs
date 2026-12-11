@@ -42,14 +42,16 @@ export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', work
     }
   }
 
+  const wsResolved = wsStr
+    ? (/^file:/i.test(wsStr) ? resolveInlineDiffCandidatePath(wsStr).candidatePath || wsStr : wsStr)
+    : '';
   let targetForResolve = primary;
   const isAbsOrFileUri = /^file:/i.test(primary) || /^[A-Za-z]:[\\/]/.test(primary) || primary.startsWith('/');
   if (!isAbsOrFileUri) {
-    if (!wsStr) {
+    if (!wsResolved) {
       return { ok: true, allowed: false, sensitive: false, code: 'invalid_uri' };
     }
-    const wsNorm = /^file:/i.test(wsStr) ? resolveInlineDiffCandidatePath(wsStr).path || wsStr : wsStr;
-    targetForResolve = path.resolve(wsNorm, primary);
+    targetForResolve = path.resolve(wsResolved, primary);
     if (isSensitiveInlineDiffPath(targetForResolve)) {
       return { ok: true, allowed: false, sensitive: true, code: 'blocked_sensitive' };
     }
@@ -64,7 +66,7 @@ export function checkInlineDiffPath({ path: rawPath = '', uri: rawUri = '', work
   if (pathStr && pathStr !== targetForResolve) {
     const absPathCand = /^[A-Za-z]:[\\/]/.test(pathStr) || pathStr.startsWith('/') || /^file:/i.test(pathStr)
       ? pathStr
-      : (wsStr ? path.resolve(wsStr, pathStr) : '');
+      : (wsResolved ? path.resolve(wsResolved, pathStr) : '');
     if (absPathCand) {
       const altRes = resolveInlineDiffCandidatePath(absPathCand);
       if (!altRes.ok) {

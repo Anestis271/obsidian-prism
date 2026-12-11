@@ -555,11 +555,11 @@ test('7. Wave 4 Slice 4-A: side-stage two-tier DOM Bus observation, maximized-on
   win.MutationObserver = MockMO;
 
   const busSubs = [];
-  let busUnsubbed = false;
+  const busUnsubbedIds = [];
   win.__agDomBus = {
     subscribe(id, cb, opts) {
       busSubs.push({ id, cb, opts });
-      return () => { busUnsubbed = true; };
+      return () => { busUnsubbedIds.push(id); };
     },
   };
 
@@ -573,13 +573,19 @@ test('7. Wave 4 Slice 4-A: side-stage two-tier DOM Bus observation, maximized-on
 
   const ctl = ssClient.createSideStageController({ win, doc });
   try {
-    assert.equal(busSubs.length, 1);
-    assert.equal(busSubs[0].id, 'side-stage-root');
-    assert.equal(busSubs[0].opts.priority, 'high');
-    assert.deepEqual(busSubs[0].opts.observeOptions, {
+    assert.equal(busSubs.length, 2);
+    const rootSub = busSubs.find((s) => s.id === 'side-stage-root');
+    const guardSub = busSubs.find((s) => s.id === 'side-stage-sheet-guard');
+    assert.ok(rootSub, 'Must subscribe side-stage-root');
+    assert.equal(rootSub.opts.priority, 'high');
+    assert.deepEqual(rootSub.opts.observeOptions, {
       childList: false, subtree: false, attributes: true,
       attributeFilter: ['data-side-panel-maximized', 'data-has-browser-hole', 'data-has-drawer-browser-hole', 'data-ag-cs-lang'],
     });
+    assert.ok(guardSub, 'Must subscribe side-stage-sheet-guard');
+    assert.equal(guardSub.opts.priority, 'low');
+    assert.equal(guardSub.opts.throttleMs, 250);
+    assert.deepEqual(guardSub.opts.observeOptions, { childList: true, subtree: true });
     assert.equal(ctl.getDebugState().usingDomBus, true);
     assert.equal(ctl.getDebugState().hasMaxObserver, false, 'Scoped local MO must NOT attach when not maximized');
 
@@ -603,8 +609,8 @@ test('7. Wave 4 Slice 4-A: side-stage two-tier DOM Bus observation, maximized-on
     // doc.hidden === true defers scheduleSync() and coalesces 1 sync on visibilitychange
     doc.hidden = true;
     sheet.setAttribute('data-side-panel-maximized', 'true');
-    busSubs[0].cb([{ type: 'attributes', target: doc.body, attributeName: 'data-has-browser-hole' }]);
-    busSubs[0].cb([{ type: 'attributes', target: doc.documentElement, attributeName: 'data-ag-cs-lang' }]);
+    rootSub.cb([{ type: 'attributes', target: doc.body, attributeName: 'data-has-browser-hole' }]);
+    rootSub.cb([{ type: 'attributes', target: doc.documentElement, attributeName: 'data-ag-cs-lang' }]);
     await new Promise((r) => setTimeout(r, 70));
     assert.equal(ctl.getDebugState().hasMaxObserver, false, 'Hidden document must defer scheduled sync');
 
@@ -615,7 +621,7 @@ test('7. Wave 4 Slice 4-A: side-stage two-tier DOM Bus observation, maximized-on
   } finally {
     ctl.destroy();
   }
-  assert.equal(busUnsubbed, true, 'destroy() must unsubscribe __agDomBus');
+  assert.deepEqual(busUnsubbedIds.sort(), ['side-stage-root', 'side-stage-sheet-guard'], 'destroy() must unsubscribe both __agDomBus channels');
   assert.equal(docListeners.get('visibilitychange')?.length || 0, 0, 'destroy() must remove visibilitychange listener');
 
   // Fallback MO when __agDomBus is unavailable observes doc.documentElement with childList:false, subtree:false
@@ -633,4 +639,90 @@ test('7. Wave 4 Slice 4-A: side-stage two-tier DOM Bus observation, maximized-on
   } finally {
     ctlFb.destroy();
   }
+});
+
+test('8. Wave 5 Slice 5-A: cold start on .agy-home (no .agy-sheet) -> late-mounted .agy-sheet binds observer, short-circuits O(1) while connected, and mounts [Main Chat] & [Visual Capture]', async () => {
+  const { doc, win, mk } = createWave2Env('zh-CN');
+  const basket = basketMod.createAnnotationBasket({ win, doc, lang: 'zh-CN' });
+  win.__agPrismAnnotationBasket = basket;
+  win.__agPrismSideStageI18n = ssI18n;
+  win.__agPrismSideStageCss = ssStyles.SIDE_STAGE_CSS;
+  win.__agPrismSideStageIcons = ssStyles.ICONS;
+  win.__agPrismSideStageCapture = ssCapture;
+
+  const moList = [];
+  class MockMO {
+    constructor(cb) { this.cb = cb; this.observed = []; this.disconnected = false; moList.push(this); }
+    observe(target, opts) { this.observed.push({ target, opts }); }
+    disconnect() { this.disconnected = true; }
+    trigger(recs) { this.cb(recs); }
+  }
+  win.MutationObserver = MockMO;
+
+  const busSubs = new Map();
+  let guardUnsubCount = 0;
+  win.__agDomBus = {
+    subscribe(id, cb, opts) {
+      busSubs.set(id, { id, cb, opts });
+      return () => { if (id === 'side-stage-sheet-guard') guardUnsubCount++; };
+    },
+  };
+
+  // Cold start on .agy-home: NO .agy-sheet exists yet
+  const home = mk('div');
+  home.className = 'agy-home';
+  doc.body.appendChild(home);
+
+  const ctl = ssClient.createSideStageController({ win, doc, basket });
+  try {
+    assert.equal(doc.querySelector('.agy-sheet'), null);
+    assert.equal(moList.length, 0, 'No sheet MO should be attached while on .agy-home');
+    assert.ok(busSubs.has('side-stage-sheet-guard'), 'Sheet guard subscription must be active on cold start');
+
+    // User enters a conversation -> .agy-sheet mounts (initially non-maximized)
+    home.remove();
+    const sheet = mk('div');
+    sheet.className = 'agy-sheet';
+    const strip = mk('div');
+    strip.setAttribute('data-side-panel-strip', '1');
+    const hostTab = mk('button');
+    hostTab.setAttribute('role', 'tab');
+    hostTab.setAttribute('data-tab-id', 'tab-1');
+    strip.appendChild(hostTab);
+    const maxToggle = mk('button');
+    maxToggle.setAttribute('data-testid', 'toggle-maximize-pane');
+    strip.appendChild(maxToggle);
+    const panelBody = mk('div');
+    panelBody.setAttribute('data-side-panel-body', '1');
+    const img = mk('img');
+    panelBody.appendChild(img);
+    sheet.appendChild(strip);
+    sheet.appendChild(panelBody);
+    doc.body.appendChild(sheet);
+
+    // Guard mutation fires when .agy-sheet appears -> binds sheetMo even before maximizing
+    busSubs.get('side-stage-sheet-guard').cb([{ type: 'childList', target: doc.body }]);
+    const sheetMo = moList.find((m) => m.observed.some((o) => o.target === sheet));
+    assert.ok(sheetMo, 'Late-mounted .agy-sheet must get sheetMo bound immediately via sheet guard');
+
+    // O(1) dual-pointer short-circuit: subsequent guard mutations while connected perform 0 querySelector calls
+    const origQs = doc.querySelector.bind(doc);
+    let qsCalls = 0;
+    doc.querySelector = (...args) => { qsCalls++; return origQs(...args); };
+    busSubs.get('side-stage-sheet-guard').cb([{ type: 'childList', target: doc.body }]);
+    busSubs.get('side-stage-sheet-guard').cb([{ type: 'childList', target: doc.body }]);
+    doc.querySelector = origQs;
+    assert.equal(qsCalls, 0, 'Guard callback must O(1) short-circuit with 0 querySelector calls while observedSheet is connected');
+
+    // Now maximize the side panel -> sheetMo fires -> mounts [Main Chat] & [Visual Capture]
+    sheet.setAttribute('data-side-panel-maximized', 'true');
+    sheetMo.trigger([{ type: 'attributes', target: sheet, attributeName: 'data-side-panel-maximized' }]);
+    await new Promise((r) => setTimeout(r, 70));
+
+    assert.ok(strip.querySelector('[data-ag-ss-main-tab-btn="1"]'), '[Main Chat] tab must mount after cold-start -> .agy-sheet -> maximize');
+    assert.ok(strip.querySelector('[data-ag-ss-act="annotate"]'), '[Visual Capture] button must mount on visual surface after cold-start -> .agy-sheet -> maximize');
+  } finally {
+    ctl.destroy();
+  }
+  assert.equal(guardUnsubCount, 1, 'destroy() must unsubscribe side-stage-sheet-guard');
 });

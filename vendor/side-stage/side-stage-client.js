@@ -41,6 +41,8 @@
     let wasMaximized = false;
     let observer = null;
     let rootBusUnsub = null;
+    let sheetGuardUnsub = null;
+    let sheetGuardMo = null;
     let sheetMo = null;
     let observedSheet = null;
     let maxLocalMo = null;
@@ -445,6 +447,7 @@
       const nowMax = isMaximized();
       if (!enabled) {
         wasMaximized = false;
+        disconnectSheetObserver();
         disconnectMaxObserver();
         setMainTabActive(false);
         getSheet()?.removeAttribute?.('data-ag-prism-browser-hole');
@@ -452,6 +455,7 @@
         unmountStripControls();
         return;
       }
+      syncSheetObserver();
       if (!nowMax) {
         disconnectMaxObserver();
         if (wasMaximized) { setMainTabActive(false); closeCapture(); }
@@ -461,7 +465,6 @@
         return;
       }
       wasMaximized = true;
-      syncSheetObserver();
       syncSheetHoleAttr();
       ensureStyle();
       getBasket();
@@ -488,9 +491,18 @@
       }, 48);
     }
 
+    function onSheetGuardMut() {
+      if (dead || !enabled) return;
+      if (observedSheet && observedSheet.isConnected !== false) return;
+      syncSheetObserver();
+      if (isMaximized()) scheduleSync();
+    }
+
     function stopObservers() {
       if (rootBusUnsub) { try { rootBusUnsub(); } catch {} rootBusUnsub = null; }
+      if (sheetGuardUnsub) { try { sheetGuardUnsub(); } catch {} sheetGuardUnsub = null; }
       if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+      if (sheetGuardMo) { try { sheetGuardMo.disconnect(); } catch {} sheetGuardMo = null; }
       disconnectSheetObserver();
       disconnectMaxObserver();
     }
@@ -500,8 +512,8 @@
       if (!visBound && isFn(doc.addEventListener)) {
         try { doc.addEventListener('visibilitychange', onVisibilityChange); visBound = true; } catch {}
       }
+      const bus = win?.__agDomBus || win?.__agPrismDomBus || G.__agDomBus || G.__agPrismDomBus || null;
       if (!rootBusUnsub && !observer) {
-        const bus = win?.__agDomBus || win?.__agPrismDomBus || G.__agDomBus || G.__agPrismDomBus || null;
         if (bus && isFn(bus.subscribe)) {
           try {
             rootBusUnsub = bus.subscribe('side-stage-root', onMutationRecords, {
@@ -518,6 +530,23 @@
                 childList: false, subtree: false, attributes: true, attributeFilter: ROOT_ATTRS,
               });
             } catch {}
+          }
+        }
+      }
+      if (!sheetGuardUnsub && !sheetGuardMo) {
+        if (bus && isFn(bus.subscribe)) {
+          try {
+            sheetGuardUnsub = bus.subscribe('side-stage-sheet-guard', onSheetGuardMut, {
+              doc, win, priority: 'low', throttleMs: 250,
+              observeOptions: { childList: true, subtree: true },
+            });
+          } catch { sheetGuardUnsub = null; }
+        } else {
+          const MO = getMoCtor();
+          const guardTarget = doc.body || doc.documentElement;
+          if (MO && guardTarget) {
+            sheetGuardMo = new MO(onSheetGuardMut);
+            try { sheetGuardMo.observe(guardTarget, { childList: true, subtree: true }); } catch {}
           }
         }
       }

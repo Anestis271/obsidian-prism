@@ -2984,3 +2984,235 @@ test('C# CdpClient array hiddenDockTabs, telemetryMetrics/telemetryCardOrder lis
     fs.rmSync(tmpDir, { recursive: true, force: true });
   }
 });
+
+test('Wave 5 Slice 5-C: teardown.cjs & Ch26/Ch27/Ch28 cleanup parity strips root/sheet/mini attrs without removing host elements', () => {
+  const { HOST_PERF_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch26.cjs'));
+  const { CODEX_FLOW_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch27.cjs'));
+  const { SIDE_STAGE_REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'builders-ch28-ch29.cjs'));
+
+  function makeMiniDom() {
+    function makeEl(tagName) {
+      const attrs = new Map();
+      const styles = new Map();
+      const classes = new Set();
+      const children = [];
+      const el = {
+        nodeType: 1,
+        tagName: String(tagName || 'DIV').toUpperCase(),
+        id: '',
+        parentNode: null,
+        children,
+        childNodes: children,
+        isConnected: true,
+        style: {
+          setProperty: (k, v) => styles.set(String(k), String(v)),
+          getPropertyValue: (k) => styles.get(String(k)) || '',
+          removeProperty: (k) => styles.delete(String(k)),
+        },
+        classList: {
+          add: (...cs) => cs.forEach((c) => classes.add(c)),
+          remove: (...cs) => cs.forEach((c) => classes.delete(c)),
+          contains: (c) => classes.has(c),
+        },
+        setAttribute(k, v) {
+          const val = String(v);
+          attrs.set(k, val);
+          if (k === 'id') el.id = val;
+          if (k === 'class') {
+            classes.clear();
+            val.split(/\s+/).filter(Boolean).forEach((c) => classes.add(c));
+          }
+        },
+        getAttribute(k) {
+          if (k === 'class') return classes.size ? Array.from(classes).join(' ') : (attrs.has('class') ? attrs.get('class') : null);
+          return attrs.has(k) ? attrs.get(k) : null;
+        },
+        hasAttribute(k) {
+          return attrs.has(k);
+        },
+        removeAttribute(k) {
+          attrs.delete(k);
+          if (k === 'id') el.id = '';
+          if (k === 'class') classes.clear();
+        },
+        appendChild(ch) {
+          ch.parentNode = el;
+          ch.isConnected = el.isConnected;
+          children.push(ch);
+          return ch;
+        },
+        remove() {
+          el.isConnected = false;
+          if (el.parentNode) {
+            const idx = el.parentNode.children.indexOf(el);
+            if (idx >= 0) el.parentNode.children.splice(idx, 1);
+            el.parentNode = null;
+          }
+        },
+        normalize() {},
+        querySelectorAll(sel) {
+          return queryAll(el, sel);
+        },
+      };
+      return el;
+    }
+
+    function matchesSimpleToken(el, tok) {
+      if (!tok) return false;
+      if (tok.startsWith('#')) return el.id === tok.slice(1);
+      if (tok.startsWith('.')) return el.classList.contains(tok.slice(1));
+      const mPrefix = tok.match(/^\[([a-zA-Z0-9_-]+)\^="([^"]*)"\]$/);
+      if (mPrefix) {
+        const val = el.getAttribute(mPrefix[1]);
+        return typeof val === 'string' && val.startsWith(mPrefix[2]);
+      }
+      const mAttr = tok.match(/^\[([a-zA-Z0-9_-]+)(?:="([^"]*)")?\]$/);
+      if (mAttr) {
+        const val = el.getAttribute(mAttr[1]);
+        if (val === null) return false;
+        return mAttr[2] === undefined ? true : val === mAttr[2];
+      }
+      return false;
+    }
+
+    function matchesSelector(el, rawSel) {
+      const sel = rawSel.trim();
+      if (!sel) return false;
+      // Handle compound simple tokens like style[data-ag-turbo-dedup] or #id[attr="1"]
+      const tagMatch = sel.match(/^([a-zA-Z][a-zA-Z0-9-]*)(?=[.#\[])/);
+      let rest = sel;
+      if (tagMatch) {
+        if (el.tagName !== tagMatch[1].toUpperCase()) return false;
+        rest = sel.slice(tagMatch[1].length);
+      }
+      const parts = rest.match(/(?:#[a-zA-Z0-9_-]+|\.[a-zA-Z0-9_-]+|\[[^\]]+\])/g);
+      if (!parts || parts.join('') !== rest) return false;
+      return parts.every((p) => matchesSimpleToken(el, p));
+    }
+
+    function queryAll(rootNode, selector) {
+      const out = [];
+      const parts = String(selector || '').split(',').map((s) => s.trim()).filter(Boolean);
+      const walk = (node) => {
+        for (const ch of node.children) {
+          if (parts.some((p) => matchesSelector(ch, p))) out.push(ch);
+          walk(ch);
+        }
+      };
+      walk(rootNode);
+      return out;
+    }
+
+    const html = makeEl('html');
+    const body = makeEl('body');
+    html.appendChild(body);
+    const doc = {
+      documentElement: html,
+      body,
+      getElementById: (id) => queryAll(html, '#' + id)[0] || null,
+      querySelector: (sel) => queryAll(html, sel)[0] || null,
+      querySelectorAll: (sel) => queryAll(html, sel),
+    };
+    return { doc, html, body, makeEl };
+  }
+
+  function seedDirtyDom() {
+    const dom = makeMiniDom();
+    const { html, body, makeEl } = dom;
+    html.setAttribute('data-ag-hp-blur', '1');
+    html.setAttribute('data-ag-hp-hidden', '1');
+    html.setAttribute('data-ag-cs-codex-flow', 'on');
+    html.setAttribute('data-ag-prism-codex-flow', '1');
+    html.setAttribute('data-ag-prism-side-stage', '1');
+
+    const sheet = makeEl('div');
+    sheet.setAttribute('class', 'agy-sheet');
+    sheet.setAttribute('data-ag-prism-main-tab', '1');
+    sheet.setAttribute('data-ag-prism-browser-hole', '1');
+    body.appendChild(sheet);
+
+    const hostTurn = makeEl('div');
+    hostTurn.setAttribute('data-testid', 'conversation-turn');
+    hostTurn.setAttribute('data-ag-cf-mini', '1');
+    hostTurn.style.setProperty('--ag-cf-mini-thumb', 'url("blob:mock")');
+    body.appendChild(hostTurn);
+
+    const ownedNodes = [];
+    for (const [cls, attr] of [
+      ['ag-af-new-out-dot', null],
+      ['ag-af-new-out-pill', null],
+      ['ag-cf-hover-pop', null],
+      ['ag-ss-native-tab', null],
+      ['ag-ss-icon-btn', null],
+      [null, ['data-ag-cf-inline', '1']],
+    ]) {
+      const n = makeEl('div');
+      if (cls) n.setAttribute('class', cls);
+      if (attr) n.setAttribute(attr[0], attr[1]);
+      body.appendChild(n);
+      ownedNodes.push(n);
+    }
+
+    const ctx = { window: {}, globalThis: {}, document: dom.doc };
+    ctx.window = ctx;
+    ctx.globalThis = ctx;
+    return { ...dom, sheet, hostTurn, ownedNodes, ctx };
+  }
+
+  // 1) Individual channel remove expressions
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(HOST_PERF_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.html.hasAttribute('data-ag-hp-blur'), false);
+    assert.equal(env.html.hasAttribute('data-ag-hp-hidden'), false);
+  }
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(CODEX_FLOW_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.html.hasAttribute('data-ag-cs-codex-flow'), false);
+    assert.equal(env.html.hasAttribute('data-ag-prism-codex-flow'), false);
+    assert.equal(env.doc.querySelector('.ag-af-new-out-dot'), null);
+    assert.equal(env.doc.querySelector('[data-ag-cf-inline="1"]'), null);
+    assert.equal(env.doc.querySelector('.ag-cf-hover-pop'), null);
+    assert.equal(env.hostTurn.isConnected, true, 'CODEX_FLOW_REMOVE_EXPRESSION must NOT remove host turn with data-ag-cf-mini');
+    assert.equal(env.hostTurn.hasAttribute('data-ag-cf-mini'), false);
+    assert.equal(env.hostTurn.style.getPropertyValue('--ag-cf-mini-thumb'), '');
+  }
+  {
+    const env = seedDirtyDom();
+    vm.runInNewContext(SIDE_STAGE_REMOVE_EXPRESSION, env.ctx);
+    assert.equal(env.doc.querySelector('.ag-ss-native-tab'), null);
+    assert.equal(env.doc.querySelector('.ag-ss-icon-btn'), null);
+    assert.equal(env.sheet.isConnected, true, 'SIDE_STAGE_REMOVE_EXPRESSION must preserve .agy-sheet');
+    assert.equal(env.sheet.hasAttribute('data-ag-prism-main-tab'), false);
+    assert.equal(env.sheet.hasAttribute('data-ag-prism-browser-hole'), false);
+  }
+
+  // 2) Full REMOVE_EXPRESSION (teardown.cjs) static + runtime parity
+  const teardownSrc = fs.readFileSync(path.join(ROOT_DIR, 'src', 'channels', 'teardown.cjs'), 'utf8');
+  const { REMOVE_EXPRESSION } = require(path.join(ROOT_DIR, 'src', 'channels', 'teardown.cjs'));
+  for (const attr of ['data-ag-hp-blur', 'data-ag-hp-hidden', 'data-ag-cs-codex-flow', 'data-ag-prism-codex-flow', 'data-ag-prism-main-tab', 'data-ag-prism-browser-hole', 'data-ag-cf-mini']) {
+    assert.ok(teardownSrc.includes(attr), `teardown.cjs itself must cover ${attr}`);
+    assert.ok(REMOVE_EXPRESSION.includes(attr), `teardown.cjs REMOVE_EXPRESSION must cover ${attr}`);
+  }
+  for (const sel of ['.ag-af-new-out-dot', '[data-ag-cf-inline="1"]', '.ag-cf-hover-pop', '.ag-ss-native-tab', '.ag-ss-icon-btn']) {
+    assert.ok(teardownSrc.includes(sel), `teardown.cjs itself must cover ${sel}`);
+    assert.ok(REMOVE_EXPRESSION.includes(sel), `teardown.cjs REMOVE_EXPRESSION must cover ${sel}`);
+  }
+
+  const fullEnv = seedDirtyDom();
+  vm.runInNewContext(REMOVE_EXPRESSION, fullEnv.ctx);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-hp-blur'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-hp-hidden'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-cs-codex-flow'), false);
+  assert.equal(fullEnv.html.hasAttribute('data-ag-prism-codex-flow'), false);
+  assert.equal(fullEnv.sheet.isConnected, true, 'REMOVE_EXPRESSION must preserve .agy-sheet');
+  assert.equal(fullEnv.sheet.hasAttribute('data-ag-prism-main-tab'), false);
+  assert.equal(fullEnv.sheet.hasAttribute('data-ag-prism-browser-hole'), false);
+  assert.equal(fullEnv.hostTurn.isConnected, true, 'REMOVE_EXPRESSION must NEVER call .remove() on [data-ag-cf-mini] host element');
+  assert.equal(fullEnv.hostTurn.hasAttribute('data-ag-cf-mini'), false);
+  assert.equal(fullEnv.hostTurn.style.getPropertyValue('--ag-cf-mini-thumb'), '');
+  for (const node of fullEnv.ownedNodes) {
+    assert.equal(node.isConnected, false, 'REMOVE_EXPRESSION must remove Prism-owned nodes');
+  }
+});

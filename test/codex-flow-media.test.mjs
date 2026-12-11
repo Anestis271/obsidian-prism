@@ -10,9 +10,11 @@ import { createRequire } from 'node:module';
 import { CodexMediaService } from '../src/daemon/codex-media-service.mjs';
 import { RpcDispatcher } from '../src/daemon/rpc-dispatcher.mjs';
 import { CODEX_MEDIA_BINDING } from '../src/daemon/constants.mjs';
+import { createSettingsMiniDom } from './helpers/mini-dom.mjs';
 
 const require = createRequire(import.meta.url);
 const cdp = require('../cdp.js');
+const galleryMod = require('../vendor/codex-flow/codex-flow-gallery.js');
 
 const ROOT = path.resolve(import.meta.dirname, '..');
 const VALID_PNG = Buffer.from([
@@ -398,4 +400,187 @@ test('codex-media-service: workspaceRoots array fallback + valid .bmp magic-byte
   assert.equal(reg.items[0].isSvg, false);
   assert.equal(reg.items[1].ok, false);
   assert.equal(reg.items[2].ok, false);
+});
+
+function createGalleryLifecycleEnv() {
+  const { doc } = createSettingsMiniDom();
+  const origCreate = doc.createElement.bind(doc);
+  doc.createElement = (tag) => {
+    const el = origCreate(tag);
+    if (!el.matches) el.matches = (sel) => el.closest(sel) === el;
+    return el;
+  };
+  doc.createElementNS = (_ns, tag) => doc.createElement(tag);
+  const activeBlobs = new Set();
+  const revokedBlobs = [];
+  let blobSeq = 1;
+  let cascadeId = 'cid-1';
+  const win = {
+    document: doc,
+    navigator: { language: 'zh-CN' },
+    Blob: globalThis.Blob,
+    atob: (s) => Buffer.from(s, 'base64').toString('binary'),
+    URL: {
+      createObjectURL: () => {
+        const u = 'blob:http://127.0.0.1/gal-' + (blobSeq++);
+        activeBlobs.add(u);
+        return u;
+      },
+      revokeObjectURL: (u) => {
+        activeBlobs.delete(u);
+        revokedBlobs.push(u);
+      },
+    },
+    __agPrismHostLsBridge: {
+      readCascadeId: () => cascadeId,
+    },
+    addEventListener() {},
+    removeEventListener() {},
+  };
+  return {
+    doc,
+    win,
+    activeBlobs,
+    revokedBlobs,
+    setCascadeId: (id) => { cascadeId = id; },
+  };
+}
+
+test('Wave 5 Slice 5-A (A1): post-destroy & mid-flight conversation-switch async blob races leak 0 blobs and 0 mediaCache entries', async () => {
+  // Part 1: destroy() during in-flight fetch/createImageBitmap/toBlob
+  {
+    const { doc, win, activeBlobs } = createGalleryLifecycleEnv();
+    let releaseFetch;
+    win.fetch = () => new Promise((resolve) => {
+      releaseFetch = () => resolve({ ok: true, blob: async () => new Blob([VALID_PNG], { type: 'image/png' }) });
+    });
+    const gal = galleryMod.createCodexFlowGallery({ win, doc });
+    const item = { kind: 'direct', directUrl: 'http://127.0.0.1:49999/img.png', displayName: 'img.png', isSvg: false };
+    const p = gal.hydrateItem(item, 'cid-1');
+    gal.destroy();
+    releaseFetch();
+    await p;
+    assert.equal(activeBlobs.size, 0, 'destroy() during async fetch must leave 0 active blob URLs');
+    assert.equal(gal.getStats().trackedBlobs, 0);
+    assert.equal(gal.getStats().cachedMedia, 0, 'destroy() during async hydrate must not populate mediaCache');
+  }
+
+  // Part 2: destroy() between createImageBitmap and canvas.toBlob
+  {
+    const { doc, win, activeBlobs } = createGalleryLifecycleEnv();
+    let bmpClosed = 0;
+    let releaseBmp;
+    win.createImageBitmap = () => new Promise((resolve) => {
+      releaseBmp = () => resolve({ width: 100, height: 100, close: () => { bmpClosed++; } });
+    });
+    const gal = galleryMod.createCodexFlowGallery({ win, doc });
+    const item = { kind: 'inline', mimeType: 'image/png', data: VALID_PNG.toString('base64'), displayName: 'inl.png', isSvg: false };
+    const p = gal.hydrateItem(item, 'cid-1');
+    gal.destroy();
+    releaseBmp();
+    await p;
+    assert.equal(bmpClosed, 1, 'ImageBitmap created after destroy() must be closed immediately');
+    assert.equal(activeBlobs.size, 0, 'Inline blobs created before destroy() must be revoked with 0 post-destroy leaks');
+    assert.equal(gal.getStats().cachedMedia, 0);
+  }
+
+  // Part 3: conversation switch mid-flight during hydrateItem()
+  {
+    const { doc, win, activeBlobs, setCascadeId } = createGalleryLifecycleEnv();
+    let releaseFetch;
+    win.fetch = () => new Promise((resolve) => {
+      releaseFetch = () => resolve({ ok: true, blob: async () => new Blob([VALID_PNG], { type: 'image/png' }) });
+    });
+    const gal = galleryMod.createCodexFlowGallery({ win, doc });
+    // Initialize lastCascadeId = 'cid-1'
+    gal.syncTurns([]);
+    const item = { kind: 'direct', directUrl: 'http://127.0.0.1:49999/switch.png', displayName: 'switch.png', isSvg: false };
+    const p = gal.hydrateItem(item, 'cid-1');
+    setCascadeId('cid-2');
+    gal.syncTurns([]);
+    releaseFetch();
+    await p;
+    assert.equal(activeBlobs.size, 0, 'Conversation switch during async hydrateItem must revoke stale blob URLs');
+    assert.equal(gal.getStats().trackedBlobs, 0);
+    assert.equal(gal.getStats().cachedMedia, 0, 'Conversation switch during async hydrateItem must not mutate mediaCache');
+    gal.destroy();
+  }
+});
+
+test('Wave 5 Slice 5-A (A2/B): conversation switch unconditionally clears mediaCache even when registeredIds.size === 0', async () => {
+  const { doc, win, activeBlobs, setCascadeId } = createGalleryLifecycleEnv();
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  try {
+    gal.syncTurns([]);
+    // Hydrate an inline image -> populates mediaCache & trackedBlobs while registeredIds stays 0
+    const item = { kind: 'inline', mimeType: 'image/png', data: VALID_PNG.toString('base64'), displayName: 'a.png', isSvg: false };
+    await gal.hydrateItem(item, 'cid-1');
+    assert.equal(gal.getStats().registeredMedia, 0);
+    assert.equal(gal.getStats().cachedMedia, 1);
+    assert.ok(gal.getStats().trackedBlobs > 0);
+
+    // Switch conversation -> must clear mediaCache AND revoke all blobs unconditionally
+    setCascadeId('cid-2');
+    gal.syncTurns([]);
+    assert.equal(gal.getStats().cachedMedia, 0, 'mediaCache must clear on conversation switch even when registeredIds is empty');
+    assert.equal(gal.getStats().trackedBlobs, 0);
+    assert.equal(activeBlobs.size, 0);
+  } finally {
+    gal.destroy();
+  }
+});
+
+test('Wave 5 Slice 5-A (A3): evicted-while-mounted blob is deferred until unmounted by gallery collapse or lightbox close', async () => {
+  const { doc, win, activeBlobs } = createGalleryLifecycleEnv();
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  try {
+    const turn = doc.createElement('div');
+    const holder = doc.createElement('div');
+    holder.setAttribute('data-testid', 'generated-media');
+    const srcImg = doc.createElement('img');
+    srcImg.src = 'data:image/png;base64,' + VALID_PNG.toString('base64');
+    srcImg.setAttribute('src', srcImg.src);
+    holder.appendChild(srcImg);
+    turn.appendChild(holder);
+    doc.body.appendChild(turn);
+
+    // Use fetch returning a PNG blob so direct item creates a tracked blob: thumbUrl
+    win.fetch = async () => ({ ok: true, blob: async () => new Blob([VALID_PNG], { type: 'image/png' }) });
+
+    gal.syncTurns([turn]);
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 5));
+      if (turn.querySelector('.ag-cf-thumb')?.querySelector('img')) break;
+    }
+    const mountedImg = turn.querySelector('.ag-cf-thumb')?.querySelector('img');
+    assert.ok(mountedImg && mountedImg.src.startsWith('blob:'), 'Turn gallery must mount blob thumbnail');
+    const mountedBlobUrl = mountedImg.src;
+
+    // Push 130 distinct inline items into mediaCache (MAX_CACHE = 128) to LRU-evict the mounted blob
+    for (let i = 0; i < 130; i++) {
+      await gal.hydrateItem({
+        kind: 'inline',
+        canonKey: 'inl:evict-' + i,
+        mimeType: 'image/svg+xml',
+        data: Buffer.from(`<svg id="s${i}"/>`).toString('base64'),
+        displayName: `evict-${i}.svg`,
+        isSvg: true,
+      }, 'cid-1');
+    }
+    assert.equal(activeBlobs.has(mountedBlobUrl), true, 'Evicted blob must remain alive while still mounted in DOM');
+
+    // Also open lightbox showing the same evicted blob, then collapse gallery -> still in use by lightbox
+    gal.openLightbox([{ fullUrl: mountedBlobUrl, thumbUrl: mountedBlobUrl, displayName: 'shot.png' }], 0);
+    const toggleBtn = turn.querySelector('.ag-cf-gal-toggle');
+    assert.ok(toggleBtn);
+    toggleBtn.click();
+    assert.equal(turn.querySelector('.ag-cf-thumb'), null, 'Collapsing gallery unmounts thumb <img>');
+    assert.equal(activeBlobs.has(mountedBlobUrl), true, 'Evicted blob stays alive while still displayed in open lightbox');
+
+    // Closing lightbox unmounts the last <img> -> pruneEvictedBlobs() revokes it immediately
+    gal.closeLightbox();
+    assert.equal(activeBlobs.has(mountedBlobUrl), false, 'closeLightbox() must prune and revoke evicted blob once no longer in DOM');
+  } finally {
+    gal.destroy();
+  }
 });

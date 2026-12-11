@@ -311,6 +311,8 @@
       if (b._agFocusRaf) { try { win?.cancelAnimationFrame?.(b._agFocusRaf); } catch {} focusRafs.delete(b._agFocusRaf); b._agFocusRaf = 0; }
       if (b._agOverflowRaf) { try { win?.cancelAnimationFrame?.(b._agOverflowRaf); } catch {} focusRafs.delete(b._agOverflowRaf); b._agOverflowRaf = 0; }
       if (b._agRo) { try { b._agRo.disconnect?.(); } catch {} b._agRo = null; }
+      try { b._agDiffBody?._agDragCleanup?.(); } catch {}
+      try { b.querySelector?.('.' + P + 'body')?._agDragCleanup?.(); } catch {}
     }
 
     function toggleInlineDiffPreview(chipOrBadge, opts = null) {
@@ -383,7 +385,7 @@
       const box = markNoTrOwned(mk('div', BC, null, card));
       sa(box, 'data-ag-cs-inline-diff', '1');
       if (payload.uri) sa(box, 'data-ag-diff-uri', payload.uri);
-      box._agDiffBadge = badgeEl; box._agDiffReqId = 0;
+      box._agDiffBadge = badgeEl; box._agDiffReqId = 0; box._agDiffBody = body;
       if (isFn(win?.ResizeObserver)) {
         try { const ro = new win.ResizeObserver(() => schedOverflow()); ro.observe(body); box._agRo = ro; } catch {}
       }
@@ -556,7 +558,7 @@
       if (isFn(win?.removeEventListener)) for (const [t, fn, o] of EVS) try { win.removeEventListener(t, fn, o); } catch {}
       if (isFn(doc?.querySelectorAll)) {
         mut(() => {
-          qa(doc, _C + 'box').forEach((n) => n.remove());
+          qa(doc, _C + 'box').forEach((n) => { clearBoxTimers(n); n.remove(); });
           qa(doc, `${S_CNT}, [data-ag-diff-chip-file="1"]`).forEach((el) => { if (el._agOrigTooltipId) { sa(el, 'data-tooltip-id', el._agOrigTooltipId); delete el._agOrigTooltipId; } delete el._agSyncedTxt; delete el._agSyncedChip; });
           for (const k of 'diff-chip|diff-chip-file|diff-chip-row|diff-stat|diff-focus|diff-focus-badge|inline-diff-open|inline-diff-host|diff-anim|diff-state|diff-expanded|diff-wrap|diff-new-file|cs-inline-diff'.split('|')) qa(doc, `[data-ag-${k}]`).forEach((el) => ra(el, 'data-ag-' + k));
         });

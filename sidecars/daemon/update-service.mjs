@@ -481,36 +481,15 @@ export class UpdateService {
     }
 
     const now = this.nowFn();
-    if (
-      !force &&
-      this._lastCheckResult &&
-      this._lastCheckResult.channel === targetChannel &&
-      this._lastCheckAt > 0 &&
-      now - this._lastCheckAt < this.checkTtlMs
-    ) {
+    const ttlHit = !force && this._lastCheckAt > 0 && now - this._lastCheckAt < this.checkTtlMs;
+    const manualHit = !ttlHit && manual && this._lastManualCheckAt > 0 && now - this._lastManualCheckAt < this.manualCooldownMs;
+    if ((ttlHit || manualHit) && this._lastCheckResult?.channel === targetChannel) {
       return {
         ...this._lastCheckResult,
         channel: targetChannel,
         isPrerelease: Boolean(this._lastCheckResult.isPrerelease),
         cached: true,
-        applying: this.applying,
-        lastError: this._lastError,
-      };
-    }
-
-    if (
-      manual &&
-      this._lastCheckResult &&
-      this._lastCheckResult.channel === targetChannel &&
-      this._lastManualCheckAt > 0 &&
-      now - this._lastManualCheckAt < this.manualCooldownMs
-    ) {
-      return {
-        ...this._lastCheckResult,
-        channel: targetChannel,
-        isPrerelease: Boolean(this._lastCheckResult.isPrerelease),
-        cached: true,
-        throttled: true,
+        ...(manualHit ? { throttled: true } : {}),
         applying: this.applying,
         lastError: this._lastError,
       };
@@ -531,14 +510,13 @@ export class UpdateService {
           try { await res.body?.cancel?.(); } catch {}
           const errCode = `http_${res.status}`;
           if (this.channel === targetChannel) this._lastError = errCode;
-          return {
-            ...this.getStatus(),
-            channel: targetChannel,
-            ok: false,
-            error: errCode,
-            lastError: errCode,
-            checkedAt: this.nowFn(),
-          };
+          const checkedAt = this.nowFn();
+          const errRes = { ...this.getStatus(), channel: targetChannel, ok: false, error: errCode, lastError: errCode, checkedAt };
+          if (res.status === 429 && manual && this.channel === targetChannel) {
+            this._lastManualCheckAt = checkedAt;
+            this._lastCheckResult = errRes;
+          }
+          return errRes;
         }
         const payload = await res.json();
         const checkedAt = this.nowFn();

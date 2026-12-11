@@ -5,17 +5,10 @@
  const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
  if (!G) return;
 
- const PORTAL_ID = 'ag-prism-overlay-portal';
- const MAX_VISIBLE_THUMBS = 6;
- const AUTO_EXPAND_RECENT_TURNS = 2;
- const THUMB_MAX_DIM = 320;
- const MAX_THUMB_PIXELS = 340000;
- const RPC_TIMEOUT_MS = 5500;
- const MAX_CACHE = 128;
+ const PORTAL_ID = 'ag-prism-overlay-portal', MAX_VISIBLE_THUMBS = 6, AUTO_EXPAND_RECENT_TURNS = 2, THUMB_MAX_DIM = 320, MAX_THUMB_PIXELS = 340000, RPC_TIMEOUT_MS = 5500, MAX_CACHE = 128;
  const IMAGE_EXT_RE = /\.(?:png|jpe?g|webp|gif|bmp|avif|svg)(?:$|[?#])/i;
  const BARE_IMG_RE = /(?:[A-Za-z]:[\\/][^\s<>"'|?*:\r\n]+\.(?:png|jpe?g|webp|gif|bmp|avif|svg)|(?<![A-Za-z0-9_@:/.-])(?:\.{1,2}\/|~\/|\/(?![\/\s])|[A-Za-z0-9_.-]+\/)(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp|gif|bmp|avif|svg))(?=$|[\s.,;:!?)\]>"'`])/gi;
- const SVG_EXT_RE = /\.svg(?:$|[?#])/i;
- const SVG_NS = 'http://www.w3.org/2000/svg';
+ const SVG_EXT_RE = /\.svg(?:$|[?#])/i, SVG_NS = 'http://www.w3.org/2000/svg';
  const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
  const ICONS = {
   img: ['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', 'M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z', 'M21 15l-5-5L5 21'],
@@ -28,12 +21,9 @@
   check: ['M20 6L9 17l-5-5'],
  };
 
- const isFn = (v) => typeof v === 'function';
- const isStr = (v) => typeof v === 'string';
- const isObj = (v) => Boolean(v && typeof v === 'object');
- const safe = (f) => { try { return f(); } catch {} };
- const stopEv = (e) => { e?.preventDefault?.(); e?.stopPropagation?.(); };
- const markOwned = (el) => { if (isFn(el?.setAttribute)) for (let i = 0; i < NO_TR.length; i++) el.setAttribute(NO_TR[i][0], NO_TR[i][1]); return el; };
+ const isFn = (v) => typeof v === 'function', isStr = (v) => typeof v === 'string', isObj = (v) => Boolean(v && typeof v === 'object');
+ const safe = (f) => { try { return f(); } catch {} }, stopEv = (e) => { e?.preventDefault?.(); e?.stopPropagation?.(); }, sa = (e, k, v) => e.setAttribute(k, v), clearKids = (e) => { while (e.firstChild) e.removeChild(e.firstChild); };
+ const markOwned = (el) => { if (isFn(el?.setAttribute)) for (let i = 0; i < NO_TR.length; i++) sa(el, NO_TR[i][0], NO_TR[i][1]); return el; };
 
  function safeBasename(raw) {
   const clean = String(raw || '').split(/[?#]/)[0].replace(/\\/g, '/').replace(/\/+$/, '');
@@ -86,8 +76,8 @@
  function mkSvg(doc, paths, sz = 14) {
   if (!isFn(doc?.createElementNS)) return doc.createElement('span');
   const svg = doc.createElementNS(SVG_NS, 'svg');
-  for (const [k, v] of [['width', sz], ['height', sz], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.65'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, String(v));
-  for (let i = 0; i < paths.length; i++) { const p = doc.createElementNS(SVG_NS, 'path'); p.setAttribute('d', paths[i]); svg.appendChild(p); }
+  for (const [k, v] of [['width', sz], ['height', sz], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', 1.65], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', true]]) sa(svg, k, String(v));
+  for (const d of paths) { const p = doc.createElementNS(SVG_NS, 'path'); sa(p, 'd', d); svg.appendChild(p); }
   return svg;
  }
 
@@ -111,20 +101,21 @@
   const tr = (k, v) => (i18n ? i18n.t(getLang(), k, v) : k);
 
   let dead = false, reqSeq = 1, lastCascadeId = '', lightboxCleanup = null;
-  const pendingRpc = new Map(), mediaCache = new Map(), registeredIds = new Set(), trackedBlobs = new Set();
+  const pendingRpc = new Map(), mediaCache = new Map(), registeredIds = new Set(), trackedBlobs = new Set(), evictedBlobs = new Set();
   const getCreateBmp = () => win?.createImageBitmap || (typeof createImageBitmap === 'function' ? createImageBitmap : null);
   const cvToBlob = (cv, mime, q) => new Promise((r) => { try { cv.toBlob((b) => r(b || null), mime, q); } catch { r(null); } });
 
-  const mk = (tag, cls, txt) => {
+  const mk = (tag, cls, txt, ...kids) => {
    const el = doc.createElement(tag);
    if (cls) el.className = cls;
    if (txt != null) el.textContent = String(txt);
+   for (let i = 0; i < kids.length; i++) if (kids[i]) el.appendChild(kids[i]);
    return el;
   };
   const mkBtn = (cls, label, icon, sz, onClick) => {
    const b = mk('button', cls);
    b.type = 'button';
-   if (label) { b.setAttribute('title', label); b.setAttribute('aria-label', label); }
+   if (label) { sa(b, 'title', label); sa(b, 'aria-label', label); }
    if (icon) b.appendChild(mkSvg(doc, ICONS[icon], sz || 13));
    if (onClick) {
     b.addEventListener('pointerdown', stopEv); b.addEventListener('mousedown', stopEv);
@@ -135,6 +126,7 @@
 
   const getUrlApi = () => win?.URL || (typeof URL !== 'undefined' ? URL : null);
   function createTrackedBlobUrl(blob) {
+   if (dead) return '';
    const U = getUrlApi();
    if (!blob || !isFn(U?.createObjectURL)) return '';
    return safe(() => { const u = U.createObjectURL(blob); if (u) trackedBlobs.add(u); return u; }) || '';
@@ -143,6 +135,7 @@
    const U = getUrlApi();
    if (isFn(U?.revokeObjectURL)) for (const u of trackedBlobs) safe(() => U.revokeObjectURL(u));
    trackedBlobs.clear();
+   evictedBlobs.clear();
   }
   function onRpcResolve(reqId, resultObj) {
    const entry = pendingRpc.get(reqId);
@@ -176,7 +169,7 @@
   function checkConversationSwitch() {
    let cid = String(safe(() => win?.__agPrismHostLsBridge?.readCascadeId?.()) || '');
    if (!cid) cid = String(safe(() => doc?.querySelector?.('[data-cascade-id]')?.getAttribute?.('data-cascade-id')) || '');
-   if (cid && lastCascadeId && cid !== lastCascadeId) { closeLightbox(); revokeAllBlobs(); revokeRegisteredMedia(); }
+   if (cid && lastCascadeId && cid !== lastCascadeId) { closeLightbox(); revokeAllBlobs(); mediaCache.clear(); revokeRegisteredMedia(); }
    if (cid) lastCascadeId = cid;
    return cid;
   }
@@ -257,17 +250,21 @@
   }
 
   async function ensureFullBlobUrl(item) {
-   if (!item) return '';
+   if (dead || !item) return '';
    if (item.fullBlobUrl) return item.fullBlobUrl;
    const url = item.httpUrl;
    if (!url || !/^http:\/\/127\.0\.0\.1/i.test(url)) return item.fullUrl || item.thumbUrl || '';
-   const u = createTrackedBlobUrl(await fetchBlob(url)) || url;
+   const blob = await fetchBlob(url);
+   if (dead) return '';
+   const u = createTrackedBlobUrl(blob) || url;
    item.fullBlobUrl = u; item.fullUrl = u;
    return u;
   }
 
   async function compressToSafeThumbBlobUrl(srcUrl, isSvg, inlineBlob) {
+   if (dead) return '';
    let blob = inlineBlob || (srcUrl ? await fetchBlob(srcUrl) : null);
+   if (dead) return '';
    if (isSvg) return (blob ? createTrackedBlobUrl(blob) : '') || srcUrl || '';
    if (!blob) return srcUrl || '';
    const createBmp = getCreateBmp();
@@ -275,19 +272,20 @@
    let bmp = null;
    try {
     bmp = await createBmp(blob, { resizeWidth: THUMB_MAX_DIM });
-    let w = Math.max(1, Math.round(bmp.width || THUMB_MAX_DIM));
-    let h = Math.max(1, Math.round(bmp.height || THUMB_MAX_DIM));
+    if (dead) { safe(() => bmp?.close?.()); return ''; }
+    let w = Math.max(1, Math.round(bmp.width || THUMB_MAX_DIM)), h = Math.max(1, Math.round(bmp.height || THUMB_MAX_DIM));
     if (w * h > MAX_THUMB_PIXELS) { const sc = Math.sqrt(MAX_THUMB_PIXELS / (w * h)); w = Math.max(1, Math.floor(w * sc)); h = Math.max(1, Math.floor(h * sc)); }
     const cv = doc.createElement('canvas'); cv.width = w; cv.height = h;
     const ctx = isFn(cv.getContext) ? cv.getContext('2d') : null;
-    if (!ctx || !isFn(ctx.drawImage) || !isFn(cv.toBlob)) { try { bmp.close?.(); } catch {} return createTrackedBlobUrl(blob) || srcUrl; }
+    if (!ctx || !isFn(ctx.drawImage) || !isFn(cv.toBlob)) { safe(() => bmp.close?.()); return createTrackedBlobUrl(blob) || srcUrl; }
     ctx.drawImage(bmp, 0, 0, w, h);
-    try { bmp.close?.(); } catch {}
-    bmp = null;
-    return createTrackedBlobUrl((await cvToBlob(cv, 'image/webp', 0.86)) || blob) || srcUrl;
+    safe(() => bmp.close?.()); bmp = null;
+    const outBlob = await cvToBlob(cv, 'image/webp', 0.86);
+    if (dead) return '';
+    return createTrackedBlobUrl(outBlob || blob) || srcUrl;
    } catch {
-    try { bmp?.close?.(); } catch {}
-    return createTrackedBlobUrl(blob) || srcUrl;
+    safe(() => bmp?.close?.());
+    return dead ? '' : (createTrackedBlobUrl(blob) || srcUrl);
    }
   }
 
@@ -299,9 +297,16 @@
    return false;
   }
   function revokeUnusedBlob(u) {
-   if (!u || !trackedBlobs.has(u) || isBlobUrlInUse(u)) return;
+   if (!u || !trackedBlobs.has(u)) return;
+   if (isBlobUrlInUse(u)) { evictedBlobs.add(u); return; }
    safe(() => getUrlApi()?.revokeObjectURL?.(u));
-   trackedBlobs.delete(u);
+   trackedBlobs.delete(u); evictedBlobs.delete(u);
+  }
+  function pruneEvictedBlobs() {
+   for (const u of [...evictedBlobs]) {
+    if (!trackedBlobs.has(u)) evictedBlobs.delete(u);
+    else if (!isBlobUrlInUse(u)) revokeUnusedBlob(u);
+   }
   }
   function touchCache(k) {
    const h = mediaCache.get(k);
@@ -323,7 +328,9 @@
   }
 
   async function hydrateItem(item, cascadeId) {
-   if (item.hydrated) return item;
+   if (dead || item.hydrated) return item;
+   const cidAtStart = lastCascadeId;
+   const isStale = () => dead || (cidAtStart && lastCascadeId !== cidAtStart);
    if (item.kind === 'inline' || item.kind === 'direct') {
     const ck = item.canonKey || (item.kind === 'inline' ? 'inl:' + String(item.data || '').slice(0, 32) + ':' + String(item.data || '').length : 'src:' + String(item.directUrl || '').slice(0, 96) + ':' + String(item.directUrl || '').length);
     const hit = touchCache(ck);
@@ -337,6 +344,7 @@
      fullUrl = item.directUrl;
      thumbUrl = item.isSvg ? item.directUrl : await compressToSafeThumbBlobUrl(item.directUrl, false, null);
     }
+    if (isStale()) { revokeUnusedBlob(fullUrl); revokeUnusedBlob(thumbUrl); return item; }
     const recObj = { mediaId: item.kind + '-' + (reqSeq++), url: '', fullUrl, mimeType: item.mimeType || '', isSvg: Boolean(item.isSvg), thumbUrl };
     cachePut(ck, recObj);
     return applyHit(item, recObj);
@@ -346,8 +354,10 @@
    const rpcReq = { action: 'register', paths: [item.path], cascadeId: effCid }, wsRoot = item.workspaceRoot || resolveFallbackWsRoot(item.sourceEl);
    if (wsRoot) rpcReq.workspaceRoot = wsRoot;
    const resp = await callMediaRpc(rpcReq), rec = Array.isArray(resp?.items) ? resp.items[0] : null;
+   if (isStale()) return item;
    if (!resp?.ok || !rec || rec.ok === false || !rec.mediaId || !rec.url) { item.failed = true; item.hydrated = true; return item; }
    const isSvg = Boolean(rec.isSvg || item.isSvg), thumbUrl = await compressToSafeThumbBlobUrl(rec.url, isSvg, null);
+   if (isStale()) { revokeUnusedBlob(thumbUrl); return item; }
    const recObj = { mediaId: rec.mediaId, url: rec.url, mimeType: rec.mimeType, isSvg, thumbUrl };
    cachePut(cacheKey, recObj); registeredIds.add(rec.mediaId);
    return applyHit(item, recObj);
@@ -358,7 +368,7 @@
    let p = (isFn(doc.getElementById) ? doc.getElementById(PORTAL_ID) : null) || doc.body.querySelector?.('#' + PORTAL_ID);
    if (!p) {
     p = markOwned(doc.createElement('div'));
-    p.id = PORTAL_ID; p.setAttribute('id', PORTAL_ID);
+    p.id = PORTAL_ID; sa(p, 'id', PORTAL_ID);
     if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style';
     doc.body.appendChild(p);
    }
@@ -390,6 +400,7 @@
 
   function closeLightbox() {
    if (isFn(lightboxCleanup)) { const fn = lightboxCleanup; lightboxCleanup = null; try { fn(); } catch {} }
+   pruneEvictedBlobs();
   }
 
   async function copyImageBitmap(item) {
@@ -425,18 +436,14 @@
 
    let idx = Math.max(0, Math.min(items.length - 1, startIdx || 0)), zoom = 1, panX = 0, panY = 0, compareMode = 'off', wipePct = 50, dragState = null, downTarget = null, wasDragging = false;
    const overlay = markOwned(mk('div', 'ag-cf-lightbox'));
-   overlay.setAttribute('data-ag-ext-plugin', '1'); overlay.setAttribute('aria-modal', 'true');
+   sa(overlay, 'data-ag-ext-plugin', '1'); sa(overlay, 'aria-modal', 'true');
 
    const titleBadge = mk('div', 'ag-cf-lb-title', '');
-   overlay.appendChild(titleBadge);
-
-   const topBar = mk('div', 'ag-cf-lb-top');
-   const sbBtn = mkBtn('ag-cf-lb-btn', tr('openSidebar'), 'ext', 13, () => { const cur = items[idx]; closeLightbox(); try { if (cur?.path && isFn(win?.__agPrismOmni?.openFile)) void win.__agPrismOmni.openFile(cur.path); else cur?.sourceEl?.click?.(); } catch {} });
-   sbBtn.appendChild(mk('span', '', tr('openSidebar'))); topBar.appendChild(sbBtn);
-   topBar.appendChild(mkBtn('ag-cf-lb-btn', tr('close'), 'close', 14, closeLightbox)); overlay.appendChild(topBar);
-
+   const sbBtn = mkBtn('ag-cf-lb-btn', tr('openSidebar'), 'ext', 13, () => { const cur = items[idx]; closeLightbox(); safe(() => { if (cur?.path && isFn(win?.__agPrismOmni?.openFile)) void win.__agPrismOmni.openFile(cur.path); else cur?.sourceEl?.click?.(); }); });
+   sbBtn.appendChild(mk('span', '', tr('openSidebar')));
+   const topBar = mk('div', 'ag-cf-lb-top', null, sbBtn, mkBtn('ag-cf-lb-btn', tr('close'), 'close', 14, closeLightbox));
    const stage = mk('div', 'ag-cf-lb-stage');
-   overlay.appendChild(stage);
+   overlay.appendChild(titleBadge); overlay.appendChild(topBar); overlay.appendChild(stage);
 
    const stepIdx = (delta) => { idx = (idx + delta + items.length) % items.length; resetView(); renderStage(); };
    if (items.length > 1) {
@@ -444,10 +451,8 @@
     overlay.appendChild(mkBtn('ag-cf-lb-nav is-next', tr('nextImage'), 'next', 16, () => stepIdx(1)));
    }
 
-   const hud = mk('div', 'ag-cf-lb-hud');
-   hud.setAttribute('data-ag-cs-prism-box', '1'); hud.setAttribute('data-ag-cs-prism-reflect', 'bottom');
    const zoomLabel = mk('button', 'ag-cf-lb-btn', '100%');
-   zoomLabel.type = 'button'; zoomLabel.setAttribute('title', tr('zoomFit'));
+   zoomLabel.type = 'button'; sa(zoomLabel, 'title', tr('zoomFit'));
    const applyZoom = (nz) => {
     zoom = Math.max(0.25, Math.min(6, Math.round(nz * 100) / 100));
     if (zoom <= 1) { panX = 0; panY = 0; }
@@ -457,79 +462,47 @@
    };
    const resetView = () => { zoom = 1; panX = 0; panY = 0; zoomLabel.textContent = '100%'; };
    zoomLabel.addEventListener('click', (ev) => { stopEv(ev); applyZoom(zoom === 1 ? 1.5 : 1); });
-   hud.appendChild(mkBtn('ag-cf-lb-btn', tr('zoomOut'), 'minus', 13, () => applyZoom(zoom / 1.25)));
-   hud.appendChild(zoomLabel);
-   hud.appendChild(mkBtn('ag-cf-lb-btn', tr('zoomIn'), 'plus', 13, () => applyZoom(zoom * 1.25)));
    let cmpBtn = null;
-   if (items.length >= 2) {
-    hud.appendChild(mk('span', 'ag-cf-lb-sep'));
-    cmpBtn = mkBtn('ag-cf-lb-btn', '', null, 13, () => { compareMode = compareMode === 'off' ? 'split' : compareMode === 'split' ? 'wipe' : 'off'; resetView(); renderStage(); });
-    hud.appendChild(cmpBtn);
-   }
-   hud.appendChild(mk('span', 'ag-cf-lb-sep'));
+   if (items.length >= 2) cmpBtn = mkBtn('ag-cf-lb-btn', '', null, 13, () => { compareMode = compareMode === 'off' ? 'split' : compareMode === 'split' ? 'wipe' : 'off'; resetView(); renderStage(); });
    const counterEl = mk('span', 'ag-cf-lb-meta', (idx + 1) + ' / ' + items.length);
-   hud.appendChild(counterEl); hud.appendChild(mk('span', 'ag-cf-lb-sep'));
    const cpBtn = mkBtn('ag-cf-lb-btn', tr('copyImage'), 'copy', 13, async () => {
     const ok = await copyImageBitmap(items[idx]), lbl = cpBtn.querySelector?.('.ag-cf-lb-cp-lbl');
     if (lbl) { lbl.textContent = tr(ok ? 'copiedImage' : 'copyFailed'); setTimeout(() => { if (!dead && lbl.isConnected !== false) lbl.textContent = tr('copyImage'); }, 1400); }
    });
-   cpBtn.appendChild(mk('span', 'ag-cf-lb-cp-lbl', tr('copyImage'))); hud.appendChild(cpBtn);
+   cpBtn.appendChild(mk('span', 'ag-cf-lb-cp-lbl', tr('copyImage')));
    const qBtn = mkBtn('ag-cf-lb-btn', tr('quoteAsk'), 'quote', 13, () => { if (items[idx]) insertQuoteToComposer(items[idx]); closeLightbox(); });
-   qBtn.appendChild(mk('span', '', tr('quoteAsk'))); hud.appendChild(qBtn);
-   const revBtn = mkBtn('ag-cf-lb-btn', tr('revealFolder'), 'folder', 13, () => { const cur = items[idx]; if (cur?.path) try { win?.__agPrismOmni?.revealInFolder?.(cur.path); } catch {} });
-   revBtn.appendChild(mk('span', '', tr('revealFolder'))); hud.appendChild(revBtn); overlay.appendChild(hud);
+   qBtn.appendChild(mk('span', '', tr('quoteAsk')));
+   const revBtn = mkBtn('ag-cf-lb-btn', tr('revealFolder'), 'folder', 13, () => { const cur = items[idx]; if (cur?.path) safe(() => win?.__agPrismOmni?.revealInFolder?.(cur.path)); });
+   revBtn.appendChild(mk('span', '', tr('revealFolder')));
+   const sep = () => mk('span', 'ag-cf-lb-sep');
+   const hud = mk('div', 'ag-cf-lb-hud', null, mkBtn('ag-cf-lb-btn', tr('zoomOut'), 'minus', 13, () => applyZoom(zoom / 1.25)), zoomLabel, mkBtn('ag-cf-lb-btn', tr('zoomIn'), 'plus', 13, () => applyZoom(zoom * 1.25)), cmpBtn ? sep() : null, cmpBtn, sep(), counterEl, sep(), cpBtn, qBtn, revBtn);
+   sa(hud, 'data-ag-cs-prism-box', '1'); sa(hud, 'data-ag-cs-prism-reflect', 'bottom');
+   overlay.appendChild(hud);
 
    function renderStage() {
-    while (stage.firstChild) stage.removeChild(stage.firstChild);
+    clearKids(stage);
     const cur = items[idx], nxt = items[(idx + 1) % items.length];
-    counterEl.textContent = (idx + 1) + ' / ' + items.length;
-    revBtn.hidden = !cur?.path;
+    counterEl.textContent = (idx + 1) + ' / ' + items.length; revBtn.hidden = !cur?.path;
     titleBadge.textContent = (compareMode !== 'off' && items.length >= 2) ? `${cur?.displayName || 'A'}  vs  ${nxt?.displayName || 'B'}` : (cur?.displayName || 'image');
-    if (cmpBtn) {
-     cmpBtn.textContent = tr(compareMode === 'split' ? 'compareSplit' : compareMode === 'wipe' ? 'compareWipe' : 'compareOff');
-     cmpBtn.setAttribute('data-active', compareMode === 'off' ? '0' : '1');
-    }
-    const sA = cur?.fullBlobUrl || cur?.fullUrl || cur?.thumbUrl || '', sB = nxt?.fullBlobUrl || nxt?.fullUrl || nxt?.thumbUrl || '';
-    const upgradeImg = (imEl, it) => {
-     if (!imEl || !it || it.fullBlobUrl || !it.httpUrl) return;
-     ensureFullBlobUrl(it).then((u) => { if (!dead && u && imEl.isConnected !== false) imEl.src = u; });
-    };
+    if (cmpBtn) { cmpBtn.textContent = tr(compareMode === 'split' ? 'compareSplit' : compareMode === 'wipe' ? 'compareWipe' : 'compareOff'); sa(cmpBtn, 'data-active', compareMode === 'off' ? '0' : '1'); }
+    const gS = (it) => it?.fullBlobUrl || it?.fullUrl || it?.thumbUrl || '', sA = gS(cur), sB = gS(nxt);
+    const up = (el, it) => { if (el && it && !it.fullBlobUrl && it.httpUrl) ensureFullBlobUrl(it).then((u) => { if (!dead && u && el.isConnected !== false) el.src = u; }); };
     if (compareMode === 'split' && items.length >= 2) {
      const w = mk('div', 'ag-cf-lb-split');
-     for (const [it, src] of [[cur, sA], [nxt, sB]]) {
-      const p = mk('div', 'ag-cf-lb-split-pane'), im = mk('img', '');
-      im.src = src; im.alt = it?.displayName || 'image'; p.appendChild(im); w.appendChild(p);
-      upgradeImg(im, it);
-     }
-     stage.appendChild(w);
-     return;
+     for (const [it, src] of [[cur, sA], [nxt, sB]]) { const p = mk('div', 'ag-cf-lb-split-pane'), im = mk('img', ''); im.src = src; im.alt = it?.displayName || 'image'; p.appendChild(im); w.appendChild(p); up(im, it); }
+     stage.appendChild(w); return;
     }
     if (compareMode === 'wipe' && items.length >= 2) {
-     const wipe = mk('div', 'ag-cf-lb-wipe');
-     const bImg = mk('img', 'ag-cf-lb-wipe-base'), oImg = mk('img', 'ag-cf-lb-wipe-over'), rail = mk('div', 'ag-cf-lb-wipe-rail');
-     bImg.src = sB; bImg.alt = nxt?.displayName || 'B'; oImg.src = sA; oImg.alt = cur?.displayName || 'A';
-     upgradeImg(bImg, nxt); upgradeImg(oImg, cur);
-     rail.appendChild(mk('div', 'ag-cf-lb-wipe-knob', '↔'));
-     const syncW = (pct) => {
-      wipePct = Math.max(4, Math.min(96, pct));
-      if (oImg.style) oImg.style.clipPath = `inset(0 ${(100 - wipePct).toFixed(2)}% 0 0)`;
-      if (rail.style) rail.style.left = wipePct.toFixed(2) + '%';
-     };
+     const wipe = mk('div', 'ag-cf-lb-wipe'), bImg = mk('img', 'ag-cf-lb-wipe-base'), oImg = mk('img', 'ag-cf-lb-wipe-over'), rail = mk('div', 'ag-cf-lb-wipe-rail');
+     bImg.src = sB; bImg.alt = nxt?.displayName || 'B'; oImg.src = sA; oImg.alt = cur?.displayName || 'A'; up(bImg, nxt); up(oImg, cur); rail.appendChild(mk('div', 'ag-cf-lb-wipe-knob', '↔'));
+     const syncW = (pct) => { wipePct = Math.max(4, Math.min(96, pct)); if (oImg.style) oImg.style.clipPath = `inset(0 ${(100 - wipePct).toFixed(2)}% 0 0)`; if (rail.style) rail.style.left = wipePct.toFixed(2) + '%'; };
      syncW(wipePct);
-     rail.addEventListener('pointerdown', (ev) => {
-      stopEv(ev);
-      dragState = { onMove: (e) => { const r = wipe.getBoundingClientRect?.(); if (r?.width) syncW(((e.clientX - r.left) / r.width) * 100); } };
-     });
-     wipe.appendChild(bImg); wipe.appendChild(oImg); wipe.appendChild(rail); stage.appendChild(wipe);
-     return;
+     rail.addEventListener('pointerdown', (ev) => { stopEv(ev); dragState = { onMove: (e) => { const r = wipe.getBoundingClientRect?.(); if (r?.width) syncW(((e.clientX - r.left) / r.width) * 100); } }; });
+     wipe.appendChild(bImg); wipe.appendChild(oImg); wipe.appendChild(rail); stage.appendChild(wipe); return;
     }
-    const im = mk('img', 'ag-cf-lb-img');
-    im.src = sA; im.alt = cur?.displayName || 'image';
-    upgradeImg(im, cur);
-    if (cur?.mediaId) im.setAttribute('data-ag-cf-media-id', cur.mediaId);
+    const im = mk('img', 'ag-cf-lb-img'); im.src = sA; im.alt = cur?.displayName || 'image'; up(im, cur); if (cur?.mediaId) sa(im, 'data-ag-cf-media-id', cur.mediaId);
     im.addEventListener('pointerdown', (ev) => {
-     if (zoom <= 1) return;
-     stopEv(ev); im.setAttribute('data-dragging', '1');
+     if (zoom <= 1) return; stopEv(ev); sa(im, 'data-dragging', '1');
      const sx = ev.clientX - panX, sy = ev.clientY - panY;
      dragState = { img: im, onMove: (e) => { panX = e.clientX - sx; panY = e.clientY - sy; if (im.style) im.style.transform = `translate3d(${panX}px,${panY}px,0) scale(${zoom})`; } };
     });
@@ -556,24 +529,24 @@
    overlay.addEventListener('wheel', onWheel, { passive: false });
    win?.addEventListener?.('pointermove', onPtrMove); win?.addEventListener?.('pointerup', onPtrUp); win?.addEventListener?.('keydown', onKey, true);
    renderStage(); portal.appendChild(overlay);
-   try { win?.__agPrismRim?.mountNewBoxes?.(); } catch {}
+   safe(() => win?.__agPrismRim?.mountNewBoxes?.());
    lightboxCleanup = () => {
     win?.removeEventListener?.('pointermove', onPtrMove); win?.removeEventListener?.('pointerup', onPtrUp); win?.removeEventListener?.('keydown', onKey, true);
-    try { overlay.remove(); } catch {}
+    safe(() => overlay.remove());
    };
   }
 
   function renderTurnGallery(turnEl, state, cascadeId) {
    if (dead || !doc || !turnEl || turnEl.isConnected === false) return;
    const items = state.items;
-   if (!items.length) { if (state.rootEl) { try { state.rootEl.remove(); } catch {} state.rootEl = null; } return; }
+   if (!items.length) { if (state.rootEl) { safe(() => state.rootEl.remove()); state.rootEl = null; } pruneEvictedBlobs(); return; }
    if (!state.rootEl || state.rootEl.isConnected === false) {
     state.rootEl = markOwned(mk('div', 'ag-cf-gallery'));
-    state.rootEl.setAttribute('data-ag-cf-gallery', '1');
+    sa(state.rootEl, 'data-ag-cf-gallery', '1');
     turnEl.appendChild(state.rootEl);
    }
    const rootEl = state.rootEl;
-   while (rootEl.firstChild) rootEl.removeChild(rootEl.firstChild);
+   clearKids(rootEl);
 
    const toggleBtn = mkBtn('ag-cf-gal-toggle', '', 'img', 13, () => {
     state.expanded = !state.expanded; state.userTouched = true;
@@ -581,14 +554,14 @@
    });
    const lblKey = state.processOnly ? 'processImages' : 'galleryCount';
    const countLbl = mk('span', '', tr(lblKey, { n: items.filter((it) => !it.failed).length }));
-   toggleBtn.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
+   sa(toggleBtn, 'aria-expanded', state.expanded ? 'true' : 'false');
    toggleBtn.appendChild(countLbl);
-   const chev = mkSvg(doc, ICONS.chev, 13); chev.setAttribute('class', 'ag-cf-gal-chev');
+   const chev = mkSvg(doc, ICONS.chev, 13); sa(chev, 'class', 'ag-cf-gal-chev');
    toggleBtn.appendChild(chev);
    rootEl.appendChild(toggleBtn);
 
    const body = mk('div', 'ag-cf-gal-body');
-   if (!state.expanded) { body.hidden = true; body.setAttribute('hidden', ''); rootEl.appendChild(body); return; }
+   if (!state.expanded) { body.hidden = true; sa(body, 'hidden', ''); rootEl.appendChild(body); pruneEvictedBlobs(); return; }
 
    const grid = mk('div', 'ag-cf-gal-grid'), limit = state.showAll ? items.length : Math.min(items.length, MAX_VISIBLE_THUMBS);
    let mBtn = null;
@@ -596,46 +569,31 @@
     const alive = items.filter((it) => !it.failed), vis = items.slice(0, limit);
     countLbl.textContent = tr(lblKey, { n: alive.length });
     if (mBtn) { const rem = alive.length - MAX_VISIBLE_THUMBS; mBtn.hidden = rem <= 0; if (!state.showAll && rem > 0) mBtn.textContent = '··· +' + rem; }
-    rootEl.hidden = Boolean(vis.length && vis.every((it) => it.hydrated) && !vis.some((it) => !it.failed && (it.thumbUrl || it.fullUrl)));
+    rootEl.hidden = !!(vis.length && vis.every((it) => it.hydrated) && !vis.some((it) => !it.failed && (it.thumbUrl || it.fullUrl)));
    };
-   const dropThumb = (b, it) => { it.failed = true; try { b.remove(); } catch {} b.hidden = true; syncRootVis(); };
+   const dropThumb = (b, it) => { it.failed = true; safe(() => b.remove()); b.hidden = true; syncRootVis(); };
    for (let i = 0; i < limit; i++) {
     const item = items[i], btn = mk('button', 'ag-cf-thumb'), nm = item.displayName || 'image';
-    btn.type = 'button'; btn.setAttribute('aria-label', nm); btn.setAttribute('title', nm);
+    btn.type = 'button'; sa(btn, 'aria-label', nm); sa(btn, 'title', nm);
     const mount = () => {
-     while (btn.firstChild) btn.removeChild(btn.firstChild);
-     if (item.mediaId) btn.setAttribute('data-ag-cf-media-id', item.mediaId);
+     clearKids(btn); if (item.mediaId) sa(btn, 'data-ag-cf-media-id', item.mediaId);
      if (item.failed || !(item.thumbUrl || item.fullUrl)) { dropThumb(btn, item); return; }
-     btn.hidden = false;
-     const im = mk('img', '');
-     im.src = item.thumbUrl || item.fullUrl; im.alt = nm; im.setAttribute('decoding', 'async');
-     im.addEventListener?.('error', () => dropThumb(btn, item));
-     btn.appendChild(im); btn.appendChild(mk('span', 'ag-cf-thumb-name', nm));
-     syncRootVis();
+     btn.hidden = false; const im = mk('img', ''); im.src = item.thumbUrl || item.fullUrl; im.alt = nm; sa(im, 'decoding', 'async');
+     im.addEventListener?.('error', () => dropThumb(btn, item)); btn.appendChild(im); btn.appendChild(mk('span', 'ag-cf-thumb-name', nm)); syncRootVis();
     };
-    if (item.hydrated) mount();
-    else hydrateItem(item, cascadeId).then(() => { if (!dead && btn.isConnected !== false) mount(); });
-    btn.addEventListener('click', (ev) => {
-     stopEv(ev);
-     Promise.all(items.map((it) => hydrateItem(it, cascadeId))).then(() => {
-      if (dead) return;
-      const valid = items.filter((it) => !it.failed && (it.fullUrl || it.thumbUrl));
-      openLightbox(valid, Math.max(0, valid.indexOf(item)));
-     });
-    });
+    if (item.hydrated) mount(); else hydrateItem(item, cascadeId).then(() => { if (!dead && btn.isConnected !== false) mount(); });
+    btn.addEventListener('click', (ev) => { stopEv(ev); Promise.all(items.map((it) => hydrateItem(it, cascadeId))).then(() => { if (dead) return; const v = items.filter((it) => !it.failed && (it.fullUrl || it.thumbUrl)); openLightbox(v, Math.max(0, v.indexOf(item))); }); });
     grid.appendChild(btn);
    }
    body.appendChild(grid);
-
    if (items.length > MAX_VISIBLE_THUMBS) {
     const rem = items.length - MAX_VISIBLE_THUMBS;
     mBtn = mk('button', 'ag-cf-gal-more', state.showAll ? tr('galleryCollapse') : '··· +' + rem);
-    mBtn.type = 'button'; mBtn.setAttribute('data-ag-cf-gal-more', '1');
-    mBtn.setAttribute('title', state.showAll ? tr('galleryCollapse') : tr('galleryMore', { n: rem }));
+    mBtn.type = 'button'; sa(mBtn, 'data-ag-cf-gal-more', '1'); sa(mBtn, 'title', state.showAll ? tr('galleryCollapse') : tr('galleryMore', { n: rem }));
     mBtn.addEventListener('click', (ev) => { stopEv(ev); state.showAll = !state.showAll; renderTurnGallery(turnEl, state, cascadeId); });
     body.appendChild(mBtn);
    }
-   rootEl.appendChild(body);
+   rootEl.appendChild(body); pruneEvictedBlobs();
   }
 
   const ts = new WeakMap(), stM = new WeakMap();
@@ -659,7 +617,7 @@
     if (!isStreaming && !isDirty && stM.get(te) === sK && (!p || !p.rootEl || p.rootEl.isConnected !== false)) continue;
     const pre = preMap?.get?.(te);
     const raw = Array.isArray(pre) ? pre : collectTurnImages(te), col = xs?.size ? raw.filter((c) => !xs.has(c.canonKey)) : raw;
-    if (!col.length) { if (p?.rootEl) { try { p.rootEl.remove(); } catch {} p.rootEl = null; p.items = []; p.sig = ''; } if (!isStreaming) stM.set(te, sK); continue; }
+    if (!col.length) { if (p?.rootEl) { try { p.rootEl.remove(); } catch {} p.rootEl = null; p.items = []; p.sig = ''; pruneEvictedBlobs(); } if (!isStreaming) stM.set(te, sK); continue; }
     const sig = (po ? 'P::' : '') + lK + '::' + col.map((c) => c.path || c.directUrl || (c.data ? c.data.slice(0, 24) : '')).join('|');
     const defExp = po ? false : (fe < AUTO_EXPAND_RECENT_TURNS);
     if (p && p.sig === sig && p.rootEl?.isConnected !== false) {
@@ -676,7 +634,7 @@
    if (dead) return;
    dead = true; closeLightbox();
    for (const e of pendingRpc.values()) { if (e?.timer) clearTimeout(e.timer); safe(() => e?.resolve?.(null)); }
-   pendingRpc.clear(); revokeAllBlobs(); revokeRegisteredMedia();
+   pendingRpc.clear(); revokeAllBlobs(); mediaCache.clear(); revokeRegisteredMedia();
    if (win?.__agPrismCodexMediaResolve === onRpcResolve) safe(() => { delete win.__agPrismCodexMediaResolve; });
    safe(() => doc?.querySelectorAll?.('.ag-cf-gallery')?.forEach?.((n) => n.remove()));
   }
