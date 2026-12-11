@@ -12,6 +12,29 @@
   const AUX_DUAL_SWITCH_EXTS = new Set(['md', 'mdx', 'json', 'jsonc', 'yaml', 'yml', 'png', 'jpg', 'jpeg', 'webp', 'gif']);
   const AUTO_DATA_EXTS = new Set(['json', 'jsonc', 'yaml', 'yml']);
   const ARTIFACT_OPT_IN_EXTS = new Set(['svg', 'json', 'jsonc', 'yaml', 'yml', 'png', 'jpg', 'jpeg', 'webp', 'gif']);
+  const AUX_NON_FILE_SEL = '[data-testid="conversation-view"],[data-testid="subagent-tab-conversation"],[data-testid="side-question-panel"],[data-testid="autoscroll-viewport"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="overview-panel"],[data-testid="overview-panel-host"],aside,.agy-home,.ag-omni-menu,.xterm';
+  const ALLOWED_AUX_TAB_TYPES = new Set(['fileView', 'artifactView', 'virtualFileView']);
+
+  function isAllowedAuxFiberTab(startEl) {
+    let cur = startEl;
+    for (let depth = 0; cur && depth < 6; cur = cur.parentElement, depth++) {
+      let fk = '';
+      try {
+        const keys = Object.keys(cur);
+        for (let i = 0; i < keys.length; i++) {
+          if (keys[i].startsWith('__reactFiber$') || keys[i].startsWith('__reactInternalInstance$')) { fk = keys[i]; break; }
+        }
+      } catch (_) {}
+      if (!fk) continue;
+      let fib = cur[fk];
+      for (let hops = 0; fib && hops < 16; fib = fib.return, hops++) {
+        const mp = fib.memoizedProps;
+        const tabType = mp?.tab?.content?.type || mp?.content?.type;
+        if (typeof tabType === 'string' && tabType) return ALLOWED_AUX_TAB_TYPES.has(tabType);
+      }
+    }
+    return true;
+  }
 
   function createOmniAuxOverlay(ctx) {
     const {
@@ -46,7 +69,7 @@
         const fromParent = readFiberFileHint(viewEl.parentElement, 20);
         if (fromParent) return fromParent;
       }
-      const subNode = viewEl.querySelector?.('[data-file-uri]:not(a):not(.ag-omni-pill), [data-uri]:not(a):not(.ag-omni-pill)');
+      const subNode = viewEl.querySelector?.('[data-file-uri]:not(a):not(.ag-omni-pill):not(.inline-pill), [data-uri]:not(a):not(.ag-omni-pill):not(.inline-pill)');
       const subAttr = firstAttr(subNode, ['data-file-uri', 'data-uri']);
       if (subAttr) return subAttr;
       return '';
@@ -98,8 +121,10 @@
     function isValidAuxShell(shell) {
       if (!shell || shell === D?.body || shell === D?.documentElement) return false;
       const shellTid = String(shell.getAttribute?.('data-testid') || '');
-      if (shellTid.includes('split') || shellTid === 'overview-panel-host' || shellTid === 'conversation-view') return false;
-      return !findClosest(shell, '[data-testid="conversation-view"], aside, .agy-home, .ag-omni-menu');
+      if (shellTid.includes('split') || shellTid === 'overview-panel-host' || shellTid === 'conversation-view' || shellTid === 'subagent-tab-conversation' || shellTid === 'side-question-panel') return false;
+      if (findClosest(shell, AUX_NON_FILE_SEL)) return false;
+      if (shell.querySelector?.(AUX_NON_FILE_SEL)) return false;
+      return isAllowedAuxFiberTab(shell);
     }
 
     function resolveAuxMountHost(viewEl) {
@@ -354,7 +379,7 @@
       if (!isValidAuxShell(shell)) return false;
       if (!findClosest(shell, AUX_PANE_ANCHOR_SEL)) return false;
       if (findClosest(shell, '[data-testid="csv-file-viewer"], video')) return false;
-      if (shell.querySelector?.('[data-testid="conversation-view"], aside, .agy-home, [data-testid="csv-file-viewer"], video')) return false;
+      if (shell.querySelector?.('[data-testid="csv-file-viewer"], video')) return false;
       const rawRef = extractAuxFileRef(shell);
       if (!rawRef) return false;
       return isDualSwitchFilePath(parseFileUriToPath(rawRef).filePath, isArtifactShell(shell));
@@ -498,7 +523,7 @@
       reconcileMountedAuxSwitches();
       const candidates = collectAuxCandidateViews(scopeEl);
       for (const viewEl of candidates) {
-        if (hasMountedAuxAncestor(viewEl)) continue;
+        if (hasMountedAuxAncestor(viewEl) || findClosest(viewEl, AUX_NON_FILE_SEL) || !isAllowedAuxFiberTab(viewEl)) continue;
         const rawAttr = extractAuxFileRef(viewEl);
         if (!rawAttr) continue;
         const { filePath } = parseFileUriToPath(rawAttr);

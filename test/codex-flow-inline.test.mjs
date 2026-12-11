@@ -233,17 +233,21 @@ test('Step 1-B Grid layouts (1/2/3/4+N), cross-paragraph dedup, process footer e
   const client = clientMod.createCodexFlowClient({ win, doc });
   await new Promise((r) => setTimeout(r, 45));
 
-  // Turn 0 collapsed -> click expands inline card
+  // Turn 0 collapsed -> click expands inline card (clean borderless card, 0 text caption / viewFull hint)
   const t0Collapsed = t0.querySelector('.ag-cf-inline-collapsed');
   assert.ok(t0Collapsed, '3rd-from-end turn inline card must start collapsed');
   t0Collapsed.click();
   await new Promise((r) => setTimeout(r, 25));
   assert.ok(t0.querySelector('.ag-cf-inline-single'));
+  assert.equal(t0.querySelector('.ag-cf-inline-cap'), null);
+  assert.equal(t0.querySelector('.ag-cf-inline-name'), null);
+  assert.equal(t0.querySelector('.ag-cf-inline-hint'), null);
 
-  // Turn 1 grids: is-2 & is-3 (with is-hero)
+  // Turn 1 grids: is-2 & is-3 (with is-hero), zero .ag-cf-thumb-name text overlay
   assert.ok(t1.querySelector('.ag-cf-inline-grid.is-2'));
   assert.ok(t1.querySelector('.ag-cf-inline-grid.is-3'));
   assert.ok(t1.querySelector('.ag-cf-inline-cell.is-hero'));
+  assert.equal(t1.querySelectorAll('.ag-cf-thumb-name').length, 0);
 
   // Turn 2: 2x2 +1 overlay, no duplicate card on pDup, footer ONLY has proc_bg.png ('过程图片 · 1 张')
   assert.ok(t2.querySelector('.ag-cf-inline-grid.is-4'));
@@ -252,6 +256,19 @@ test('Step 1-B Grid layouts (1/2/3/4+N), cross-paragraph dedup, process footer e
   const procToggle = t2.querySelector('.ag-cf-gal-toggle');
   assert.ok(procToggle && procToggle.textContent.includes('过程图片 · 1 张'));
   assert.equal(t2.querySelector('.ag-cf-gal-body')?.hidden, true);
+
+  // Step mini-thumbs: visible [data-testid="view-file-step"] renders 40px .ag-cf-step-thumbs even if prose also rendered it
+  const stepWithPill = makeEl('div');
+  stepWithPill.setAttribute('data-testid', 'view-file-step');
+  const stepHdr = makeEl('div');
+  stepHdr.appendChild(mkPill('g1.png'));
+  stepWithPill.appendChild(stepHdr);
+  t2.appendChild(stepWithPill);
+  client.sync();
+  await new Promise((r) => setTimeout(r, 35));
+  assert.equal(stepWithPill.children[0], stepHdr, 'must never wrap/move native step header row');
+  const stepStrip = stepWithPill.querySelector('[data-ag-cf-step-thumbs="1"]');
+  assert.ok(stepStrip && stepStrip.querySelector('.ag-cf-step-thumb')?.querySelector('img'), 'step must render 40px mini thumb');
 
   // Bidirectional IO offloads src when out of view and restores when entering view
   const io = ioInstances.find((x) => x.targets.size > 0);

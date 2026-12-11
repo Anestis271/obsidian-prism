@@ -473,18 +473,8 @@ test('S3 #269: queued message recall-edit calls native delete + 4-arg writeEdito
   assert.equal(qCard.querySelector('.ag-af-recall-btn'), null);
 });
 
-test('S3 #266: side-question/subagent outline nav, cross-pane quote to main composer, and amber pending-approval badge mount & clear', () => {
+test('S3 #266: retires legacy ugly side-bar while preserving amber pending-approval badge mount & clear', () => {
   const { win, doc } = createMiniDom();
-  const mainEd = doc.createElement('textarea');
-  doc.body.appendChild(mainEd);
-  const writes = [];
-  win.__agPrismComposerDraftsDom = {
-    findComposer: () => ({ editor: mainEd }),
-    readEditorPlainText: () => '',
-    writeEditorPlainText: (w, d, ed, txt) => { writes.push({ w, d, ed, txt }); return true; },
-  };
-
-  // Side strip + subagent conversation panel
   const strip = doc.createElement('div');
   strip.setAttribute('data-side-panel-strip', '1');
   const tab1 = doc.createElement('button');
@@ -500,7 +490,6 @@ test('S3 #266: side-question/subagent outline nav, cross-pane quote to main comp
   const subPane = doc.createElement('div');
   subPane.setAttribute('data-testid', 'subagent-tab-conversation');
   subPane.setAttribute('data-subagent-id', 'sub-1');
-  const sideEd = doc.createElement('textarea'); // must NOT be targeted by cross-pane quote
   const resp = doc.createElement('div');
   resp.setAttribute('data-testid', 'planner-response-text');
   resp.textContent = 'Root cause found in parser.js line 42.';
@@ -508,28 +497,14 @@ test('S3 #266: side-question/subagent outline nav, cross-pane quote to main comp
   subPerm.setAttribute('data-testid', 'inline-permission-card');
   subPane.appendChild(resp);
   subPane.appendChild(subPerm);
-  subPane.appendChild(sideEd);
   doc.body.appendChild(subPane);
 
   const ctl = antiMod.createAntiFrustrationController({ win, doc, getLang: () => 'zh-CN' });
 
-  // 1) Outline nav opens popover & scrolls item into view
-  const outBtn = subPane.querySelector('.ag-af-outline-btn');
-  assert.ok(outBtn);
-  outBtn.click();
-  const pop = subPane.querySelector('.ag-af-outline-pop');
-  assert.ok(pop);
-  assert.equal(pop.getAttribute('data-ag-cs-prism-reflect'), 'bottom');
-  pop.querySelector('.ag-af-outline-item').click();
-  assert.equal(resp.scrolledIntoView, 1);
+  // 1) Legacy ugly .ag-af-side-bar is retired (must NEVER mount)
+  assert.equal(subPane.querySelector('.ag-af-side-bar'), null);
 
-  // 2) Cross-pane quote sends to mainEd (never sideEd) in exact 4-arg order
-  subPane.querySelector('.ag-af-quote-btn').click();
-  assert.equal(writes.length, 1);
-  assert.equal(writes[0].ed, mainEd);
-  assert.equal(writes[0].txt, '> Root cause found in parser.js line 42.');
-
-  // 3) Pending-approval amber badge on matching tab1 (not tab2), clears once permission card is resolved
+  // 2) Pending-approval amber badge on matching tab1 (not tab2), clears once permission card is resolved
   assert.ok(tab1.querySelector('.ag-af-subagent-badge'), 'sub-1 tab must show amber approval badge');
   assert.equal(tab2.querySelector('.ag-af-subagent-badge'), null, 'sub-2 tab must not show badge');
   subPerm.remove();

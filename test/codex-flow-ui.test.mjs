@@ -303,7 +303,7 @@ test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, 
   win.ClipboardItem = class MockClipboardItem { constructor(map) { this.map = map; } };
   win.navigator.clipboard = { write: async (arr) => { copiedPayloads.push(arr); } };
 
-  // Open lightbox -> wait microtask for Promise.all(hydrate) -> check title + A/B split -> wipe + copyImage + revealInFolder + openFile
+  // Open lightbox -> wait microtask for Promise.all(hydrate) -> check translucent data-ag-ext-plugin, prev/next arrows, A/B split -> wipe + copyImage + revealInFolder + openFile
   thumbs[0].click();
   for (let w = 0; w < 20; w += 1) {
     await new Promise((r) => setTimeout(r, 5));
@@ -311,6 +311,24 @@ test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, 
   }
   const lb = doc.querySelector('.ag-cf-lightbox');
   assert.ok(lb && lb.querySelector('.ag-cf-lb-title')?.textContent.includes('shot_a.png'));
+  assert.equal(lb.getAttribute('data-ag-ext-plugin'), '1');
+  assert.equal(lb.getAttribute('role'), null);
+
+  // Rapidly click next/prev nav buttons 6 times -> lightbox MUST remain open and cycle cleanly!
+  const nextNav = lb.querySelector('.ag-cf-lb-nav.is-next');
+  const prevNav = lb.querySelector('.ag-cf-lb-nav.is-prev');
+  assert.ok(nextNav && prevNav);
+  nextNav.click();
+  assert.ok(doc.querySelector('.ag-cf-lightbox'), 'lightbox must stay open on next click');
+  assert.ok(lb.querySelector('.ag-cf-lb-title')?.textContent.includes('shot_b.webp'));
+  nextNav.click(); nextNav.click(); prevNav.click(); prevNav.click(); prevNav.click();
+  assert.ok(doc.querySelector('.ag-cf-lightbox'), 'lightbox must survive rapid nav clicks');
+  assert.ok(lb.querySelector('.ag-cf-lb-title')?.textContent.includes('shot_a.png'));
+
+  // Clicking stage without preceding pointerdown on backdrop must NOT accidentally close lightbox
+  const stageEl = lb.querySelector('.ag-cf-lb-stage');
+  stageEl?.click();
+  assert.ok(doc.querySelector('.ag-cf-lightbox'), 'mismatched downTarget/click must not close lightbox');
   const cmpBtn = lb.querySelectorAll('.ag-cf-lb-btn').find((b) => b.hasAttribute('data-active'));
   assert.ok(cmpBtn, 'compare toggle button must exist when >= 2 images');
   cmpBtn.click();

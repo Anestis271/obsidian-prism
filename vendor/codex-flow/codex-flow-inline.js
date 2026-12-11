@@ -46,7 +46,7 @@
 
     let dead = false, hoverTimer = 0, hideTimer = 0, hoverPop = null, hoverTarget = null;
     const blockCards = new WeakMap(), mountedCards = new Set(), pillItems = new WeakMap(), boundPills = new WeakSet();
-    const pillCleanups = [], ioImgSrc = new WeakMap(), ioCardMap = new WeakMap();
+    const pillCleanups = [], ioImgSrc = new WeakMap(), ioCardMap = new WeakMap(), stepStrips = new WeakMap();
 
     const IO = win?.IntersectionObserver || (typeof IntersectionObserver === 'function' ? IntersectionObserver : null);
     const io = IO ? new IO((entries) => {
@@ -331,12 +331,7 @@
         btn.type = 'button'; btn.title = it.displayName || 'image';
         btn.style.aspectRatio = '16 / 9';
         btn.addEventListener('click', (ev) => { stopEv(ev); openItem(it); });
-        renderSlot(it, btn, (b) => {
-          const cap = mk('div', 'ag-cf-inline-cap');
-          cap.appendChild(mk('span', 'ag-cf-inline-name', it.displayName || 'image'));
-          cap.appendChild(mk('span', 'ag-cf-inline-hint', tr('viewFull') + ' \u2197'));
-          b.appendChild(cap);
-        });
+        renderSlot(it, btn, () => {});
         card.appendChild(btn);
         return;
       }
@@ -351,12 +346,76 @@
         cell.addEventListener('click', (ev) => { stopEv(ev); openItem(it); });
         const rem = i === 3 ? alive.length - 4 : 0;
         renderSlot(it, cell, (c) => {
-          c.appendChild(mk('span', 'ag-cf-thumb-name', it.displayName || 'image'));
           if (rem > 0) c.appendChild(mk('span', 'ag-cf-inline-more', '+' + rem));
         });
         grid.appendChild(cell);
       }
       card.appendChild(grid);
+    }
+
+    function syncStepMiniThumbs(turnEl, cid, wsRoot) {
+      const steps = turnEl.querySelectorAll?.('[data-testid="view-file-step"],[data-step-index]') || [];
+      for (let i = 0; i < steps.length; i++) {
+        const step = steps[i];
+        if (!step || step.closest?.('[data-ag-owned="1"]') || step.closest?.(USER_EXCL)) continue;
+        if (step.querySelector?.(MD_ROOT_SEL) || step.querySelector?.(PROSE_FALLBACK_SEL)) continue;
+        const found = scanElImages(step, turnEl, cid, wsRoot);
+        const prev = stepStrips.get(step);
+        if (!found.length) {
+          if (prev?.strip) { try { prev.strip.remove(); } catch {} mountedCards.delete(prev.strip); stepStrips.delete(step); }
+          continue;
+        }
+        const sig = found.map((c) => c.canonKey).join('|');
+        if (prev && prev.sig === sig && prev.strip?.isConnected !== false) continue;
+        const strip = prev?.strip && prev.strip.isConnected !== false ? prev.strip : markOwned(mk('div', 'ag-cf-step-thumbs'));
+        strip.setAttribute('data-ag-cf-step-thumbs', '1');
+        if (strip.parentElement !== step) step.appendChild(strip);
+        mountedCards.add(strip);
+        stepStrips.set(step, { strip, sig });
+        while (strip.firstChild) strip.removeChild(strip.firstChild);
+        const syncStripVis = () => {
+          strip.hidden = Boolean(found.every((it) => it.hydrated) && !found.some((it) => !it.failed && (it.thumbUrl || it.fullUrl)));
+        };
+        for (let k = 0; k < found.length && k < 6; k++) {
+          const item = found[k], btn = mk('button', 'ag-cf-step-thumb');
+          btn.type = 'button'; btn.title = item.displayName || 'image';
+          btn.addEventListener('click', (ev) => {
+            stopEv(ev);
+            Promise.all(found.map((it) => gallery.hydrateItem(it, it.cascadeId || cid))).then(() => {
+              if (dead) return;
+              const valid = found.filter((it) => !it.failed && (it.fullUrl || it.thumbUrl));
+              if (valid.length) gallery.openLightbox(valid, Math.max(0, valid.indexOf(item)));
+            });
+          });
+          btn.addEventListener('mouseenter', () => {
+            if (dead) return;
+            if (hideTimer) { clearTimeout(hideTimer); hideTimer = 0; }
+            if (hoverTimer) clearTimeout(hoverTimer);
+            hoverTimer = setTimeout(async () => {
+              hoverTimer = 0;
+              await gallery?.hydrateItem?.(item, item.cascadeId || cid);
+              if (!dead && !item.failed && (item.thumbUrl || item.fullUrl)) showHoverPopover(btn, item);
+            }, 160);
+          });
+          btn.addEventListener('mouseleave', () => {
+            if (hoverTimer) { clearTimeout(hoverTimer); hoverTimer = 0; }
+            if (hoverTarget === btn) scheduleHidePopover();
+          });
+          const mountStepImg = () => {
+            while (btn.firstChild) btn.removeChild(btn.firstChild);
+            if (item.failed || !(item.thumbUrl || item.fullUrl)) { try { btn.remove(); } catch {} syncStripVis(); return; }
+            const im = mk('img', '');
+            const src = item.thumbUrl || item.fullUrl;
+            im.setAttribute?.('src', src); im.src = src; im.alt = item.displayName || 'image'; im.setAttribute('decoding', 'async');
+            im.addEventListener?.('error', () => { if (!im.getAttribute?.('src')) return; item.failed = true; try { btn.remove(); } catch {} syncStripVis(); });
+            btn.appendChild(im);
+            syncStripVis();
+          };
+          if (item.hydrated) mountStepImg();
+          else gallery?.hydrateItem?.(item, item.cascadeId || cid)?.then(() => { if (!dead && btn.isConnected !== false) mountStepImg(); });
+          strip.appendChild(btn);
+        }
+      }
     }
 
     function syncTurns(turns) {
@@ -410,6 +469,7 @@
           blockCards.set(blk, next);
           renderInlineCard(blk, next, cid);
         }
+        syncStepMiniThumbs(turnEl, cid, wsRoot);
       }
       return excludeMap;
     }

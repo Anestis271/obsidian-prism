@@ -16,7 +16,7 @@
   const BARE_IMG_RE = /(?:[A-Za-z]:[\\/][^\s<>"'|?*:\r\n]+\.(?:png|jpe?g|webp|gif|bmp|avif|svg)|(?<![A-Za-z0-9_@:/.-])(?:\.{1,2}\/|~\/|\/(?![\/\s])|[A-Za-z0-9_.-]+\/)(?:[A-Za-z0-9_.-]+\/)*[A-Za-z0-9_.-]+\.(?:png|jpe?g|webp|gif|bmp|avif|svg))(?=$|[\s.,;:!?)\]>"'`])/gi;
   const SVG_EXT_RE = /\.svg(?:$|[?#])/i;
   const SVG_NS = 'http://www.w3.org/2000/svg';
-  const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true'], ['data-ag-owned', '1']];
+  const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
   const ICONS = {
     img: ['M3 5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z', 'M8.5 10a1.5 1.5 0 1 0 0-3 1.5 1.5 0 0 0 0 3Z', 'M21 15l-5-5L5 21'],
     chev: ['M6 9l6 6 6-6'], close: ['M18 6L6 18', 'M6 6l12 12'],
@@ -108,7 +108,10 @@
       b.type = 'button';
       if (label) { b.setAttribute('title', label); b.setAttribute('aria-label', label); }
       if (icon) b.appendChild(mkSvg(doc, ICONS[icon], sz || 13));
-      if (onClick) b.addEventListener('click', (ev) => { stopEv(ev); onClick(ev); });
+      if (onClick) {
+        b.addEventListener('pointerdown', stopEv); b.addEventListener('mousedown', stopEv);
+        b.addEventListener('click', (ev) => { stopEv(ev); onClick(ev); });
+      }
       return b;
     };
 
@@ -304,32 +307,22 @@
         const blob = base64ToBlob(item.data, item.mimeType, win);
         item.fullUrl = blob ? createTrackedBlobUrl(blob) : '';
         item.thumbUrl = item.isSvg ? item.fullUrl : await compressToSafeThumbBlobUrl('', false, blob);
-        item.mediaId = 'inline-' + (reqSeq++);
-        item.hydrated = true;
-        return item;
+        item.mediaId = 'inline-' + (reqSeq++); item.hydrated = true; return item;
       }
       if (item.kind === 'direct') {
         item.fullUrl = item.directUrl;
         item.thumbUrl = item.isSvg ? item.directUrl : await compressToSafeThumbBlobUrl(item.directUrl, false, null);
-        item.mediaId = 'direct-' + (reqSeq++);
-        item.hydrated = true;
-        return item;
+        item.mediaId = 'direct-' + (reqSeq++); item.hydrated = true; return item;
       }
-      const effCid = item.cascadeId || cascadeId || '';
-      const cacheKey = effCid + '|' + item.path;
-      const hit = mediaCache.get(cacheKey);
+      const effCid = item.cascadeId || cascadeId || '', cacheKey = effCid + '|' + item.path, hit = mediaCache.get(cacheKey);
       if (hit) { Object.assign(item, { mediaId: hit.mediaId, httpUrl: hit.url, fullUrl: hit.thumbUrl || hit.url, thumbUrl: hit.thumbUrl || hit.url, isSvg: hit.isSvg, hydrated: true }); return item; }
-      const rpcReq = { action: 'register', paths: [item.path], cascadeId: effCid };
-      const wsRoot = item.workspaceRoot || resolveFallbackWsRoot(item.sourceEl);
+      const rpcReq = { action: 'register', paths: [item.path], cascadeId: effCid }, wsRoot = item.workspaceRoot || resolveFallbackWsRoot(item.sourceEl);
       if (wsRoot) rpcReq.workspaceRoot = wsRoot;
-      const resp = await callMediaRpc(rpcReq);
-      const rec = Array.isArray(resp?.items) ? resp.items[0] : null;
+      const resp = await callMediaRpc(rpcReq), rec = Array.isArray(resp?.items) ? resp.items[0] : null;
       if (!resp?.ok || !rec || rec.ok === false || !rec.mediaId || !rec.url) { item.failed = true; item.hydrated = true; return item; }
-      const isSvg = Boolean(rec.isSvg || item.isSvg);
-      const thumbUrl = await compressToSafeThumbBlobUrl(rec.url, isSvg, null);
+      const isSvg = Boolean(rec.isSvg || item.isSvg), thumbUrl = await compressToSafeThumbBlobUrl(rec.url, isSvg, null);
       if (mediaCache.size >= MAX_CACHE) { const fk = mediaCache.keys().next().value; if (fk !== undefined) mediaCache.delete(fk); }
-      mediaCache.set(cacheKey, { mediaId: rec.mediaId, url: rec.url, mimeType: rec.mimeType, isSvg, thumbUrl });
-      registeredIds.add(rec.mediaId);
+      mediaCache.set(cacheKey, { mediaId: rec.mediaId, url: rec.url, mimeType: rec.mimeType, isSvg, thumbUrl }); registeredIds.add(rec.mediaId);
       Object.assign(item, { mediaId: rec.mediaId, httpUrl: rec.url, fullUrl: thumbUrl || rec.url, thumbUrl: thumbUrl || rec.url, isSvg, hydrated: true });
       return item;
     }
@@ -407,26 +400,17 @@
       const portal = ensurePortal();
       if (!portal) return;
 
-      let idx = Math.max(0, Math.min(items.length - 1, startIdx || 0)), zoom = 1, panX = 0, panY = 0, compareMode = 'off', wipePct = 50, dragState = null;
+      let idx = Math.max(0, Math.min(items.length - 1, startIdx || 0)), zoom = 1, panX = 0, panY = 0, compareMode = 'off', wipePct = 50, dragState = null, downTarget = null, wasDragging = false;
       const overlay = markOwned(mk('div', 'ag-cf-lightbox'));
-      overlay.setAttribute('role', 'dialog'); overlay.setAttribute('aria-modal', 'true');
+      overlay.setAttribute('data-ag-ext-plugin', '1'); overlay.setAttribute('aria-modal', 'true');
 
       const titleBadge = mk('div', 'ag-cf-lb-title', '');
       overlay.appendChild(titleBadge);
 
       const topBar = mk('div', 'ag-cf-lb-top');
-      const sbBtn = mkBtn('ag-cf-lb-btn', tr('openSidebar'), 'ext', 13, () => {
-        const cur = items[idx];
-        closeLightbox();
-        try {
-          if (cur?.path && isFn(win?.__agPrismOmni?.openFile)) void win.__agPrismOmni.openFile(cur.path);
-          else cur?.sourceEl?.click?.();
-        } catch {}
-      });
-      sbBtn.appendChild(mk('span', '', tr('openSidebar')));
-      topBar.appendChild(sbBtn);
-      topBar.appendChild(mkBtn('ag-cf-lb-btn', tr('close'), 'close', 14, closeLightbox));
-      overlay.appendChild(topBar);
+      const sbBtn = mkBtn('ag-cf-lb-btn', tr('openSidebar'), 'ext', 13, () => { const cur = items[idx]; closeLightbox(); try { if (cur?.path && isFn(win?.__agPrismOmni?.openFile)) void win.__agPrismOmni.openFile(cur.path); else cur?.sourceEl?.click?.(); } catch {} });
+      sbBtn.appendChild(mk('span', '', tr('openSidebar'))); topBar.appendChild(sbBtn);
+      topBar.appendChild(mkBtn('ag-cf-lb-btn', tr('close'), 'close', 14, closeLightbox)); overlay.appendChild(topBar);
 
       const stage = mk('div', 'ag-cf-lb-stage');
       overlay.appendChild(stage);
@@ -438,8 +422,7 @@
       }
 
       const hud = mk('div', 'ag-cf-lb-hud');
-      hud.setAttribute('data-ag-cs-prism-box', '1');
-      hud.setAttribute('data-ag-cs-prism-reflect', 'bottom');
+      hud.setAttribute('data-ag-cs-prism-box', '1'); hud.setAttribute('data-ag-cs-prism-reflect', 'bottom');
       const zoomLabel = mk('button', 'ag-cf-lb-btn', '100%');
       zoomLabel.type = 'button'; zoomLabel.setAttribute('title', tr('zoomFit'));
       const applyZoom = (nz) => {
@@ -454,37 +437,24 @@
       hud.appendChild(mkBtn('ag-cf-lb-btn', tr('zoomOut'), 'minus', 13, () => applyZoom(zoom / 1.25)));
       hud.appendChild(zoomLabel);
       hud.appendChild(mkBtn('ag-cf-lb-btn', tr('zoomIn'), 'plus', 13, () => applyZoom(zoom * 1.25)));
-
       let cmpBtn = null;
       if (items.length >= 2) {
         hud.appendChild(mk('span', 'ag-cf-lb-sep'));
-        cmpBtn = mkBtn('ag-cf-lb-btn', '', null, 13, () => {
-          compareMode = compareMode === 'off' ? 'split' : compareMode === 'split' ? 'wipe' : 'off';
-          resetView(); renderStage();
-        });
+        cmpBtn = mkBtn('ag-cf-lb-btn', '', null, 13, () => { compareMode = compareMode === 'off' ? 'split' : compareMode === 'split' ? 'wipe' : 'off'; resetView(); renderStage(); });
         hud.appendChild(cmpBtn);
       }
       hud.appendChild(mk('span', 'ag-cf-lb-sep'));
       const counterEl = mk('span', 'ag-cf-lb-meta', (idx + 1) + ' / ' + items.length);
-      hud.appendChild(counterEl);
-      hud.appendChild(mk('span', 'ag-cf-lb-sep'));
+      hud.appendChild(counterEl); hud.appendChild(mk('span', 'ag-cf-lb-sep'));
       const cpBtn = mkBtn('ag-cf-lb-btn', tr('copyImage'), 'copy', 13, async () => {
-        const ok = await copyImageBitmap(items[idx]);
-        const lbl = cpBtn.querySelector?.('.ag-cf-lb-cp-lbl');
+        const ok = await copyImageBitmap(items[idx]), lbl = cpBtn.querySelector?.('.ag-cf-lb-cp-lbl');
         if (lbl) { lbl.textContent = tr(ok ? 'copiedImage' : 'copyFailed'); setTimeout(() => { if (!dead && lbl.isConnected !== false) lbl.textContent = tr('copyImage'); }, 1400); }
       });
-      cpBtn.appendChild(mk('span', 'ag-cf-lb-cp-lbl', tr('copyImage')));
-      hud.appendChild(cpBtn);
+      cpBtn.appendChild(mk('span', 'ag-cf-lb-cp-lbl', tr('copyImage'))); hud.appendChild(cpBtn);
       const qBtn = mkBtn('ag-cf-lb-btn', tr('quoteAsk'), 'quote', 13, () => { if (items[idx]) insertQuoteToComposer(items[idx]); closeLightbox(); });
-      qBtn.appendChild(mk('span', '', tr('quoteAsk')));
-      hud.appendChild(qBtn);
-      const revBtn = mkBtn('ag-cf-lb-btn', tr('revealFolder'), 'folder', 13, () => {
-        const cur = items[idx];
-        if (cur?.path) try { win?.__agPrismOmni?.revealInFolder?.(cur.path); } catch {}
-      });
-      revBtn.appendChild(mk('span', '', tr('revealFolder')));
-      hud.appendChild(revBtn);
-      overlay.appendChild(hud);
+      qBtn.appendChild(mk('span', '', tr('quoteAsk'))); hud.appendChild(qBtn);
+      const revBtn = mkBtn('ag-cf-lb-btn', tr('revealFolder'), 'folder', 13, () => { const cur = items[idx]; if (cur?.path) try { win?.__agPrismOmni?.revealInFolder?.(cur.path); } catch {} });
+      revBtn.appendChild(mk('span', '', tr('revealFolder'))); hud.appendChild(revBtn); overlay.appendChild(hud);
 
       function renderStage() {
         while (stage.firstChild) stage.removeChild(stage.firstChild);
@@ -544,7 +514,7 @@
       }
 
       const onWheel = (ev) => { if (compareMode === 'off') { stopEv(ev); applyZoom(zoom * (ev.deltaY < 0 ? 1.15 : 0.87)); } };
-      const onPtrMove = (ev) => { if (dragState?.onMove) dragState.onMove(ev); };
+      const onPtrMove = (ev) => { if (dragState?.onMove) { wasDragging = true; dragState.onMove(ev); } };
       const onPtrUp = () => { if (dragState?.img) dragState.img.removeAttribute('data-dragging'); dragState = null; };
       const onKey = (ev) => {
         if (ev?.key === 'Escape') { stopEv(ev); closeLightbox(); }
@@ -554,7 +524,11 @@
         else if (ev?.key === '-') { stopEv(ev); applyZoom(zoom / 1.25); }
         else if (ev?.key === '0') { stopEv(ev); applyZoom(1); }
       };
-      overlay.addEventListener('click', (ev) => { if (ev.target === overlay || ev.target === stage) closeLightbox(); });
+      overlay.addEventListener('pointerdown', (ev) => { downTarget = ev.target; wasDragging = false; });
+      overlay.addEventListener('click', (ev) => {
+        const dt = downTarget, wd = wasDragging; downTarget = null; wasDragging = false;
+        if (!wd && (dt === overlay || dt === stage) && (ev.target === overlay || ev.target === stage)) closeLightbox();
+      });
       overlay.addEventListener('wheel', onWheel, { passive: false });
       win?.addEventListener?.('pointermove', onPtrMove); win?.addEventListener?.('pointerup', onPtrUp); win?.addEventListener?.('keydown', onKey, true);
       renderStage(); portal.appendChild(overlay);

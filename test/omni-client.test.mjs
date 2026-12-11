@@ -2596,3 +2596,36 @@ test('Round 8: omni handleAuxAction close / close-others / close-right closes na
     client.destroy();
   }
 });
+
+test('Step 1-C P0 guard: subagent-tab-conversation / side-question-panel with .json inline-pill NEVER mounts aux workbench overlay', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const auxSplit = document.createElement('div');
+  auxSplit.setAttribute('data-testid', 'aux-pane-split');
+  const subShell = document.createElement('div');
+  subShell.className = 'relative h-full w-full';
+  subShell.__reactFiber$host = { return: { memoizedProps: { tab: { content: { type: 'subagentView' } } } } };
+
+  const subConv = document.createElement('div');
+  subConv.setAttribute('data-testid', 'subagent-tab-conversation');
+  const jsonPill = document.createElement('button');
+  jsonPill.className = 'inline-pill';
+  jsonPill.setAttribute('data-uri', 'file:///projects/demo/asset_registry.json');
+  jsonPill.textContent = 'asset_registry.json';
+  subConv.appendChild(jsonPill);
+  subShell.appendChild(subConv);
+  auxSplit.appendChild(subShell);
+  document.body.appendChild(auxSplit);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46811', token: 'tok_sub' });
+    await flushMicrotasks();
+    assert.equal(document.querySelector('[data-testid="ag-omni-aux-layer"]'), null, 'subagent pane must never mount aux layer');
+    assert.equal(document.querySelector('[data-testid="ag-omni-aux-iframe"]'), null, 'subagent pane must never mount json workbench iframe');
+  } finally {
+    client.destroy();
+  }
+});

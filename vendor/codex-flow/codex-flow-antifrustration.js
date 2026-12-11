@@ -43,10 +43,6 @@
     '& .ag-af-perm-folded{max-height:54px !important;overflow:hidden !important;position:relative;}',
     '& .ag-af-perm-item-hidden{display:none !important;}',
     '& .ag-af-perm-toggle{appearance:none;margin-top:4px;padding:2px 8px;border:1px solid var(--ag-prism-border-subtle);border-radius:6px;background:var(--ag-prism-bg-elevated);color:var(--ag-prism-text-secondary);font:500 11px/1.4 var(--font-sans,system-ui,sans-serif);cursor:pointer;display:inline-flex;align-items:center;gap:4px;transition:background-color .12s ease,color .12s ease;&:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);}}',
-    '& .ag-af-side-bar{display:flex;align-items:center;justify-content:space-between;gap:6px;padding:4px 8px;margin-bottom:6px;border-bottom:1px solid var(--ag-prism-border-subtle);background:var(--ag-prism-bg-pill);border-radius:8px;position:relative;}',
-    '& .ag-af-side-btn{appearance:none;display:inline-flex;align-items:center;gap:5px;padding:3px 8px;border:1px solid var(--ag-prism-border-subtle);border-radius:7px;background:var(--ag-prism-bg-elevated);color:var(--ag-prism-text-secondary);font:500 11.5px/1.3 var(--font-sans,system-ui,sans-serif);cursor:pointer;transition:background-color .12s ease,color .12s ease,border-color .12s ease;&:hover{background:var(--ag-prism-bg-hover);color:var(--ag-prism-text-primary);border-color:var(--ag-prism-accent-border);}}',
-    '& .ag-af-outline-pop{position:absolute;top:calc(100% + 4px);left:6px;z-index:9945;min-width:190px;max-width:290px;max-height:240px;overflow:auto;padding:4px;border-radius:12px;background:var(--ag-prism-bg-popover);border:1px solid var(--ag-prism-border-default);box-shadow:inset 0 1px 0 var(--ag-prism-glass-sheen),var(--ag-prism-shadow-popover);}',
-    '& .ag-af-outline-item{appearance:none;width:100%;text-align:left;padding:5px 8px;border:0;border-radius:7px;background:transparent;color:var(--ag-prism-text-primary);font:400 12px/1.35 var(--font-sans,system-ui,sans-serif);cursor:pointer;white-space:nowrap;overflow:hidden;text-overflow:ellipsis;display:block;&:hover{background:var(--ag-prism-bg-hover);}}',
     '& .ag-af-subagent-badge{display:inline-flex;align-items:center;justify-content:center;width:8px;height:8px;border-radius:999px;background:var(--ag-prism-status-warning);box-shadow:0 0 0 2px var(--ag-prism-bg-card);margin-left:5px;flex:0 0 auto;pointer-events:none;}',
     '}',
   ].join('\n');
@@ -430,84 +426,10 @@
       }
     }
 
-    // #266: Side-question / subagent outline nav, cross-pane quote & approval badge
+    // #266: Pending-approval amber badge on matching subagent tab across all [data-side-panel-strip] instances (side-bar retired)
     function syncSidePanels() {
       if (dead || !doc?.querySelectorAll) return;
-      const panels = doc.querySelectorAll(SIDE_PANE_SEL);
-      for (let i = 0; i < panels.length; i++) {
-        const pane = panels[i];
-        if (pane.querySelector?.('.ag-af-side-bar')) continue;
-        const bar = markOwned(doc.createElement('div'));
-        bar.className = 'ag-af-side-bar';
-        const outBtn = markOwned(doc.createElement('button'));
-        outBtn.type = 'button'; outBtn.className = 'ag-af-side-btn ag-af-outline-btn';
-        outBtn.appendChild(mkSvg(doc, ['M4 6h16', 'M4 12h12', 'M4 18h8'], 'ag-af-side-ico', 12));
-        const outTxt = doc.createElement('span'); outTxt.textContent = tr('outline'); outBtn.appendChild(outTxt);
-        let pop = null, popUnsubs = [];
-        const closePop = () => {
-          while (popUnsubs.length) try { popUnsubs.pop()(); } catch {}
-          try { pop?.remove?.(); } catch {}
-          pop = null;
-        };
-        outBtn.addEventListener('click', (e) => {
-          e?.preventDefault?.(); e?.stopPropagation?.();
-          if (pop) { closePop(); return; }
-          pop = markOwned(doc.createElement('div'));
-          pop.className = 'ag-af-outline-pop';
-          pop.setAttribute('data-ag-cs-prism-box', '1');
-          pop.setAttribute('data-ag-cs-prism-reflect', 'bottom');
-          const nodes = pane.querySelectorAll?.('[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="conversation-turn"],h1,h2,h3') || [];
-          if (!nodes.length) {
-            const emp = doc.createElement('div'); emp.className = 'ag-af-outline-item'; emp.textContent = tr('emptyOutline'); pop.appendChild(emp);
-          } else {
-            for (let k = 0; k < nodes.length && k < 24; k++) {
-              const target = nodes[k];
-              const item = markOwned(doc.createElement('button'));
-              item.type = 'button'; item.className = 'ag-af-outline-item';
-              item.textContent = String(target.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 56) || tr('turnItem', { n: k + 1 });
-              item.addEventListener('click', (ev) => {
-                ev?.preventDefault?.(); ev?.stopPropagation?.();
-                try { target.scrollIntoView?.({ behavior: 'smooth', block: 'start' }); } catch {}
-                closePop();
-              });
-              pop.appendChild(item);
-            }
-          }
-          bar.appendChild(pop);
-          if (isFn(doc?.addEventListener)) {
-            const onOut = (ev) => { if (pop && !pop.contains?.(ev?.target) && ev?.target !== outBtn && !outBtn.contains?.(ev?.target)) closePop(); };
-            const onEsc = (ev) => { if (ev?.key === 'Escape') closePop(); };
-            doc.addEventListener('pointerdown', onOut, true); doc.addEventListener('keydown', onEsc, true);
-            popUnsubs.push(() => doc.removeEventListener('pointerdown', onOut, true), () => doc.removeEventListener('keydown', onEsc, true));
-          }
-        });
-        activePopCloses.push(closePop);
-
-        const qBtn = markOwned(doc.createElement('button'));
-        qBtn.type = 'button'; qBtn.className = 'ag-af-side-btn ag-af-quote-btn';
-        qBtn.appendChild(mkSvg(doc, ['M3 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2H4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h4', 'M15 21c3 0 7-1 7-8V5c0-1.25-.75-2-2-2h-4c-1.25 0-2 .75-2 2v6c0 1.25.75 2 2 2h4'], 'ag-af-side-ico', 12));
-        const qTxt = doc.createElement('span'); qTxt.textContent = tr('quoteToMain'); qBtn.appendChild(qTxt);
-        qBtn.addEventListener('click', (e) => {
-          e?.preventDefault?.(); e?.stopPropagation?.();
-          let sel = '';
-          try {
-            const s = win?.getSelection?.();
-            if (s && s.anchorNode && pane.contains?.(s.anchorNode)) sel = String(s.toString() || '').trim();
-          } catch {}
-          if (!sel) {
-            const resps = pane.querySelectorAll?.('[data-testid="planner-response-text"],[data-testid="agent-response"]') || [];
-            const last = resps[resps.length - 1];
-            sel = String(last?.textContent || '').trim().slice(0, 600);
-          }
-          if (!sel) return;
-          const quoted = sel.split('\n').map((l) => '> ' + l).join('\n');
-          writeToMainComposer(win, doc, quoted, 'append');
-        });
-        bar.appendChild(outBtn);
-        bar.appendChild(qBtn);
-        if (pane.firstChild && isFn(pane.insertBefore)) pane.insertBefore(bar, pane.firstChild);
-        else pane.appendChild(bar);
-      }
+      doc.querySelectorAll?.('.ag-af-side-bar')?.forEach?.((n) => { try { n.remove(); } catch {} });
 
       // Pending-approval amber badge on matching subagent tab across all [data-side-panel-strip] instances
       const strips = doc.querySelectorAll?.('[data-side-panel-strip]') || [];
