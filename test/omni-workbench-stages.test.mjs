@@ -448,10 +448,12 @@ test('M5 Hygiene & Law 2 ceilings across all new/edited workbench modules', () =
   assert.ok(svgSafeLines <= 800, 'workbench-svg-safe.mjs untouched');
 });
 
-test('M6 Round 2: 300Hz GPU TOC/minimap popover transitions and frameless 26x26 wb-icon-btn controls', () => {
+test('M6 Round 2: 300Hz GPU TOC/minimap popover transitions and 1:1 native 28x28 wb-icon-btn controls', () => {
   assert.ok(WORKBENCH_CSS.includes('cubic-bezier(0.16, 1, 0.3, 1) 150ms'), 'TOC/minimap CSS must use 150ms hover intent delay');
   assert.ok(WORKBENCH_CSS.includes('cubic-bezier(0.16, 1, 0.3, 1)'), 'TOC/minimap CSS must use GPU enter easing');
-  assert.ok(/\.wb-icon-btn\s*\{[^}]*width:\s*26px;\s*min-width:\s*26px;\s*height:\s*26px/.test(WORKBENCH_CSS), 'frameless wb-icon-btn must be 26x26');
+  assert.ok(/\.wb-icon-btn\s*\{[^}]*width:\s*28px;\s*min-width:\s*28px;\s*height:\s*28px/.test(WORKBENCH_CSS), 'frameless wb-icon-btn must be 28x28');
+  assert.ok(WORKBENCH_CSS.includes('transition: max-width 240ms cubic-bezier(0.16, 1, 0.3, 1)'), 'MD canvas must use 240ms px width transition');
+  assert.ok(WORKBENCH_CSS.includes('grid-template-rows 200ms ease-out') && WORKBENCH_CSS.includes('wb-cb-pop'), 'MD frontmatter grid & checkbox bounce CSS required');
   assert.equal(/\.wb-md-toc-pop[^{]*display\s*:\s*none/i.test(WORKBENCH_CSS), false, 'no display:none hard switch on TOC popover');
   assert.equal(/\.wb-md-minimap-pop[^{]*display\s*:\s*none/i.test(WORKBENCH_CSS), false, 'no display:none hard switch on minimap popover');
 

@@ -116,6 +116,11 @@
     const dom = win?.__agPrismComposerDraftsDom || G.__agPrismComposerDraftsDom;
     const sf = win?.__agPrismStrictInputFocus || G.__agPrismStrictInputFocus;
     try { sf?.allowReturnFocus?.(doc, ed, 320); } catch {}
+    if (mode !== 'replace' && isFn(dom?.appendEditorPlainText)) {
+      const ok = Boolean(dom.appendEditorPlainText(win, doc, ed, clean));
+      try { ed.focus?.(); } catch {}
+      return ok;
+    }
     let prev = '';
     if (isFn(dom?.readEditorPlainText)) prev = String(dom.readEditorPlainText(ed) || '');
     else prev = String(typeof ed.value === 'string' ? ed.value : ed.textContent || '');

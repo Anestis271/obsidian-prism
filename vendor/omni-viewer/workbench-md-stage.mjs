@@ -6,23 +6,28 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
   const WIDTH_KEY = 'ag_prism_md_width_mode';
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const MD_ICONS = {
-    toc: ['M4 6h16', 'M4 12h16', 'M4 18h10'],
-    width: ['M4 12h16', 'M8 8l-4 4 4 4', 'M16 8l4 4-4 4'],
+    toc: ['M4 6.5h16', 'M4 12h11.5', 'M4 17.5h8'],
+    width: ['M7.5 7.5L3 12l4.5 4.5', 'M16.5 7.5L21 12l-4.5 4.5', 'M3 12h18'],
+    widthIn: ['M2 12h7', 'M6.5 7.5L10.5 12l-4 4.5', 'M22 12h-7', 'M17.5 7.5L13.5 12l4 4.5'],
     copy: ['M9 9h11v11H9z', 'M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1'],
     external: ['M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6', 'M15 3h6v6', 'M10 14L21 3'],
   };
+
+  function setBtnSvg(btn, iconName) {
+    if (typeof document.createElementNS !== 'function') return;
+    while (btn.firstChild) btn.removeChild(btn.firstChild);
+    const svg = document.createElementNS(SVG_NS, 'svg');
+    svg.setAttribute('class', 'wb-md-svg');
+    for (const [k, v] of [['width', '18'], ['height', '18'], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.8'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
+    for (const d of MD_ICONS[iconName] || []) { const p = document.createElementNS(SVG_NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); }
+    btn.appendChild(svg);
+  }
 
   function mkIconBtn(iconName, label) {
     const btn = el('button', 'wb-btn wb-icon-btn');
     btn.type = 'button';
     if (label) { btn.title = label; btn.setAttribute('aria-label', label); }
-    if (typeof document.createElementNS === 'function') {
-      const svg = document.createElementNS(SVG_NS, 'svg');
-      svg.setAttribute('class', 'wb-md-svg');
-      for (const [k, v] of [['width', '15'], ['height', '15'], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.5'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) svg.setAttribute(k, v);
-      for (const d of MD_ICONS[iconName] || []) { const p = document.createElementNS(SVG_NS, 'path'); p.setAttribute('d', d); svg.appendChild(p); }
-      btn.appendChild(svg);
-    }
+    setBtnSvg(btn, iconName);
     return btn;
   }
 
@@ -370,15 +375,19 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
     sourceWrap.append(gutter, sourcePane);
 
     if (fmEntries.length > 0) {
-      const details = el('details', 'wb-md-fm'), grid = el('div', 'wb-md-fm-grid');
-      details.appendChild(el('summary', 'wb-md-fm-summary', `${tr('mdFrontmatter')} (${fmEntries.length})`));
+      const fmBox = el('div', 'wb-md-fm');
+      fmBox.setAttribute('data-open', '0');
+      const fmBtn = el('button', 'wb-md-fm-summary', `${tr('mdFrontmatter')} (${fmEntries.length})`);
+      fmBtn.type = 'button'; fmBtn.setAttribute('aria-expanded', 'false');
+      const fmWrap = el('div', 'wb-md-fm-wrap'), fmInner = el('div', 'wb-md-fm-inner'), grid = el('div', 'wb-md-fm-grid');
       for (const entry of fmEntries) {
         const row = el('div', 'wb-md-fm-row');
         row.append(el('span', 'wb-md-fm-k', entry.k), el('span', 'wb-md-fm-v', entry.v));
         grid.appendChild(row);
       }
-      details.appendChild(grid);
-      canvas.appendChild(details);
+      fmBtn.onclick = () => { const op = fmBox.getAttribute('data-open') !== '1'; fmBox.setAttribute('data-open', op ? '1' : '0'); fmBtn.setAttribute('aria-expanded', op ? 'true' : 'false'); };
+      fmInner.appendChild(grid); fmWrap.appendChild(fmInner); fmBox.append(fmBtn, fmWrap);
+      canvas.appendChild(fmBox);
     }
 
     const article = el('article', 'wb-md-article');
@@ -441,10 +450,26 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
       btnWidth.title = wLabel;
       btnWidth.setAttribute('aria-label', wLabel);
       btnWidth.setAttribute('data-active', widthMode === 'full' ? '1' : '0');
+      setBtnSvg(btnWidth, widthMode === 'full' ? 'widthIn' : 'width');
       if (minimapEl) minimapEl.hidden = !(mode === 'read' && widthMode === 'centered' && sw >= 1280 && (sw - cw) >= 440);
     };
     const toggleWidth = () => {
-      widthMode = widthMode === 'full' ? 'centered' : 'full';
+      const nextFull = widthMode !== 'full';
+      const fromPx = Math.round(Number(canvas.getBoundingClientRect?.().width) || 0);
+      const pw = Math.round(Number(scroll.getBoundingClientRect?.().width) || 0);
+      const toPx = nextFull ? pw : Math.min(pw, 888);
+      if (canvas.style && fromPx > 0 && toPx > 0 && fromPx !== toPx) {
+        canvas.style.maxWidth = `${fromPx}px`;
+        const go = () => {
+          canvas.style.maxWidth = `${toPx}px`;
+          const fin = () => { try { canvas.style.maxWidth = ''; canvas.removeEventListener?.('transitionend', onEnd); } catch {} };
+          const onEnd = (ev) => { if (!ev || ev.propertyName === 'max-width') fin(); };
+          canvas.addEventListener?.('transitionend', onEnd);
+          setTimeout(fin, 280);
+        };
+        if (typeof requestAnimationFrame === 'function') requestAnimationFrame(go); else go();
+      }
+      widthMode = nextFull ? 'full' : 'centered';
       canvas.setAttribute('data-width', widthMode);
       try { if (typeof localStorage !== 'undefined') localStorage.setItem(WIDTH_KEY, widthMode); } catch {}
       syncResponsive();

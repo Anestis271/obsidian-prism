@@ -38,7 +38,49 @@
     let editorEl = null;
     let dragStart = null;
     let unsubs = [];
+    let shotSeq = 1;
+    let baseShot = null;
     const boxes = [];
+
+    function requestVisualCapture(clip) {
+      const rpc = win?.__agPrismVisualCaptureRpc || G.__agPrismVisualCaptureRpc;
+      if (!isFn(rpc)) return Promise.resolve(null);
+      const id = shotSeq++;
+      const map = win.__agPrismVisualCapturePending || (win.__agPrismVisualCapturePending = new Map());
+      if (!isFn(win.__agPrismVisualCaptureResolve)) {
+        win.__agPrismVisualCaptureResolve = (rid, res) => {
+          const fn = map.get(rid);
+          if (fn) { map.delete(rid); fn(res || null); }
+        };
+      }
+      return new Promise((resolve) => {
+        const setT = win?.setTimeout || setTimeout;
+        const tid = setT(() => { if (map.has(id)) { map.delete(id); resolve(null); } }, 4500);
+        map.set(id, (res) => { try { (win?.clearTimeout || clearTimeout)(tid); } catch {} resolve(res); });
+        try { rpc(JSON.stringify({ reqId: id, action: 'capture', clip: clip || null })); } catch { map.delete(id); resolve(null); }
+      });
+    }
+
+    async function captureCleanViewport() {
+      const prevVis = layerEl?.style ? layerEl.style.visibility : '';
+      const dock = doc?.querySelector?.('.ag-ab-dock');
+      const prevDockVis = dock?.style ? dock.style.visibility : '';
+      if (layerEl?.style) layerEl.style.visibility = 'hidden';
+      if (dock?.style) dock.style.visibility = 'hidden';
+      try {
+        await new Promise((r) => (isFn(win?.requestAnimationFrame) ? win.requestAnimationFrame(() => win.requestAnimationFrame(r)) : setTimeout(r, 32)));
+        const res = await requestVisualCapture(null);
+        if (res?.ok && res.base64) {
+          baseShot = { base64: res.base64, viewport: { w: Number(win?.innerWidth) || 1280, h: Number(win?.innerHeight) || 800 } };
+          if (win) win.__agPrismLastVisualShot = baseShot;
+          return baseShot;
+        }
+      } finally {
+        if (layerEl?.style) layerEl.style.visibility = prevVis;
+        if (dock?.style) dock.style.visibility = prevDockVis;
+      }
+      return null;
+    }
 
     const mk = (tag, cls, txt) => {
       const el = doc.createElement(tag);
@@ -110,7 +152,7 @@
           kind: 'visual-box',
           sourceLabel,
           note,
-          meta: { rect, viewport: snap.viewport, previewTitle: snap.previewTitle, hasBrowserHole: snap.hasBrowserHole },
+          meta: { rect, viewport: snap.viewport, previewTitle: snap.previewTitle, hasBrowserHole: snap.hasBrowserHole, shotBase64: baseShot?.base64 || win?.__agPrismLastVisualShot?.base64 || '' },
         });
       }
       const finalIdx = added?.index || idx;
@@ -178,6 +220,7 @@
       if (!portal) return false;
       active = true;
       boxes.length = 0;
+      baseShot = null;
 
       // Hard invariant: NEVER set role="dialog" here; 2.39.0 Browser Hole occluder blacks out the screen on [role="dialog"].
       const layer = markOwned(mk('div', 'ag-ss-cap-layer'));
@@ -205,6 +248,7 @@
       layerEl = layer;
       hudEl = hud;
       countEl = cnt;
+      void captureCleanViewport();
 
       const onDown = (ev) => {
         if (!active || ev.button === 2) return;
@@ -298,11 +342,12 @@
       layerEl = null;
       hudEl = null;
       countEl = null;
+      baseShot = null;
       boxes.length = 0;
       if (isFn(opts.onClose)) try { opts.onClose(); } catch {}
     }
 
-    return { open, close, isOpen: () => active, destroy: close };
+    return { open, close, isOpen: () => active, destroy: close, captureCleanViewport };
   }
 
   const api = { createCaptureOverlay };

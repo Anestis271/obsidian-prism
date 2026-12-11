@@ -6,7 +6,7 @@
   if (!G) return;
 
   const VERSION = 1;
-  const REV = 2;
+  const REV = 3;
   const STYLE_ID = 'ag-prism-annotation-basket-css';
   const PORTAL_ID = 'ag-prism-overlay-portal';
   const EVENT_NAME = 'ag-prism:annotations-change';
@@ -519,30 +519,72 @@
       return editor ? { rootEl: rootEl || editor.parentElement, editor } : null;
     }
 
-    function writeComposerSafe(editor, text) {
+    function appendComposerSafe(editor, text) {
       try { win?.__agPrismStrictInputFocus?.allowReturnFocus?.(doc, editor, 320); } catch {}
       if (editor && isFn(editor.focus)) {
         try { editor.focus({ preventScroll: true }); } catch { try { editor.focus(); } catch {} }
       }
       const dom = win?.__agPrismComposerDraftsDom;
+      if (dom && isFn(dom.appendEditorPlainText)) return Boolean(dom.appendEditorPlainText(win, doc, editor, text));
       if (dom && isFn(dom.writeEditorPlainText)) {
-        return Boolean(dom.writeEditorPlainText(win, doc, editor, text));
+        const cur = isFn(dom.readEditorPlainText) ? dom.readEditorPlainText(editor) : '';
+        return Boolean(dom.writeEditorPlainText(win, doc, editor, cur?.trim() ? cur.replace(/\s+$/, '') + '\n\n' + text : text));
       }
       if (!editor) return false;
       try {
         if (typeof editor.value === 'string') {
-          editor.value = text;
+          editor.value = editor.value.trim() ? editor.value.replace(/\s+$/, '') + '\n\n' + text : text;
           const Ev = win?.Event || (typeof Event === 'function' ? Event : null);
           if (Ev && isFn(editor.dispatchEvent)) editor.dispatchEvent(new Ev('input', { bubbles: true }));
           return true;
         }
-        editor.textContent = text;
+        const cur = String(editor.textContent || '');
+        editor.textContent = cur.trim() ? cur.replace(/\s+$/, '') + '\n\n' + text : text;
         const InEv = win?.InputEvent || win?.Event || (typeof Event === 'function' ? Event : null);
         if (InEv && isFn(editor.dispatchEvent)) editor.dispatchEvent(new InEv('input', { bubbles: true }));
         return true;
-      } catch {
-        return false;
-      }
+      } catch { return false; }
+    }
+
+    async function buildVisualCompositePng(items) {
+      const vis = items.filter((it) => it?.kind === 'visual-box' && it.meta?.rect);
+      if (!vis.length || !isFn(doc?.createElement)) return null;
+      const b64 = vis.find((it) => it.meta?.shotBase64)?.meta?.shotBase64 || win?.__agPrismLastVisualShot?.base64 || '';
+      if (!b64) return null;
+      const atobFn = win?.atob || (typeof atob === 'function' ? atob : null), BlobCtor = win?.Blob || (typeof Blob !== 'undefined' ? Blob : null);
+      if (!atobFn || !BlobCtor) return null;
+      const bin = atobFn(b64), bytes = new Uint8Array(bin.length);
+      for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+      const rawBlob = new BlobCtor([bytes], { type: 'image/png' });
+      const bmpFn = win?.createImageBitmap || (typeof createImageBitmap === 'function' ? createImageBitmap : null);
+      if (!bmpFn) return rawBlob;
+      const bmp = await bmpFn(rawBlob);
+      try {
+        const vp = vis[0].meta.viewport || { w: bmp.width, h: bmp.height };
+        const sx = bmp.width / Math.max(1, Number(vp.w) || bmp.width), sy = bmp.height / Math.max(1, Number(vp.h) || bmp.height);
+        const singleTiny = vis.length === 1 && vis[0].meta.rect.w < 180 && vis[0].meta.rect.h < 120;
+        const pad = 100, r0 = vis[0].meta.rect;
+        const cropX = singleTiny ? Math.max(0, Math.round((r0.x - pad) * sx)) : 0;
+        const cropY = singleTiny ? Math.max(0, Math.round((r0.y - pad) * sy)) : 0;
+        const cropW = singleTiny ? Math.min(bmp.width - cropX, Math.max(1, Math.round((r0.w + pad * 2) * sx))) : bmp.width;
+        const cropH = singleTiny ? Math.min(bmp.height - cropY, Math.max(1, Math.round((r0.h + pad * 2) * sy))) : bmp.height;
+        const cv = doc.createElement('canvas'); cv.width = cropW; cv.height = cropH;
+        const ctx = cv.getContext?.('2d');
+        if (!ctx || !isFn(cv.toBlob)) return rawBlob;
+        ctx.drawImage(bmp, cropX, cropY, cropW, cropH, 0, 0, cropW, cropH);
+        const colors = ['#F59E0B', '#A78BFA', '#38BDF8', '#34D399'];
+        vis.forEach((it, idx) => {
+          const r = it.meta.rect, col = colors[idx % colors.length];
+          const bx = r.x * sx - cropX, by = r.y * sy - cropY, bw = Math.max(4, r.w * sx), bh = Math.max(4, r.h * sy);
+          ctx.lineWidth = Math.max(2, Math.round(2 * sx)); ctx.strokeStyle = col;
+          ctx.strokeRect(bx, by, bw, bh);
+          const rad = Math.max(11, Math.round(11 * sx)), cx = Math.max(rad, bx), cy = Math.max(rad, by);
+          ctx.fillStyle = col; ctx.beginPath(); ctx.arc(cx, cy, rad, 0, Math.PI * 2); ctx.fill();
+          ctx.fillStyle = '#0E0E11'; ctx.font = `bold ${Math.round(12 * sx)}px sans-serif`;
+          ctx.textAlign = 'center'; ctx.textBaseline = 'middle'; ctx.fillText(String(it.index || idx + 1), cx, cy);
+        });
+        return await new Promise((res) => cv.toBlob((b) => res(b || rawBlob), 'image/png'));
+      } finally { try { bmp.close?.(); } catch {} }
     }
 
     function showBasketToast(msg) {
@@ -574,16 +616,18 @@
       const found = (dom && isFn(dom.findActiveComposerEditor) ? await dom.findActiveComposerEditor(doc, win) : null) ||
         (dom && isFn(dom.findComposer) ? dom.findComposer(doc) : null) || findFallbackComposer();
       if (!found?.editor) return { ok: false, reason: 'no_composer', mode, text };
-
-      let finalText = text;
-      if (mode === 'fill') {
-        const cur = (dom && isFn(dom.readEditorPlainText))
-          ? dom.readEditorPlainText(found.editor)
-          : String(typeof found.editor.value === 'string' ? found.editor.value : (found.editor.textContent || ''));
-        if (cur && cur.trim()) finalText = cur.replace(/\s+$/, '') + '\n\n' + text;
+      let attachedImage = false;
+      if (items.some((it) => it?.kind === 'visual-box') && dom && isFn(dom.attachImageFileToEditor)) {
+        try {
+          const pngBlob = await buildVisualCompositePng(items);
+          if (pngBlob && dom.attachImageFileToEditor(win, doc, found.editor, pngBlob, 'visual-feedback.png')) {
+            attachedImage = true;
+            await new Promise((r) => (win?.setTimeout || setTimeout)(r, 60));
+          }
+        } catch {}
       }
-      const wrote = writeComposerSafe(found.editor, finalText);
-      if (!wrote) return { ok: false, reason: 'write_failed', mode, text: finalText };
+      const wrote = appendComposerSafe(found.editor, text);
+      if (!wrote) return { ok: false, reason: 'write_failed', mode, text };
       try { found.editor.focus?.({ preventScroll: true }); } catch { try { found.editor.focus?.(); } catch {} }
       const target = found.target || 'main';
       if (target === 'main-hidden') {
@@ -595,12 +639,12 @@
       if (mode === 'send') {
         const sendSel = '[data-testid="input-send-button"],[data-testid="send-button"],button[type="submit"],[data-testid="agent-input-box"] button[type="submit"]';
         const sendBtn = (found.rootEl?.querySelector?.(sendSel)) || doc?.querySelector?.(sendSel) || null;
-        if (!sendBtn || sendBtn.disabled) return { ok: false, reason: 'send_unavailable', mode, target, text: finalText };
+        if (!sendBtn || sendBtn.disabled) return { ok: false, reason: 'send_unavailable', mode, target, text };
         await new Promise((resolve) => setTimeout(resolve, 20));
-        try { sendBtn.click(); } catch { return { ok: false, reason: 'send_click_failed', mode, target, text: finalText }; }
+        try { sendBtn.click(); } catch { return { ok: false, reason: 'send_click_failed', mode, target, text }; }
         clear(scopeKey);
       }
-      return { ok: true, mode, target, count: items.length, text: finalText };
+      return { ok: true, mode, target, count: items.length, attachedImage, text };
     }
 
     function subscribe(fn) {

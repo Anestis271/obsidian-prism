@@ -10,6 +10,7 @@
   const CONTEXT_MENU_CSS = [
     '@keyframes ag-cm-pop{from{opacity:0;transform:scale3d(.965,.965,1) translate3d(0,3px,0);}to{opacity:1;transform:scale3d(1,1,1) translate3d(0,0,0);}}',
     '@keyframes ag-cm-pop-up{from{opacity:0;transform:scale3d(.965,.965,1) translate3d(0,5px,0);}to{opacity:1;transform:scale3d(1,1,1) translate3d(0,0,0);}}',
+    '@keyframes ag-cm-sub-in{from{opacity:0;transform:scale3d(.97,.97,1) translate3d(-4px,0,0);}to{opacity:1;transform:scale3d(1,1,1) translate3d(0,0,0);}}',
     '@keyframes ag-cm-out{from{opacity:1;transform:scale3d(1,1,1);}to{opacity:0;transform:scale3d(.97,.97,1);}}',
     'html[data-ag-cs-style]{',
     '& :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu){',
@@ -23,7 +24,8 @@
     'display:flex;flex-direction:column;gap:2px;contain:layout style;will-change:opacity,transform;animation:ag-cm-pop .16s cubic-bezier(.16,1,.3,1) both;}',
     '& .ag-cs-ctx-menu[data-ag-ctx-dir="up"]{animation-name:ag-cm-pop-up;}',
     '& :is(.ag-cs-ctx-menu,.ag-cs-ctx-submenu)[data-closing="1"]{pointer-events:none;animation:ag-cm-out .11s cubic-bezier(.4,0,1,1) forwards;}',
-    '& .ag-cs-ctx-submenu{z-index:9994;min-width:196px;max-width:260px;}',
+    '& .ag-cs-ctx-submenu{z-index:9994;min-width:196px;max-width:260px;animation:ag-cm-sub-in .15s cubic-bezier(.16,1,.3,1) both;}',
+    '& .ag-cs-ctx-submenu[data-closing="1"]{pointer-events:none;animation:ag-cm-out .1s cubic-bezier(.4,0,1,1) forwards;}',
     '& .ag-cs-ctx-rail{display:grid;grid-template-columns:repeat(auto-fit,minmax(0,1fr));gap:4px;padding:2px 2px 3px;}',
     '& .ag-cs-ctx-rail-btn{',
     'appearance:none;height:34px;min-width:0;padding:0;border:0 !important;border-radius:10px !important;',

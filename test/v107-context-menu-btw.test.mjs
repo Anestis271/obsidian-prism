@@ -1255,3 +1255,60 @@ test('16. Round 2: getCascadeId ancestor fallback and triggerBtw quote polling w
   assert.match(writtenText, /^> Quote line A\n> Quote line B\n\n$/);
   ctl.destroy();
 });
+
+test('17. Round 3: /btw pushes ?tab=side_question__draft + popstate, prioritizes side-question-tab-composer, and adds MD doc context', async () => {
+  const env = createMockEnv({ pathname: '/c/cid-r3' });
+  env.loc.href = 'http://localhost/c/cid-r3?tab=artifact__plan.md';
+  const pushed = [];
+  const popped = [];
+  env.win.history = { pushState: (_st, _t, url) => pushed.push(url) };
+  env.win.PopStateEvent = class PopStateEvent { constructor(t) { this.type = t; } };
+  const origDispatch = env.win.dispatchEvent;
+  env.win.dispatchEvent = (ev) => { popped.push(ev.type); return origDispatch?.(ev); };
+
+  const artView = env.makeEl('div', { attrs: { 'data-testid': 'artifact-view' } });
+  const hdr = env.makeEl('div', { attrs: { 'data-testid': 'artifact-editor-header' } });
+  hdr.appendChild(env.makeEl('h1', { text: 'Architecture Spec' }));
+  const mdPara = env.makeEl('p', { text: 'Important rule' });
+  artView.appendChild(hdr);
+  artView.appendChild(mdPara);
+  env.rootEl.appendChild(artView);
+
+  const appended = [];
+  env.convView.__reactFiber$k = {
+    memoizedProps: {
+      value: {
+        store: {
+          dispatch(action) {
+            if (action.type === 'sidePanelV2/setContent' && !env.doc.querySelector('[data-testid="side-question-tab-composer"]')) {
+              const tab = env.makeEl('div', { attrs: { 'data-testid': 'side-question-tab-composer' } });
+              const sideEd = env.makeEl('div', { attrs: { contenteditable: 'true', 'data-lexical-editor': 'true' } });
+              tab.appendChild(sideEd);
+              env.rootEl.appendChild(tab);
+            }
+          },
+          getState() { return {}; },
+        },
+      },
+    },
+  };
+
+  const fakeDraftDom = {
+    readEditorPlainText: (el) => el.textContent || '',
+    appendEditorPlainText: (_w, _d, el, txt) => { el.textContent += txt; appended.push(txt); return true; },
+  };
+  const ctl = ctxMenuMod.createContextMenuController({
+    doc: env.doc, win: env.win, nav: env.nav, loc: env.loc,
+    stepDelayMs: 5, draftDom: fakeDraftDom,
+  });
+
+  const res = ctl.triggerBtw('Important rule', mdPara);
+  assert.equal(res.ok, true);
+  assert.ok(pushed.some((u) => u.includes('tab=side_question__draft')), 'must push ?tab=side_question__draft URL');
+  assert.ok(popped.includes('popstate'), 'must dispatch popstate to wake host router');
+
+  env.flushRafs();
+  await new Promise((r) => setTimeout(r, 80));
+  assert.match(appended[0] || '', /^> \[Architecture Spec\]\n> Important rule\n\n$/);
+  ctl.destroy();
+});

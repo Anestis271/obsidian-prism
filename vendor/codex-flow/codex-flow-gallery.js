@@ -309,6 +309,9 @@
       })();
       if (!found?.editor) return false;
       try { win?.__agPrismStrictInputFocus?.allowReturnFocus?.(doc, found.editor, 280); } catch {}
+      if (isFn(dom?.appendEditorPlainText)) {
+        return Boolean(dom.appendEditorPlainText(win, doc, found.editor, prompt));
+      }
       if (dom?.writeEditorPlainText) {
         const prev = isFn(dom.readEditorPlainText) ? dom.readEditorPlainText(found.editor) : '';
         return Boolean(dom.writeEditorPlainText(win, doc, found.editor, prev?.trim() ? prev.replace(/\s+$/, '') + '\n' + prompt : prompt));

@@ -281,6 +281,9 @@
     if (typeof editor.focus === 'function') {
       try { editor.focus({ preventScroll: true }); } catch { try { editor.focus(); } catch {} }
     }
+    if (typeof draftDom?.appendEditorPlainText === 'function') {
+      return Boolean(draftDom.appendEditorPlainText(win, doc, editor, text));
+    }
     if (typeof draftDom?.writeEditorPlainText === 'function') {
       const cur = draftDom.readEditorPlainText ? draftDom.readEditorPlainText(editor) : '';
       const next = cur && text ? cur + text : String(text || '');
@@ -574,8 +577,7 @@
         items.push(
           { id: 'quoteReply', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(ctx.selectedText, env, doc) },
           { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(ctx.selectedText, ctx.target) },
-          { id: 'copyMarkdown', icon: 'markdown', label: t('railCopyMd'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) },
-          { id: 'planSel', icon: 'plan', label: t('planSel'), run: () => (env.triggerSlash ? env.triggerSlash('/plan', ctx.selectedText) : quoteToActiveComposer(ctx.selectedText, env, doc, win, '/plan ' + ctx.selectedText)) }
+          { id: 'copyMarkdown', icon: 'markdown', label: t('railCopyMd'), run: () => copyWithToast(win, ctx.selectedText, env, t('copied'), t('copyFailedToast')) }
         );
       } else {
         qa.push({

@@ -396,3 +396,48 @@ test('4. M5 Native Artifact non-invasive polish (74ch + YAML Frontmatter pill + 
   assert.ok(auxOverlaySrc.includes("embed: 'aux'"), 'omni-aux-overlay must pass embed=aux to viewer URL');
   assert.ok(auxOverlaySrc.includes('[data-side-panel-body]') && auxOverlaySrc.includes('[data-side-panel-maximized]'), 'omni-aux-overlay must expand anchor to side-panel-body / maximized');
 });
+
+test('5. Round 3: visual-capture-rpc Page.captureScreenshot gate + clip validation & spotlight 160ms transition', async () => {
+  const { handleVisualCaptureRpcBinding } = await import('../src/daemon/visual-capture-rpc.mjs');
+  const ssCss = fs.readFileSync(path.join(ROOT, 'vendor', 'side-stage', 'side-stage-styles.js'), 'utf8');
+  assert.ok(ssCss.includes('transition:border-color .16s cubic-bezier(.16,1,.3,1),box-shadow .16s'), 'spotlight box must have 160ms GPU transition');
+
+  const sent = [];
+  const evals = [];
+  const fakeEntry = {
+    sidebarDocument: 1,
+    contextFrames: new Map([[42, 'main-frame']]),
+    session: {
+      closed: false,
+      async send(method, params) { sent.push({ method, params }); return { data: 'QUJD' }; },
+    },
+  };
+  const fakeRpc = { getCdp: () => ({ readConfig: () => ({ sideStage: 'on' }), shouldEnableSideStage: () => true }) };
+
+  // Untrusted context must silently drop
+  let res = await handleVisualCaptureRpcBinding(fakeRpc, fakeEntry, JSON.stringify({ reqId: 1, action: 'capture' }), 42, {
+    isTrustedHostContext: () => false,
+    sendFireAndForgetEval: async (_s, expr) => evals.push(expr),
+  });
+  assert.equal(res, undefined);
+  assert.equal(sent.length, 0);
+
+  // Invalid clip rejected cleanly
+  res = await handleVisualCaptureRpcBinding(fakeRpc, fakeEntry, JSON.stringify({ reqId: 2, action: 'capture', clip: { width: 9999, height: 100 } }), 42, {
+    isTrustedHostContext: () => true,
+    sendFireAndForgetEval: async (_s, expr) => evals.push(expr),
+  });
+  assert.equal(res.ok, false);
+  assert.equal(res.error, 'invalid_clip');
+
+  // Valid capture calls Page.captureScreenshot & resolves via window.__agPrismVisualCaptureResolve
+  res = await handleVisualCaptureRpcBinding(fakeRpc, fakeEntry, JSON.stringify({ reqId: 3, action: 'capture', clip: { x: 10, y: 20, width: 120, height: 80, scale: 3 } }), 42, {
+    isTrustedHostContext: () => true,
+    sendFireAndForgetEval: async (_s, expr) => evals.push(expr),
+  });
+  assert.equal(res.ok, true);
+  assert.equal(res.base64, 'QUJD');
+  assert.equal(sent[0].method, 'Page.captureScreenshot');
+  assert.deepEqual(sent[0].params.clip, { x: 10, y: 20, width: 120, height: 80, scale: 2 });
+  assert.ok(evals.some((e) => e.includes('window.__agPrismVisualCaptureResolve?.(3,')));
+});

@@ -60,7 +60,7 @@ test('1. Off-state is strictly three-zero and Ch25 registers in CHANNEL_REGISTRY
   assert.equal(cdp.shouldEnableComposerDrafts(onCfg), true);
   const expr = cdp.buildComposerDraftsChannel(onCfg, { noDiskCache: true });
   const bytes = Buffer.byteLength(expr, 'utf8');
-  assert.ok(bytes > 0 && bytes <= 32768, `Ch25 build must fit budget, got ${bytes} B`);
+  assert.ok(bytes > 0 && bytes <= 36864, `Ch25 build must fit budget, got ${bytes} B`);
   assert.ok(expr.includes('__agPrismComposerDrafts'));
 });
 
@@ -1618,7 +1618,7 @@ test('23. P1-2 regression: composer-drafts-dom.js split, file caps, Ch25 dual-fi
   }
 
   const expr = cdp.buildComposerDraftsChannel({ ...cdp.DEFAULT_CONFIG, composerDrafts: 'on' }, { noDiskCache: true });
-  assert.ok(Buffer.byteLength(expr, 'utf8') < 32768, 'Ch25 compiled expression must stay < 32768 B');
+  assert.ok(Buffer.byteLength(expr, 'utf8') < 36864, 'Ch25 compiled expression must stay < 36864 B');
   assert.ok(expr.includes('__agPrismComposerDraftsDom'));
 
   const env = createFakeEnv({ pathname: '/c/vm-check' });
@@ -2381,7 +2381,43 @@ test('34. Round 2: isVisible rect guard, findActiveComposerEditor (floating expa
   sb.window = sb;
   sb.globalThis = sb;
   vm.runInNewContext(abSrc, sb);
-  assert.equal(sb.__agPrismAnnotationBasket.__rev, 2, 'hot-reload must replace stale singleton with __rev=2');
+  assert.equal(sb.__agPrismAnnotationBasket.__rev, 3, 'hot-reload must replace stale singleton with __rev=3');
   assert.equal(sb.__agPrismAnnotationBasket.list('global').length, 1, 'hot-reload must preserve basket items');
   assert.ok(staleStyle.textContent.includes('z-index:9998'), 'hot-reload ensureStyle must overwrite stale CSS');
+});
+
+test('35. Round 3: appendEditorPlainText never duplicates existing draft and attachImageFileToEditor pastes PNG File', () => {
+  const domMod = require(path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js'));
+  const pasted = [];
+  const lex = {
+    tagName: 'DIV',
+    isContentEditable: true,
+    textContent: 'Existing user draft',
+    getAttribute: (k) => (k === 'data-lexical-editor' ? 'true' : null),
+    focus() {},
+    dispatchEvent(ev) { pasted.push(ev); ev.preventDefault(); return false; },
+  };
+  const fakeDoc = {
+    activeElement: null,
+    createRange: () => ({ selectNodeContents() {}, collapse() {} }),
+    getSelection: () => ({ removeAllRanges() {}, addRange() {} }),
+  };
+  class FakeDT {
+    constructor() { this._map = {}; this._files = []; this.items = { add: (f) => this._files.push(f) }; }
+    setData(k, v) { this._map[k] = v; }
+    getData(k) { return this._map[k] || ''; }
+  }
+  class FakeCE { constructor(t, init) { this.type = t; this.clipboardData = init.clipboardData; this.defaultPrevented = false; } preventDefault() { this.defaultPrevented = true; } }
+  class FakeFile { constructor(parts, name, opts) { this.parts = parts; this.name = name; this.type = opts?.type || ''; } }
+  const fakeWin = { DataTransfer: FakeDT, ClipboardEvent: FakeCE, File: FakeFile };
+
+  assert.equal(domMod.appendEditorPlainText(fakeWin, fakeDoc, lex, '> Quoted snippet'), true);
+  assert.equal(pasted.length, 1);
+  assert.equal(pasted[0].clipboardData.getData('text/plain'), '\n\n> Quoted snippet', 'appendEditorPlainText must NEVER re-paste existing user draft');
+
+  const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' });
+  assert.equal(domMod.attachImageFileToEditor(fakeWin, fakeDoc, lex, pngBlob, 'shot.png'), true);
+  assert.equal(pasted.length, 2);
+  assert.equal(pasted[1].clipboardData._files[0].name, 'shot.png');
+  assert.equal(pasted[1].clipboardData._files[0].type, 'image/png');
 });

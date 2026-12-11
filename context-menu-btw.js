@@ -4,9 +4,7 @@
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
-
-  const NS = 'http://www.w3.org/2000/svg';
-  const PO_ID = 'ag-prism-overlay-portal';
+  const NS = 'http://www.w3.org/2000/svg', PO_ID = 'ag-prism-overlay-portal';
   const NO_TR = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:1,data-agi18n-ignore:true,data-ag-owned:1'.split(',').map((s) => s.split(':'));
   const CMDS = new Set(['/compact', '/learn', '/grill-me', '/plan']);
   const CONV = '[data-testid="conversation-view"]', BOX = '[data-testid="agent-input-box"]', CE = '[contenteditable="true"]';
@@ -22,299 +20,304 @@
   const toEl = (n) => (n?.nodeType === 1 || typeof n?.tagName === 'string' ? n : n?.parentElement || null);
   const isEditable = (n) => { const e = toEl(n); return !!(e && (isFld(e) || e.isContentEditable === true || e.closest?.(CE + ',input,textarea'))); };
 
-  function createContextMenuController(env = {}) {
-    const doc = env.doc || G.document || null, win = env.win || G.window || null, nav = env.nav || win?.navigator || G.navigator || null, W = win || G, de = doc?.documentElement;
-    const qs = (s, r = doc) => r?.querySelector?.(s) || null, qa = (s, r = doc) => r?.querySelectorAll?.(s) || [], getSel = () => win?.getSelection?.() || doc?.getSelection?.();
-    const stepMs = env.stepDelayMs >= 0 ? +env.stepDelayMs : 40, toastMs = env.toastDurationMs >= 100 ? +env.toastDurationMs : 2600;
-    const setT = env.setTimeout || ((f, m) => W.setTimeout(f, m)), clrT = env.clearTimeout || ((i) => W.clearTimeout(i));
-    const reqRaf = env.requestAnimationFrame || (win?.requestAnimationFrame && ((f) => win.requestAnimationFrame(f))), cxlRaf = env.cancelAnimationFrame || (win?.cancelAnimationFrame && ((i) => win.cancelAnimationFrame(i)));
-    const mod = (k, ek) => env[ek] || win?.[k] || G[k] || null, i18nMod = () => mod('__agPrismContextMenuI18n', 'i18n'), zonesMod = () => mod('__agPrismContextMenuZones', 'zones');
-    const resolveLang = (raw) => { const m = i18nMod(); return raw && raw !== 'auto' ? (m?.normalizeLang ? m.normalizeLang(raw, win) : String(raw)) : (m?.resolveLang ? m.resolveLang(doc, win, { language: raw }) : 'en'); };
-    const tr = (k, v, fb) => i18nMod()?.t?.(lang, k, v) ?? fb ?? k;
-    let enabled = env.enabled !== false, dead = false, bound = false, openBound = false, slashBusy = false;
-    let lang = resolveLang(env.lang || 'auto'), mLvl = String(env.motionLevel || ga(de, 'data-ag-cs-motion') || 'ultra');
-    let menuEl = null, subEl = null, toastEl = null, toastTid = null, styleEl = null, tbCtl = null;
-    let curSel = '', items = [], activeIdx = -1, lastPos = null, rawPos = null, activeZone = null;
-    const clean = new Set(), fail = (reason, ex) => ({ ok: false, reason, ...ex }), inSide = (el) => !!el?.closest?.(SIDE);
-    const vp = () => [+(win?.innerWidth || de?.clientWidth || 1280), +(win?.innerHeight || de?.clientHeight || 800)];
-    const defer = (fn, ms) => { let c; const r = ms < 0 && reqRaf, run = () => { clean.delete(c); if (!dead) fn(); }, id = r ? reqRaf(run) : setT(run, ms < 0 ? Math.min(16, stepMs) : ms); clean.add(c = () => (r ? cxlRaf?.(id) : clrT(id))); return c; };
-    const waitStep = () => new Promise((r) => { let c; const id = setT(() => { clean.delete(c); r(); }, stepMs); clean.add(c = () => { clrT(id); r(); }); });
-    const mk = (t, txt) => { const n = doc.createElement(t); if (txt != null) n.textContent = String(txt); return n; }, iconMap = () => mod('__agPrismContextMenuIcons', 'icons') || FB_ICONS;
-    const inferIcon = (id, ex, map) => { const fn = mod('__agPrismContextMenuInferIcon', 'inferIcon'); return fn ? fn(id, ex, map) : (ex && map?.[ex] ? ex : /copy/i.test(id) ? 'copy' : /btw/i.test(id) ? 'btw' : 'sparkle'); };
-    const mkSvg = (name, sz = 15) => {
-      if (!doc?.createElementNS) return mk('span');
-      const map = iconMap(), svg = sa(doc.createElementNS(NS, 'svg'), { width: String(sz), height: String(sz), viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
-      for (const d of map[name] || FB_ICONS[name] || FB_ICONS.sparkle) svg.appendChild(sa(doc.createElementNS(NS, 'path'), { d }));
-      return svg;
-    };
-    const ensureStyle = () => {
-      const css = mod('__agPrismContextMenuCss', 'css') || '', sid = mod('__agPrismContextMenuStyleId', 'styleId') || 'ag-prism-ctx-menu-css';
-      if (!css || !doc?.createElement) return null;
-      let st = doc.getElementById?.(sid);
-      if (!st) { st = noTr(mk('style')); st.id = sid; st.textContent = css; (doc.head || de || doc.body)?.appendChild?.(st); } else if (st.textContent !== css) st.textContent = css;
-      return (styleEl = st);
-    };
-    const getPortal = () => {
-      const b = doc?.body; if (!b) return null;
-      let p = doc.getElementById?.(PO_ID) || qs('#' + PO_ID, b);
-      if (!p && doc.createElement) { p = sa(noTr(mk('div')), { id: PO_ID }); if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style'; b.appendChild(p); }
-      return p || b;
-    };
-    const clearToast = () => { if (toastTid) { safe(toastTid); clean.delete(toastTid); toastTid = null; } safe(() => toastEl?.remove()); toastEl = null; };
-    const showToast = (msg, tone = 'info') => {
-      const host = getPortal(); if (dead || !host || !msg) return;
-      clearToast();
-      const el = sa(noTr(mk('div', msg)), { class: 'ag-cs-ctx-toast', role: 'status', 'aria-live': 'polite', 'data-tone': tone });
-      host.appendChild(el); toastEl = el;
-      toastTid = defer(() => { toastTid = null; if (toastEl === el) { safe(() => el.remove()); toastEl = null; } }, toastMs);
-    };
-    const findStore = () => safe(() => {
-      if (!doc) return null;
-      const pick = (f) => [f?.memoizedProps?.value?.store, f?.pendingProps?.value?.store, f?.memoizedProps?.store].find((s) => s?.dispatch && s?.getState);
-      const seen = new WeakSet(), q = [], add = (x) => { if (x && typeof x === 'object' && !seen.has(x)) { seen.add(x); q.push(x); } };
-      for (const r of [qs(CONV), doc.getElementById?.('root'), doc.body?.firstElementChild, doc.body]) {
-        if (!r) continue;
-        for (const k of Object.keys(r)) {
-          if (!/^__react(?:Fiber|Container)\$/.test(k)) continue;
-          const v = r[k];
-          for (const s0 of [v?.current, v?.stateNode?.current, v]) {
-            if (!s0 || typeof s0 !== 'object') continue;
-            for (let c = s0, d = 0; c && d < 512 && !seen.has(c); c = c.return, d++) { seen.add(c); const st = pick(c); if (st) return st; if (c === s0) { add(c.child); add(c.sibling); } }
+function createContextMenuController(env = {}) {
+const doc = env.doc || G.document || null, win = env.win || G.window || null, nav = env.nav || win?.navigator || G.navigator || null, W = win || G, de = doc?.documentElement;
+const qs = (s, r = doc) => r?.querySelector?.(s) || null, qa = (s, r = doc) => r?.querySelectorAll?.(s) || [], getSel = () => win?.getSelection?.() || doc?.getSelection?.();
+const stepMs = env.stepDelayMs >= 0 ? +env.stepDelayMs : 40, toastMs = env.toastDurationMs >= 100 ? +env.toastDurationMs : 2600;
+const setT = env.setTimeout || ((f, m) => W.setTimeout(f, m)), clrT = env.clearTimeout || ((i) => W.clearTimeout(i));
+const reqRaf = env.requestAnimationFrame || (win?.requestAnimationFrame && ((f) => win.requestAnimationFrame(f))), cxlRaf = env.cancelAnimationFrame || (win?.cancelAnimationFrame && ((i) => win.cancelAnimationFrame(i)));
+const mod = (k, ek) => env[ek] || win?.[k] || G[k] || null, i18nMod = () => mod('__agPrismContextMenuI18n', 'i18n'), zMod = () => mod('__agPrismContextMenuZones', 'zones');
+const rLg = (raw) => { const m = i18nMod(); return raw && raw !== 'auto' ? (m?.normalizeLang ? m.normalizeLang(raw, win) : String(raw)) : (m?.resolveLang ? m.resolveLang(doc, win, { language: raw }) : 'en'); };
+const tr = (k, v, fb) => i18nMod()?.t?.(lang, k, v) ?? fb ?? k;
+let enabled = env.enabled !== false, dead = false, bound = false, oBnd = false, sBusy = false;
+let lang = rLg(env.lang || 'auto'), mLvl = String(env.motionLevel || ga(de, 'data-ag-cs-motion') || 'ultra');
+let menuEl = null, subEl = null, subTid = null, toastEl = null, toastTid = null, styleEl = null, tbCtl = null;
+let curSel = '', items = [], actI = -1, lPos = null, rawPos = null, aZone = null;
+const clean = new Set(), fail = (reason, ex) => ({ ok: false, reason, ...ex }), inSide = (el) => !!el?.closest?.(SIDE);
+const vp = () => [+(win?.innerWidth || de?.clientWidth || 1280), +(win?.innerHeight || de?.clientHeight || 800)];
+const defer = (fn, ms) => { let c; const r = ms < 0 && reqRaf, run = () => { clean.delete(c); if (!dead) fn(); }, id = r ? reqRaf(run) : setT(run, ms < 0 ? Math.min(16, stepMs) : ms); clean.add(c = () => (r ? cxlRaf?.(id) : clrT(id))); return c; };
+const waitStep = () => new Promise((r) => { let c; const id = setT(() => { clean.delete(c); r(); }, stepMs); clean.add(c = () => { clrT(id); r(); }); });
+const mk = (t, txt) => { const n = doc.createElement(t); if (txt != null) n.textContent = String(txt); return n; }, iMap = () => mod('__agPrismContextMenuIcons', 'icons') || FB_ICONS;
+const infI = (id, ex, map) => { const fn = mod('__agPrismContextMenuInferIcon', 'inferIcon'); return fn ? fn(id, ex, map) : (ex && map?.[ex] ? ex : /copy/i.test(id) ? 'copy' : /btw/i.test(id) ? 'btw' : 'sparkle'); };
+const mkSvg = (name, sz = 15) => {
+  if (!doc?.createElementNS) return mk('span');
+  const map = iMap(), svg = sa(doc.createElementNS(NS, 'svg'), { width: String(sz), height: String(sz), viewBox: '0 0 24 24', fill: 'none', stroke: 'currentColor', 'stroke-width': '1.6', 'stroke-linecap': 'round', 'stroke-linejoin': 'round', 'aria-hidden': 'true' });
+  for (const d of map[name] || FB_ICONS[name] || FB_ICONS.sparkle) svg.appendChild(sa(doc.createElementNS(NS, 'path'), { d }));
+  return svg;
+};
+const mkSty = () => {
+  const css = mod('__agPrismContextMenuCss', 'css') || '', sid = mod('__agPrismContextMenuStyleId', 'styleId') || 'ag-prism-ctx-menu-css';
+  if (!css || !doc?.createElement) return null;
+  let st = doc.getElementById?.(sid);
+  if (!st) { st = noTr(mk('style')); st.id = sid; st.textContent = css; (doc.head || de || doc.body)?.appendChild?.(st); } else if (st.textContent !== css) st.textContent = css;
+  return (styleEl = st);
+};
+const getPo = () => {
+  const b = doc?.body; if (!b) return null;
+  let p = doc.getElementById?.(PO_ID) || qs('#' + PO_ID, b);
+  if (!p && doc.createElement) { p = sa(noTr(mk('div')), { id: PO_ID }); if (p.style) p.style.cssText = 'position:fixed;inset:0;pointer-events:none;z-index:9990;contain:layout style'; b.appendChild(p); }
+  return p || b;
+};
+const clrToast = () => { if (toastTid) { safe(toastTid); clean.delete(toastTid); toastTid = null; } safe(() => toastEl?.remove()); toastEl = null; };
+const toast = (msg, tone = 'info') => {
+  const host = getPo(); if (dead || !host || !msg) return;
+  clrToast();
+  const el = sa(noTr(mk('div', msg)), { class: 'ag-cs-ctx-toast', role: 'status', 'aria-live': 'polite', 'data-tone': tone });
+  host.appendChild(el); toastEl = el;
+  toastTid = defer(() => { toastTid = null; if (toastEl === el) { safe(() => el.remove()); toastEl = null; } }, toastMs);
+};
+const fSt = () => safe(() => {
+  if (!doc) return null;
+  const pick = (f) => [f?.memoizedProps?.value?.store, f?.pendingProps?.value?.store, f?.memoizedProps?.store].find((s) => s?.dispatch && s?.getState);
+  const seen = new WeakSet(), q = [], add = (x) => { if (x && typeof x === 'object' && !seen.has(x)) { seen.add(x); q.push(x); } };
+  for (const r of [qs(CONV), doc.getElementById?.('root'), doc.body?.firstElementChild, doc.body]) {
+    if (!r) continue;
+    for (const k of Object.keys(r)) {
+      if (!/^__react(?:Fiber|Container)\$/.test(k)) continue;
+      const v = r[k];
+      for (const s0 of [v?.current, v?.stateNode?.current, v]) {
+        if (!s0 || typeof s0 !== 'object') continue;
+        for (let c = s0, d = 0; c && d < 512 && !seen.has(c); c = c.return, d++) { seen.add(c); const st = pick(c); if (st) return st; if (c === s0) { add(c.child); add(c.sibling); } }
+      }
+    }
+  }
+  for (let i = 0; i < q.length && i < 6000; i++) { const f = q[i], st = pick(f); if (st) return st; add(f.child); add(f.sibling); }
+  return null;
+}) || null;
+const gCid = (el) => {
+  const b = safe(() => mod('__agPrismHostLsBridge', 'bridge')?.readCascadeId?.(el)); if (b) return b;
+  const a = el?.closest?.('[data-cascade-id]') || qs(CONV + ' [data-cascade-id],' + CONV + '[data-cascade-id]');
+  const ac = String(ga(a, 'data-cascade-id') || a?.dataset?.cascadeId || '').trim(); if (ac) return ac;
+  const m = String((env.loc || win?.location || G.location)?.pathname || '').match(/\/c\/([^/?#]+)/);
+  if (m?.[1]) return safe(() => decodeURIComponent(m[1])) || m[1];
+  const row = qs('[data-testid="conversation-row-sidebar"][data-selected="true"]') || qs('[data-cascade-id]');
+  return String(ga(row, 'data-cascade-id') || row?.dataset?.cascadeId || '').trim();
+};
+const ddMod = () => mod('__agPrismComposerDraftsDom', 'draftDom'), edTxt = (ed) => String(isFld(ed) ? (ed.value ?? '') : (ed.textContent ?? '')).replace(/\u200B/g, '').trim();
+const chkEd = (ed, rootEl, ex) => !ed ? (toast(tr('noComposer', null, 'Composer not found'), 'warn'), { err: fail('no-composer', ex) }) : edTxt(ed) ? (toast(tr('draftBusy', null, 'Draft in composer; send or clear first'), 'warn'), { err: fail('draft-not-empty', ex) }) : { ed, rootEl };
+const findEmp = (ex) => chkEd([qs(BOX + ' ' + CE + ',' + BOX + ' textarea'), qs(CE, doc?.getElementById?.('antigravity.agentSidePanelInputBox')), safe(() => qs('#antigravity\\.agentSidePanelInputBox ' + CE))].find((el) => el && !inSide(el)), null, ex);
+const findActEmp = async (ex) => {
+  const dd = ddMod(), hit = typeof dd?.findActiveComposerEditor === 'function' ? await dd.findActiveComposerEditor(doc, win) : null;
+  if (!hit?.editor || inSide(hit.editor)) return findEmp(ex);
+  const cur = dd.readEditorPlainText ? dd.readEditorPlainText(hit.editor) : edTxt(hit.editor);
+  return cur?.trim() ? (toast(tr('draftBusy', null, 'Draft in composer; send or clear first'), 'warn'), { err: fail('draft-not-empty', ex) }) : { ed: hit.editor, rootEl: hit.rootEl };
+};
+const fireEvt = (ed, ctor, type, init) => {
+  if (!ed?.dispatchEvent) return;
+  const C = win?.[ctor] || G[ctor], E = win?.Event || G.Event;
+  let ev = (C && safe(() => new C(type, init))) || (E && safe(() => new E(type, init))) || { type };
+  for (const k in init) if (!(k in ev)) safe(() => (ev[k] = init[k]));
+  safe(() => ed.dispatchEvent(ev));
+};
+const insT = (ed, text) => {
+  if (!ed || !text) return;
+  const dd = ddMod(); safe(() => mod('__agPrismStrictInputFocus', 'strictFocus')?.allowReturnFocus?.(doc, ed, 280));
+  if (typeof dd?.appendEditorPlainText === 'function' && dd.appendEditorPlainText(win, doc, ed, text)) return;
+  safe(() => ed.focus?.()); let emit = 0;
+  if (isFld(ed)) {
+    const v = String(ed.value || '') + text, p = W['HTML' + (/^I/i.test(ed.tagName) ? 'Input' : 'TextArea') + 'Element']?.prototype;
+    if (!safe(() => (Object.getOwnPropertyDescriptor(p, 'value').set.call(ed, v), 1))) ed.value = v;
+    emit = 1;
+  } else {
+    safe(() => { const s = getSel(); if (s?.removeAllRanges && doc?.createRange) { const r = doc.createRange(); r.selectNodeContents(ed); r.collapse(false); s.removeAllRanges(); s.addRange(r); } });
+    if (safe(() => doc?.execCommand?.('insertText', false, text)) !== true) { ed.textContent = String(ed.textContent || '') + text; emit = 1; }
+  }
+  if (emit) fireEvt(ed, 'InputEvent', 'input', { bubbles: true, inputType: 'insertText', data: text });
+};
+const runBtw = (selTxt = '', targetEl = null) => {
+  if (dead) return fail('destroyed');
+  const rawT = clip(selTxt), inAux = targetEl?.closest?.('[data-side-panel-body],[data-testid="artifact-view"],[data-markdown-root]');
+  const mdT = inAux ? clip(qs('[data-testid="artifact-editor-header"] h1,[data-side-panel-strip] [aria-selected="true"],[data-markdown-root] h1')?.textContent || '', 60) : '';
+  const text = rawT && mdT && !rawT.startsWith('[') ? `[${mdT}]\n${rawT}` : rawT, store = fSt();
+  const tryBtn = () => { const b = text && qs('[data-testid="selection-btw-button"]'); return b?.click && safe(() => (b.click(), 1)) ? { ok: true, mode: 'native-button', quoted: true } : null; };
+  if (store) {
+    const cid = gCid(targetEl);
+    if (!cid) return tryBtn() || (toast(tr('noConv', null, 'Open a conversation first'), 'warn'), fail('no-cascade-id', { mode: 'no-conversation' }));
+    const ps = { kind: 'cascadeId', cascadeId: cid }, pl = { panelScope: ps, content: { type: 'sideQuestionView', sideQuestionView: {} }, tabId: 'side_question__draft' };
+    const hasGet = typeof store.getState === 'function', s0 = hasGet ? safe(() => store.getState()) : null;
+    let n = 0;
+    for (const [type, payload] of [['sidePanelV2/setContent', pl], ['sidePanel/setContent', pl], ['sidePanel/setSidePanelOpen', { panelScope: ps, isOpen: true }], ...(text ? [['sideQuestion/enqueueDraftSideQuestionQuote', { parentCascadeId: cid, text }]] : [])]) {
+      if (safe(() => (store.dispatch({ type, payload }), 1))) n++;
+    }
+    if (n > 0 && (!hasGet || safe(() => store.getState()) !== s0 || qs(SIDE))) {
+      const loc = env.loc || win?.location || G.location;
+      if (win?.history?.pushState && loc?.href) safe(() => { const u = new URL(loc.href); if (u.searchParams.get('tab') !== 'side_question__draft') { u.searchParams.set('tab', 'side_question__draft'); win.history.pushState({ agPrismBtw: 1 }, '', u.pathname + u.search + u.hash); const PE = win.PopStateEvent || G.PopStateEvent || win.Event || G.Event; win.dispatchEvent?.(new PE('popstate')); } });
+      const SQ = '[data-testid="side-question-tab-composer"]', SP = '[data-testid="side-question-panel"]';
+      const fSe = () => qs(SQ + ' [data-lexical-editor="true"],' + SQ + ' ' + CE + ',' + SP + ' [data-lexical-editor="true"],' + SP + ' ' + CE + ',' + SP + ' textarea') || qs(SIDE_IN);
+      if (!text) { const foc = () => { const el = fSe(); return !!(el?.focus && (safe(() => el.focus()), 1)); }; defer(() => { if (!foc()) defer(foc, -1); }, -1); }
+      else {
+        let tries = 0, seen = 0;
+        const poll = () => {
+          if (dead) return;
+          const el = fSe();
+          if (el) {
+            safe(() => el.focus?.()); if (edTxt(el)) return;
+            if (seen++ >= 1) { const q = '> ' + clip(text, 1200, 1).split('\n').join('\n> ') + '\n\n', dd = ddMod(); if (typeof dd?.appendEditorPlainText === 'function') dd.appendEditorPlainText(win, doc, el, q); else if (typeof dd?.writeEditorPlainText === 'function') dd.writeEditorPlainText(win, doc, el, q); else insT(el, q); safe(() => el.focus?.()); return; }
           }
-        }
+          if (++tries < 15) defer(poll, 40);
+        };
+        defer(poll, -1);
       }
-      for (let i = 0; i < q.length && i < 6000; i++) { const f = q[i], st = pick(f); if (st) return st; add(f.child); add(f.sibling); }
-      return null;
-    }) || null;
-    const getCid = (el) => {
-      const b = safe(() => mod('__agPrismHostLsBridge', 'bridge')?.readCascadeId?.(el)); if (b) return b;
-      const a = el?.closest?.('[data-cascade-id]') || qs(CONV + ' [data-cascade-id],' + CONV + '[data-cascade-id]');
-      const ac = String(ga(a, 'data-cascade-id') || a?.dataset?.cascadeId || '').trim(); if (ac) return ac;
-      const m = String((env.loc || win?.location || G.location)?.pathname || '').match(/\/c\/([^/?#]+)/);
-      if (m?.[1]) return safe(() => decodeURIComponent(m[1])) || m[1];
-      const row = qs('[data-testid="conversation-row-sidebar"][data-selected="true"]') || qs('[data-cascade-id]');
-      return String(ga(row, 'data-cascade-id') || row?.dataset?.cascadeId || '').trim();
-    };
-    const ddMod = () => mod('__agPrismComposerDraftsDom', 'draftDom'), edTxt = (ed) => String(isFld(ed) ? (ed.value ?? '') : (ed.textContent ?? '')).replace(/\u200B/g, '').trim();
-    const chkEd = (ed, rootEl, ex) => !ed ? (showToast(tr('noComposer', null, 'Composer not found'), 'warn'), { err: fail('no-composer', ex) }) : edTxt(ed) ? (showToast(tr('draftBusy', null, 'Draft in composer; send or clear first'), 'warn'), { err: fail('draft-not-empty', ex) }) : { ed, rootEl };
-    const findEmp = (ex) => chkEd([qs(BOX + ' ' + CE + ',' + BOX + ' textarea'), qs(CE, doc?.getElementById?.('antigravity.agentSidePanelInputBox')), safe(() => qs('#antigravity\\.agentSidePanelInputBox ' + CE))].find((el) => el && !inSide(el)), null, ex);
-    const findActEmp = async (ex) => {
-      const dd = ddMod(), hit = typeof dd?.findActiveComposerEditor === 'function' ? await dd.findActiveComposerEditor(doc, win) : null;
-      if (!hit?.editor || inSide(hit.editor)) return findEmp(ex);
-      const cur = dd.readEditorPlainText ? dd.readEditorPlainText(hit.editor) : edTxt(hit.editor);
-      return cur?.trim() ? (showToast(tr('draftBusy', null, 'Draft in composer; send or clear first'), 'warn'), { err: fail('draft-not-empty', ex) }) : { ed: hit.editor, rootEl: hit.rootEl };
-    };
-    const fireEvt = (ed, ctor, type, init) => {
-      if (!ed?.dispatchEvent) return;
-      const C = win?.[ctor] || G[ctor], E = win?.Event || G.Event;
-      let ev = (C && safe(() => new C(type, init))) || (E && safe(() => new E(type, init))) || { type };
-      for (const k in init) if (!(k in ev)) safe(() => (ev[k] = init[k]));
-      safe(() => ed.dispatchEvent(ev));
-    };
-    const insertText = (ed, text) => {
-      if (!ed || !text) return;
-      const dd = ddMod(); safe(() => mod('__agPrismStrictInputFocus', 'strictFocus')?.allowReturnFocus?.(doc, ed, 280));
-      if (ga(ed, 'data-lexical-editor') === 'true' && typeof dd?.writeEditorPlainText === 'function') {
-        const cur = dd.readEditorPlainText ? dd.readEditorPlainText(ed) : edTxt(ed);
-        if (dd.writeEditorPlainText(win, doc, ed, cur ? cur + text : text)) { safe(() => ed.focus?.()); return; }
+      return { ok: true, mode: 'redux', cascadeId: cid, quoted: !!text };
+    }
+  }
+  const nb = tryBtn(); if (nb) return nb;
+  const { ed, err } = findEmp({ mode: 'fallback-composer' }); if (err) return err;
+  insT(ed, text ? '/btw ' + clip(text, 1200, 1) : '/btw ');
+  return { ok: true, mode: 'fallback-composer', quoted: !!text };
+};
+const runCmd = async (cmd, selTxt = '') => {
+  if (dead) return fail('destroyed');
+  const raw = String(cmd || '').trim().toLowerCase(), norm = raw[0] === '/' ? raw : '/' + raw, cx = { command: norm };
+  if (norm === '/btw') return runBtw(selTxt);
+  if (!CMDS.has(norm)) return fail('unsupported-command', cx);
+  if (sBusy) return fail('busy', cx);
+  sBusy = true;
+  try {
+    const { ed, rootEl, err } = await findActEmp(cx); if (err) return err;
+    const scid = gCid(ed), guard = () => (dead ? fail('destroyed', cx) : ed.isConnected === false || (scid && gCid() !== scid) ? fail('session-changed', cx) : null), quote = norm === '/compact' ? '' : clip(selTxt, 1200, 1);
+    insT(ed, norm);
+    const bare = norm.slice(1), re = new RegExp('(?:^|\\s)/?' + bare.replace('-', '\\-') + '(?:\\s|$)', 'i');
+    let opt = null, pickEl = null;
+    for (let t = 0; t < 10 && !opt; t++) {
+      await waitStep(); const ab = guard(); if (ab) return ab;
+      for (const o of qa(SLASH)) {
+        if (ga(o, 'aria-disabled') === 'true' || qs('[data-testid="menu-category-row"],[aria-disabled="true"]', o)) continue;
+        const le = qs('[data-testid="menu-option-label"]', o);
+        if (le) { const lv = String(le.textContent || '').trim().toLowerCase(); if (lv === bare || lv === norm) { opt = o; pickEl = le; break; } continue; }
+        const lbl = String(o.textContent || ga(o, 'data-value') || '').trim();
+        if (re.test(lbl)) { opt = o; break; }
+        if (!opt && lbl.toLowerCase().includes(norm)) opt = o;
       }
-      safe(() => ed.focus?.()); let emit = 0;
-      if (isFld(ed)) {
-        const v = String(ed.value || '') + text, p = W['HTML' + (/^I/i.test(ed.tagName) ? 'Input' : 'TextArea') + 'Element']?.prototype;
-        if (!safe(() => (Object.getOwnPropertyDescriptor(p, 'value').set.call(ed, v), 1))) ed.value = v;
-        emit = 1;
-      } else {
-        safe(() => { const s = getSel(); if (s?.removeAllRanges && doc?.createRange) { const r = doc.createRange(); r.selectNodeContents(ed); r.collapse(false); s.removeAllRanges(); s.addRange(r); } });
-        if (safe(() => doc?.execCommand?.('insertText', false, text)) !== true) { ed.textContent = String(ed.textContent || '') + text; emit = 1; }
-      }
-      if (emit) fireEvt(ed, 'InputEvent', 'input', { bubbles: true, inputType: 'insertText', data: text });
-    };
-    const runBtw = (selTxt = '', targetEl = null) => {
-      if (dead) return fail('destroyed');
-      const text = clip(selTxt), store = findStore();
-      const tryBtn = () => { const b = text && qs('[data-testid="selection-btw-button"]'); return b?.click && safe(() => (b.click(), 1)) ? { ok: true, mode: 'native-button', quoted: true } : null; };
-      if (store) {
-        const cid = getCid(targetEl);
-        if (!cid) return tryBtn() || (showToast(tr('noConv', null, 'Open a conversation first'), 'warn'), fail('no-cascade-id', { mode: 'no-conversation' }));
-        const ps = { kind: 'cascadeId', cascadeId: cid }, pl = { panelScope: ps, content: { type: 'sideQuestionView', sideQuestionView: {} }, tabId: 'side_question__draft' };
-        const hasGet = typeof store.getState === 'function', s0 = hasGet ? safe(() => store.getState()) : null;
-        let n = 0;
-        for (const [type, payload] of [['sidePanelV2/setContent', pl], ['sidePanel/setContent', pl], ['sidePanel/setSidePanelOpen', { panelScope: ps, isOpen: true }], ...(text ? [['sideQuestion/enqueueDraftSideQuestionQuote', { parentCascadeId: cid, text }]] : [])]) {
-          if (safe(() => (store.dispatch({ type, payload }), 1))) n++;
-        }
-        if (n > 0 && (!hasGet || safe(() => store.getState()) !== s0 || qs(SIDE))) {
-          const findSideEd = () => qs('[data-testid="side-question-panel"] [data-lexical-editor="true"],[data-testid="side-question-panel"] ' + CE + ',[data-testid="side-question-panel"] textarea') || qs(SIDE_IN);
-          if (!text) { const foc = () => { const el = findSideEd(); return !!(el?.focus && (safe(() => el.focus()), 1)); }; defer(() => { if (!foc()) defer(foc, -1); }, -1); }
-          else {
-            let tries = 0, seen = 0;
-            const poll = () => {
-              if (dead) return;
-              const el = findSideEd();
-              if (el) {
-                safe(() => el.focus?.()); if (edTxt(el)) return;
-                if (seen++ >= 1) { const q = '> ' + clip(text, 1200, 1).split('\n').join('\n> ') + '\n\n', dd = ddMod(); if (typeof dd?.writeEditorPlainText === 'function') dd.writeEditorPlainText(win, doc, el, q); else insertText(el, q); safe(() => el.focus?.()); return; }
-              }
-              if (++tries < 15) defer(poll, 40);
-            };
-            defer(poll, -1);
-          }
-          return { ok: true, mode: 'redux', cascadeId: cid, quoted: !!text };
-        }
-      }
-      const nb = tryBtn(); if (nb) return nb;
-      const { ed, err } = findEmp({ mode: 'fallback-composer' }); if (err) return err;
-      insertText(ed, text ? '/btw ' + clip(text, 1200, 1) : '/btw ');
-      return { ok: true, mode: 'fallback-composer', quoted: !!text };
-    };
-    const runCmd = async (cmd, selTxt = '') => {
-      if (dead) return fail('destroyed');
-      const raw = String(cmd || '').trim().toLowerCase(), norm = raw[0] === '/' ? raw : '/' + raw, cx = { command: norm };
-      if (norm === '/btw') return runBtw(selTxt);
-      if (!CMDS.has(norm)) return fail('unsupported-command', cx);
-      if (slashBusy) return fail('busy', cx);
-      slashBusy = true;
-      try {
-        const { ed, rootEl, err } = await findActEmp(cx); if (err) return err;
-        const scid = getCid(ed), guard = () => (dead ? fail('destroyed', cx) : ed.isConnected === false || (scid && getCid() !== scid) ? fail('session-changed', cx) : null), quote = norm === '/compact' ? '' : clip(selTxt, 1200, 1);
-        insertText(ed, norm);
-        const bare = norm.slice(1), re = new RegExp('(?:^|\\s)/?' + bare.replace('-', '\\-') + '(?:\\s|$)', 'i');
-        let opt = null, pickEl = null;
-        for (let t = 0; t < 10 && !opt; t++) {
-          await waitStep(); const ab = guard(); if (ab) return ab;
-          for (const o of qa(SLASH)) {
-            if (ga(o, 'aria-disabled') === 'true' || qs('[data-testid="menu-category-row"],[aria-disabled="true"]', o)) continue;
-            const le = qs('[data-testid="menu-option-label"]', o);
-            if (le) { const lv = String(le.textContent || '').trim().toLowerCase(); if (lv === bare || lv === norm) { opt = o; pickEl = le; break; } continue; }
-            const lbl = String(o.textContent || ga(o, 'data-value') || '').trim();
-            if (re.test(lbl)) { opt = o; break; }
-            if (!opt && lbl.toLowerCase().includes(norm)) opt = o;
-          }
-        }
-        pickEl = pickEl || opt; const picked = !!pickEl?.click;
-        if (picked) safe(() => pickEl.click());
-        else { const cur = edTxt(ed).toLowerCase(); if (cur.startsWith(norm) && cur.slice(norm.length).trimStart().startsWith(norm)) return fail('duplicate-command', cx); }
-        if (quote) { if (picked) { await waitStep(); const ab = guard(); if (ab) return ab; } insertText(ed, '\n' + quote); }
-        await waitStep(); const ab = guard(); if (ab) return ab;
-        let sb = null;
-        for (const sc of [rootEl, ed.closest?.(BOX), doc]) { if (!sc) continue; for (const b of qa(SEND, sc)) if (!inSide(b) && !b.disabled && ga(b, 'aria-disabled') !== 'true' && !b.hasAttribute?.('disabled')) { sb = b; break; } if (sb) break; }
-        let sm = 'enter-key';
-        if (sb?.click) { safe(() => sb.click()); sm = 'click-send-button'; } else fireEvt(ed, 'KeyboardEvent', 'keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
-        return { ok: true, command: norm, pickedFromMenu: picked, hasQuote: !!quote, submitMethod: sm };
-      } finally { slashBusy = false; }
-    };
-    const cpSel = async (text) => {
-      if (!text) return false;
-      const fin = (ok) => (ok && showToast(tr('copied', null, 'Copied'), 'ok'), ok);
-      if (env.copyText) return fin((await env.copyText(text)) !== false);
-      if (nav?.clipboard?.writeText) { try { await nav.clipboard.writeText(text); return fin(true); } catch {} }
-      const host = getPortal(); if (!host || !doc.execCommand) return false;
-      const ta = sa(mk('textarea'), { readonly: 'true' }); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none'; host.appendChild(ta);
-      try { ta.select?.(); return fin(!!doc.execCommand('copy')); } catch { return false; } finally { safe(() => ta.remove()); }
-    };
-    const closeSub = () => { safe(() => subEl?.remove()); subEl = null; };
-    const setActive = (idx) => { if (!items.length) { activeIdx = -1; return; } activeIdx = ((idx % items.length) + items.length) % items.length; items.forEach((it, i) => { if (i === activeIdx) { it.el.setAttribute('data-active', '1'); safe(() => it.el.focus?.()); } else it.el.removeAttribute('data-active'); }); };
-    const onOtherOpen = (ev) => safe(() => { if (ev?.detail?.source !== 'btw') close(); });
-    const emitOpen = () => safe(() => { W.__agPrismInlineDiff?.closeMenuIfOpen?.(); const CE = W.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null); win?.dispatchEvent?.(CE ? new CE('ag-prism:ctx-open', { detail: { source: 'btw' } }) : { type: 'ag-prism:ctx-open', detail: { source: 'btw' } }); });
-    const toggleOpen = (on) => { if (openBound === on) return; openBound = on; const m = on ? 'addEventListener' : 'removeEventListener'; for (const [t, e, f, o] of [[doc, 'mousedown', onOutside, true], [doc, 'keydown', onKey, true], [doc, 'scroll', onScroll, { capture: true, passive: true }], [win, 'blur', close], [win, 'resize', close], [win, 'ag-prism:ctx-open', onOtherOpen]]) t?.[m]?.(e, f, o); };
-    const close = (imm = false) => {
-      toggleOpen(false); closeSub(); const prev = menuEl; menuEl = null; items = []; activeIdx = -1; curSel = ''; lastPos = null; rawPos = null; activeZone = null;
-      qa('.ag-cs-ctx-menu[data-closing="1"]').forEach((n) => safe(() => n.remove()));
-      if (!prev) return;
-      if (imm || mLvl === 'off' || typeof W.getComputedStyle !== 'function') { safe(() => prev.remove()); return; }
-      safe(() => prev.setAttribute('data-closing', '1')); defer(() => safe(() => prev.remove()), 115);
-    };
-    const runAct = (fn) => (e) => { stop(e); close(); const r = safe(() => fn?.()); if (typeof r?.catch === 'function') r.catch(() => {}); };
-    const mkBox = (cls, extra) => { const b = sa(noTr(mk('div')), { class: cls, role: 'menu', 'data-ag-prism-ctx-menu': '1', 'data-ag-cs-prism-box': '1', 'data-ag-cs-prism-reflect': 'bottom', ...extra }); b.addEventListener('mousedown', (e) => e.preventDefault?.()); return b; };
-    const mkRowBtn = (row, sz = 15) => { const b = sa(mk('button'), { class: 'ag-cs-ctx-item', role: 'menuitem', 'data-ctx-action': row.id, type: 'button' }); if (row.disabled) b.disabled = true; b.appendChild(mkSvg(inferIcon(row.id, row.icon, iconMap()), sz)); const l = mk('span', row.label || row.id); l.className = 'ag-cs-ctx-lbl'; b.appendChild(l); return b; };
-    const openSub = (ab, list) => {
-      closeSub(); if (!menuEl || !Array.isArray(list) || !list.length) return;
-      const sub = mkBox('ag-cs-ctx-submenu');
-      for (const s of list) { const sb = mkRowBtn(s, 14); sb.addEventListener('click', runAct(s.run)); sub.appendChild(sb); }
-      (getPortal() || doc.body).appendChild(sub);
-      const [vw, vh] = vp(), mr = menuEl.getBoundingClientRect?.() || { left: 80, right: 320, top: 80 }, ar = ab.getBoundingClientRect?.() || { top: mr.top }, sr = sub.getBoundingClientRect?.();
-      const sw = Math.round(sr?.width > 0 ? sr.width : 210), sh = Math.round(sr?.height > 0 ? sr.height : list.length * 36 + 12), mL = lastPos ? lastPos.left : mr.left, mR = lastPos ? lastPos.left + lastPos.width : mr.right;
-      const left = mR + 6 + sw <= vw - 8 ? mR + 6 : Math.max(8, mL - sw - 6), top = Math.max(8, Math.min(ar.top - 4, vh - sh - 8));
-      if (sub.style) Object.assign(sub.style, { left: left + 'px', top: top + 'px' });
-      subEl = sub; safe(() => win?.__agPrismRim?.mountNewBoxes?.());
-    };
+    }
+    pickEl = pickEl || opt; const picked = !!pickEl?.click;
+    if (picked) safe(() => pickEl.click());
+    else { const cur = edTxt(ed).toLowerCase(); if (cur.startsWith(norm) && cur.slice(norm.length).trimStart().startsWith(norm)) return fail('duplicate-command', cx); }
+    if (quote) { if (picked) { await waitStep(); const ab = guard(); if (ab) return ab; } insT(ed, '\n' + quote); }
+    await waitStep(); const ab = guard(); if (ab) return ab;
+    let sb = null;
+    for (const sc of [rootEl, ed.closest?.(BOX), doc]) { if (!sc) continue; for (const b of qa(SEND, sc)) if (!inSide(b) && !b.disabled && ga(b, 'aria-disabled') !== 'true' && !b.hasAttribute?.('disabled')) { sb = b; break; } if (sb) break; }
+    let sm = 'enter-key';
+    if (sb?.click) { safe(() => sb.click()); sm = 'click-send-button'; } else fireEvt(ed, 'KeyboardEvent', 'keydown', { key: 'Enter', code: 'Enter', keyCode: 13, which: 13, bubbles: true, cancelable: true });
+    return { ok: true, command: norm, pickedFromMenu: picked, hasQuote: !!quote, submitMethod: sm };
+  } finally { sBusy = false; }
+};
+const cpSel = async (text) => {
+  if (!text) return false;
+  const fin = (ok) => (ok && toast(tr('copied', null, 'Copied'), 'ok'), ok);
+  if (env.copyText) return fin((await env.copyText(text)) !== false);
+  if (nav?.clipboard?.writeText) { try { await nav.clipboard.writeText(text); return fin(true); } catch {} }
+  const host = getPo(); if (!host || !doc.execCommand) return false;
+  const ta = sa(mk('textarea'), { readonly: 'true' }); ta.value = text; ta.style.cssText = 'position:fixed;opacity:0;pointer-events:none'; host.appendChild(ta);
+  try { ta.select?.(); return fin(!!doc.execCommand('copy')); } catch { return false; } finally { safe(() => ta.remove()); }
+};
+const clrSubT = () => { if (subTid) { safe(subTid); clean.delete(subTid); subTid = null; } };
+const closeSub = (imm = false) => {
+  clrSubT(); const prev = subEl; subEl = null; if (!prev) return;
+  if (imm || mLvl === 'off' || typeof W.getComputedStyle !== 'function') { safe(() => prev.remove()); return; }
+  safe(() => prev.setAttribute('data-closing', '1')); defer(() => safe(() => prev.remove()), 100);
+};
+const setActive = (idx) => { if (!items.length) { actI = -1; return; } actI = ((idx % items.length) + items.length) % items.length; items.forEach((it, i) => { if (i === actI) { it.el.setAttribute('data-active', '1'); safe(() => it.el.focus?.()); } else it.el.removeAttribute('data-active'); }); };
+const onOtherOpen = (ev) => safe(() => { if (ev?.detail?.source !== 'btw') close(); });
+const emitOpen = () => safe(() => { W.__agPrismInlineDiff?.closeMenuIfOpen?.(); const CE = W.CustomEvent || (typeof CustomEvent === 'function' ? CustomEvent : null); win?.dispatchEvent?.(CE ? new CE('ag-prism:ctx-open', { detail: { source: 'btw' } }) : { type: 'ag-prism:ctx-open', detail: { source: 'btw' } }); });
+const tOpen = (on) => { if (oBnd === on) return; oBnd = on; const m = on ? 'addEventListener' : 'removeEventListener'; for (const [t, e, f, o] of [[doc, 'mousedown', onOut, true], [doc, 'keydown', onKey, true], [doc, 'scroll', onScr, { capture: true, passive: true }], [win, 'blur', close], [win, 'resize', close], [win, 'ag-prism:ctx-open', onOtherOpen]]) t?.[m]?.(e, f, o); };
+const close = (imm = false) => {
+  tOpen(false); closeSub(true); const prev = menuEl; menuEl = null; items = []; actI = -1; curSel = ''; lPos = null; rawPos = null; aZone = null;
+  qa('.ag-cs-ctx-menu[data-closing="1"],.ag-cs-ctx-submenu[data-closing="1"]').forEach((n) => safe(() => n.remove()));
+  if (!prev) return;
+  if (imm || mLvl === 'off' || typeof W.getComputedStyle !== 'function') { safe(() => prev.remove()); return; }
+  safe(() => prev.setAttribute('data-closing', '1')); defer(() => safe(() => prev.remove()), 115);
+};
+const runAct = (fn) => (e) => { stop(e); close(); const r = safe(() => fn?.()); if (typeof r?.catch === 'function') r.catch(() => {}); };
+const mkBox = (cls, extra) => { const b = sa(noTr(mk('div')), { class: cls, role: 'menu', 'data-ag-prism-ctx-menu': '1', 'data-ag-cs-prism-box': '1', 'data-ag-cs-prism-reflect': 'bottom', ...extra }); b.addEventListener('mousedown', (e) => e.preventDefault?.()); return b; };
+const mkRowBtn = (row, sz = 15) => { const b = sa(mk('button'), { class: 'ag-cs-ctx-item', role: 'menuitem', 'data-ctx-action': row.id, type: 'button' }); if (row.disabled) b.disabled = true; b.appendChild(mkSvg(infI(row.id, row.icon, iMap()), sz)); const l = mk('span', row.label || row.id); l.className = 'ag-cs-ctx-lbl'; b.appendChild(l); return b; };
+const openSub = (ab, list) => {
+  closeSub(true); if (!menuEl || !Array.isArray(list) || !list.length) return;
+  const sub = mkBox('ag-cs-ctx-submenu');
+  for (const s of list) { const sb = mkRowBtn(s, 14); sb.addEventListener('click', runAct(s.run)); sub.appendChild(sb); }
+  (getPo() || doc.body).appendChild(sub);
+  const [vw, vh] = vp(), mr = menuEl.getBoundingClientRect?.() || { left: 80, right: 320, top: 80 }, ar = ab.getBoundingClientRect?.() || { top: mr.top }, sr = sub.getBoundingClientRect?.(), sw = Math.round(sr?.width > 0 ? sr.width : 210), sh = Math.round(sr?.height > 0 ? sr.height : list.length * 36 + 12), mL = lPos ? lPos.left : mr.left, mR = lPos ? lPos.left + lPos.width : mr.right, left = mR + 6 + sw <= vw - 8 ? mR + 6 : Math.max(8, mL - sw - 6), top = Math.max(8, Math.min(ar.top - 4, vh - sh - 8));
+  if (sub.style) Object.assign(sub.style, { left: left + 'px', top: top + 'px' });
+  subEl = sub; safe(() => win?.__agPrismRim?.mountNewBoxes?.());
+};
 const fbSpec = (sel) => {
   const hs = !!sel, qaList = hs ? [{ id: 'copy', icon: 'copy', label: tr('copy', null, 'Copy'), run: () => cpSel(sel) }] : [];
   const list = [{ id: 'btw', icon: 'btw', label: tr(hs ? 'btwSel' : 'btwPlain', null, hs ? 'Ask /btw on selection' : 'Open side chat'), run: () => runBtw(sel) }, ...(hs ? [{ id: 'plan', icon: 'plan', label: tr('planSel', null, 'Plan selection'), run: () => runCmd('/plan', sel) }] : []), { id: 'compact', label: tr('cmdCompact', null, '/compact'), run: () => runCmd('/compact', '') }, { id: 'learn', label: tr('cmdLearn', null, '/learn'), run: () => runCmd('/learn', sel) }, { id: 'grill-me', label: tr('cmdGrillMe', null, '/grill-me'), run: () => runCmd('/grill-me', sel) }].slice(0, 5);
   return { zone: 'conversation', kind: hs ? 'selection' : 'plain', lang, quickActions: qaList, items: list, totalRows: (qaList.length ? 1 : 0) + list.length, hasShiftFooter: false };
 };
 const openAt = (x, y, opts = {}) => {
-  if (dead || !doc?.body) return null;
-  close(true); ensureStyle(); emitOpen(); if (opts.lang) lang = resolveLang(opts.lang);
-  const s = getSel(), autoSel = !s || s.isCollapsed === true || (s.anchorNode && isEditable(s.anchorNode)) ? '' : clip(s.toString?.()), sel = opts.selectedText !== undefined ? clip(opts.selectedText) : autoSel;
-  curSel = sel; rawPos = [x, y]; let spec = opts.spec || null;
-  if (!spec) {
-    const zm = zonesMod(), ctx = opts.ctx || (zm?.detectContextZone && opts.target ? zm.detectContextZone(opts.target, sel, { doc, win }) : null);
-    spec = (ctx && zm?.buildMenuSpec) ? zm.buildMenuSpec(ctx, { doc, win, cfg: { language: lang }, triggerBtw: runBtw, triggerSlash: runCmd, onToast: showToast, portal: getPortal(), onSidebarAction: env.onSidebarAction, onAuxAction: env.onAuxAction || win?.__agPrismOmni?.handleAuxAction }) : fbSpec(sel);
-  }
-  if (!spec) return null;
-  activeZone = spec.zone || 'conversation';
-  const el = mkBox('ag-cs-ctx-menu', { tabindex: '-1', 'data-ag-cs-ctx-mode': sel ? 'selection' : 'plain', 'data-ag-cs-ctx-zone': activeZone, 'data-ag-cs-ctx-lang': lang });
-  const qaList = Array.isArray(spec.quickActions) ? spec.quickActions.slice(0, 4) : [], qaIds = new Set(qaList.map((q) => q.id)), rows = (Array.isArray(spec.items) ? spec.items : []).filter((r) => r && !qaIds.has(r.id)).slice(0, 5);
-  items = [];
-  if (qaList.length) {
-    const rail = sa(mk('div'), { class: 'ag-cs-ctx-rail', role: 'group' });
-    for (const q of qaList) { const qb = sa(mk('button'), { class: 'ag-cs-ctx-rail-btn', role: 'menuitem', 'data-ctx-action': q.id, type: 'button', title: q.label || q.id, 'aria-label': q.label || q.id }); qb.appendChild(mkSvg(inferIcon(q.id, q.icon, iconMap()), 15)); qb.addEventListener('click', runAct(q.run)); rail.appendChild(qb); }
-    el.appendChild(rail); if (rows.length) el.appendChild(sa(mk('div'), { role: 'separator' }));
-  }
-  for (const row of rows) {
-    const btn = mkRowBtn(row, 15), idx = items.length;
-    if (row.submenu?.length) { btn.appendChild(sa(mkSvg('chev', 13), { class: 'ag-cs-ctx-chev' })); btn.setAttribute('aria-haspopup', 'menu'); btn.onmouseenter = () => { setActive(idx); openSub(btn, row.submenu); }; btn.addEventListener('click', (e) => { stop(e); openSub(btn, row.submenu); }); }
-    else { btn.onmouseenter = () => { setActive(idx); closeSub(); }; btn.addEventListener('click', runAct(row.run)); }
-    items.push({ id: row.id, el: btn, row }); el.appendChild(btn);
-  }
-  (getPortal() || doc.body).appendChild(el); menuEl = el;
-  const [vw, vh] = vp(), rc = el.getBoundingClientRect?.(), w = Math.round((el.offsetWidth > 0 ? el.offsetWidth : rc?.width) || 248), h = Math.round((el.offsetHeight > 0 ? el.offsetHeight : rc?.height) || (rows.length * 38 + (qaList.length ? 48 : 16)));
-  const fit = (v, sz, lim) => { const n = +v || 0, f = n + sz + 8 > lim; return [Math.round(Math.max(8, Math.min(f ? n - sz : n, Math.max(8, lim - sz - 8)))), f]; };
-  const [left, flipX] = fit(x, w, vw), [top, flipY] = fit(y, h, vh);
-  if (flipY) el.setAttribute('data-ag-ctx-dir', 'up');
-  Object.assign(el.style, { left: left + 'px', top: top + 'px', transformOrigin: (flipX ? '100%' : '0%') + ' ' + (flipY ? '100%' : '0%') });
-  lastPos = { left, top, width: w, height: h, flipX, flipY }; toggleOpen(true); safe(() => win?.__agPrismRim?.mountNewBoxes?.()); return el;
+if (dead || !doc?.body) return null;
+close(true); mkSty(); emitOpen(); if (opts.lang) lang = rLg(opts.lang);
+const s = getSel(), autoSel = !s || s.isCollapsed === true || (s.anchorNode && isEditable(s.anchorNode)) ? '' : clip(s.toString?.()), sel = opts.selectedText !== undefined ? clip(opts.selectedText) : autoSel;
+curSel = sel; rawPos = [x, y]; let spec = opts.spec || null;
+if (!spec) {
+  const zm = zMod(), ctx = opts.ctx || (zm?.detectContextZone && opts.target ? zm.detectContextZone(opts.target, sel, { doc, win }) : null);
+  spec = (ctx && zm?.buildMenuSpec) ? zm.buildMenuSpec(ctx, { doc, win, cfg: { language: lang }, triggerBtw: runBtw, triggerSlash: runCmd, onToast: toast, portal: getPo(), onSidebarAction: env.onSidebarAction, onAuxAction: env.onAuxAction || win?.__agPrismOmni?.handleAuxAction }) : fbSpec(sel);
+}
+if (!spec) return null;
+aZone = spec.zone || 'conversation';
+const el = mkBox('ag-cs-ctx-menu', { tabindex: '-1', 'data-ag-cs-ctx-mode': sel ? 'selection' : 'plain', 'data-ag-cs-ctx-zone': aZone, 'data-ag-cs-ctx-lang': lang });
+const qaList = Array.isArray(spec.quickActions) ? spec.quickActions.slice(0, 4) : [], qaIds = new Set(qaList.map((q) => q.id)), rows = (Array.isArray(spec.items) ? spec.items : []).filter((r) => r && !qaIds.has(r.id)).slice(0, 5);
+items = [];
+if (qaList.length) {
+  const rail = sa(mk('div'), { class: 'ag-cs-ctx-rail', role: 'group' });
+  for (const q of qaList) { const qb = sa(mk('button'), { class: 'ag-cs-ctx-rail-btn', role: 'menuitem', 'data-ctx-action': q.id, type: 'button', title: q.label || q.id, 'aria-label': q.label || q.id }); qb.appendChild(mkSvg(infI(q.id, q.icon, iMap()), 15)); qb.addEventListener('click', runAct(q.run)); rail.appendChild(qb); }
+  el.appendChild(rail); if (rows.length) el.appendChild(sa(mk('div'), { role: 'separator' }));
+}
+for (const row of rows) {
+  const btn = mkRowBtn(row, 15), idx = items.length;
+  if (row.submenu?.length) { btn.appendChild(sa(mkSvg('chev', 13), { class: 'ag-cs-ctx-chev' })); btn.setAttribute('aria-haspopup', 'menu'); btn.onmouseenter = () => { setActive(idx); clrSubT(); subTid = defer(() => { subTid = null; openSub(btn, row.submenu); }, 140); }; btn.addEventListener('click', (e) => { stop(e); clrSubT(); openSub(btn, row.submenu); }); }
+  else { btn.onmouseenter = () => { setActive(idx); closeSub(); }; btn.addEventListener('click', runAct(row.run)); }
+  items.push({ id: row.id, el: btn, row }); el.appendChild(btn);
+}
+(getPo() || doc.body).appendChild(el); menuEl = el;
+const [vw, vh] = vp(), rc = el.getBoundingClientRect?.(), w = Math.round((el.offsetWidth > 0 ? el.offsetWidth : rc?.width) || 248), h = Math.round((el.offsetHeight > 0 ? el.offsetHeight : rc?.height) || (rows.length * 38 + (qaList.length ? 48 : 16)));
+const fit = (v, sz, lim) => { const n = +v || 0, f = n + sz + 8 > lim; return [Math.round(Math.max(8, Math.min(f ? n - sz : n, Math.max(8, lim - sz - 8)))), f]; };
+const [left, flipX] = fit(x, w, vw), [top, flipY] = fit(y, h, vh);
+if (flipY) el.setAttribute('data-ag-ctx-dir', 'up');
+Object.assign(el.style, { left: left + 'px', top: top + 'px', transformOrigin: (flipX ? '100%' : '0%') + ' ' + (flipY ? '100%' : '0%') });
+lPos = { left, top, width: w, height: h, flipX, flipY }; tOpen(true); safe(() => win?.__agPrismRim?.mountNewBoxes?.()); return el;
 };
 const onCtx = (ev) => safe(() => {
-  if (dead || !enabled || !ev || ev.shiftKey === true || ev.defaultPrevented) return;
-  const el = toEl(ev.target); if (!el) return;
-  const zm = zonesMod(), ctx = zm?.detectContextZone ? zm.detectContextZone(el, getSel(), { doc, win }) : null;
+if (dead || !enabled || !ev || ev.shiftKey === true || ev.defaultPrevented) return;
+const el = toEl(ev.target); if (!el) return;
+const zm = zMod(), ctx = zm?.detectContextZone ? zm.detectContextZone(el, getSel(), { doc, win }) : null;
   if (zm?.detectContextZone ? !ctx : (!el.closest?.(CONV) || el.isContentEditable === true)) return;
   ev.preventDefault?.(); ev.stopImmediatePropagation?.(); ev.stopPropagation?.();
   openAt(ev.clientX, ev.clientY, ctx ? { target: el, ctx, selectedText: ctx.selectedText } : { target: el });
 });
-const onOutside = (ev) => safe(() => { const t = ev?.target; if (menuEl && !(t && (menuEl.contains?.(t) || subEl?.contains?.(t)))) close(); });
-const onScroll = (ev) => safe(() => { if (menuEl && ev?.target !== menuEl && ev?.target !== subEl) close(); });
+const onOut = (ev) => safe(() => { const t = ev?.target; if (menuEl && !(t && (menuEl.contains?.(t) || subEl?.contains?.(t)))) close(); });
+const onScr = (ev) => safe(() => { if (menuEl && ev?.target !== menuEl && ev?.target !== subEl) close(); });
 const onKey = (ev) => safe(() => {
   if (!isOpen() || !ev) return;
-  const k = ev.key, nm = { Home: 0, End: items.length - 1, ArrowDown: activeIdx < 0 ? 0 : activeIdx + 1, ArrowUp: activeIdx < 0 ? items.length - 1 : activeIdx - 1 };
+  const k = ev.key, nm = { Home: 0, End: items.length - 1, ArrowDown: actI < 0 ? 0 : actI + 1, ArrowUp: actI < 0 ? items.length - 1 : actI - 1 };
   if (k === 'Escape') { stop(ev); close(); } else if (k === 'ArrowLeft' && subEl) { stop(ev); closeSub(); }
-  else if (k === 'ArrowRight' && items[activeIdx]?.row?.submenu) { stop(ev); openSub(items[activeIdx].el, items[activeIdx].row.submenu); }
-  else if (k in nm) { ev.preventDefault?.(); setActive(nm[k]); } else if ((k === 'Enter' || k === ' ') && items[activeIdx]) { stop(ev); items[activeIdx].el.click(); }
+  else if (k === 'ArrowRight' && items[actI]?.row?.submenu) { stop(ev); clrSubT(); openSub(items[actI].el, items[actI].row.submenu); }
+  else if (k in nm) { ev.preventDefault?.(); setActive(nm[k]); } else if ((k === 'Enter' || k === ' ') && items[actI]) { stop(ev); items[actI].el.click(); }
 });
 const ctxTarget = () => (win && typeof win.addEventListener === 'function' ? win : doc);
 const toggleCtx = (on) => { if (bound === on || (on && (dead || !ctxTarget()))) return; bound = on; ctxTarget()?.[on ? 'addEventListener' : 'removeEventListener']?.('contextmenu', onCtx, { capture: true }); };
 const syncTurnBar = () => {
   if (dead || !enabled) { safe(() => tbCtl?.destroy?.()); tbCtl = null; return; }
   const tbm = mod('__agPrismContextMenuTurnBar', 'turnBar'); if (!tbm?.createTurnBarController || !doc?.body) return;
-  if (!tbCtl) tbCtl = tbm.createTurnBarController({ win, doc, getLang: () => lang, onToast: showToast, triggerBtw: runBtw, triggerSlash: runCmd }); else tbCtl.sync();
+  if (!tbCtl) tbCtl = tbm.createTurnBarController({ win, doc, getLang: () => lang, onToast: toast, triggerBtw: runBtw, triggerSlash: runCmd }); else tbCtl.sync();
 };
 const isOpen = () => !!(menuEl && menuEl.isConnected !== false), isActive = () => !dead && enabled;
-const getState = () => ({ enabled, destroyed: dead, open: isOpen(), active: isActive(), zone: activeZone, lang, motionLevel: mLvl, selectedText: curSel, position: lastPos ? { ...lastPos } : null, actions: items.map((it) => it.id), activeIndex: activeIdx, listenerBound: bound });
+const getState = () => ({ enabled, destroyed: dead, open: isOpen(), active: isActive(), zone: aZone, lang, motionLevel: mLvl, selectedText: curSel, position: lPos ? { ...lPos } : null, actions: items.map((it) => it.id), activeIndex: actI, listenerBound: bound });
 const sync = (opts = {}) => {
   if (dead) return getState();
   const prev = lang;
-  if (opts) { if ('enabled' in opts) enabled = opts.enabled !== false && opts.enabled !== 'off'; if (opts.lang) lang = resolveLang(opts.lang); if (opts.motionLevel) mLvl = String(opts.motionLevel); }
-  if (enabled) { ensureStyle(); toggleCtx(true); syncTurnBar(); if (menuEl && rawPos && lang !== prev) openAt(rawPos[0], rawPos[1], { selectedText: curSel }); } else { close(); toggleCtx(false); syncTurnBar(); }
+if (opts) { if ('enabled' in opts) enabled = opts.enabled !== false && opts.enabled !== 'off'; if (opts.lang) lang = rLg(opts.lang); if (opts.motionLevel) mLvl = String(opts.motionLevel); }
+  if (enabled) { mkSty(); toggleCtx(true); syncTurnBar(); if (menuEl && rawPos && lang !== prev) openAt(rawPos[0], rawPos[1], { selectedText: curSel }); } else { close(); toggleCtx(false); syncTurnBar(); }
   return getState();
 };
 const destroy = () => {
   if (dead) return;
-  dead = true; enabled = false; slashBusy = false; close(true); clearToast(); toggleCtx(false); safe(() => tbCtl?.destroy?.()); tbCtl = null;
+  dead = true; enabled = false; sBusy = false; close(true); clrToast(); toggleCtx(false); safe(() => tbCtl?.destroy?.()); tbCtl = null;
   clean.forEach((f) => safe(f)); clean.clear(); qa('.ag-cs-ctx-menu,.ag-cs-ctx-submenu,.ag-cs-ctx-toast').forEach((n) => safe(() => n.remove())); safe(() => styleEl?.remove?.()); styleEl = null;
   const pr = doc?.getElementById?.(PO_ID) || qs('#' + PO_ID); if (pr && !pr.children?.length) safe(() => pr.remove());
 };
-if (doc && enabled) { ensureStyle(); toggleCtx(true); syncTurnBar(); }
+if (doc && enabled) { mkSty(); toggleCtx(true); syncTurnBar(); }
 return { sync, destroy, isOpen, isActive, getState, openAt, close, triggerBtw: runBtw, triggerSlashCommand: runCmd };
   }
 

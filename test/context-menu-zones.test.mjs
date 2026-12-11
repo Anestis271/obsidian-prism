@@ -566,12 +566,21 @@ test('Round 2: aux-image priority, real PNG copy/save/lightbox, zero shareCard o
   auxImgSpec.items.find((i) => i.id === 'openImageLightbox').run();
   assert.equal(lightboxArgs?.src, 'data:image/png;base64,AAAA');
 
-  // Zero-Guess Icon Rail: no btw/quote in rail; askBtw uses icon 'btw'; blank MD exposes startCapture
+  // Zero-Guess Icon Rail + Round 3 planSel removal + appendEditorPlainText non-duplication
   const msgSpec = zones.buildMenuSpec({ zone: 'conversation', kind: 'message-bubble', selectedText: 'hello world', target: conv }, env);
   assert.equal(msgSpec.quickActions.some((q) => q.id === 'btw' || q.id === 'askBtw' || q.id === 'quote' || q.id === 'plan'), false);
   const btwRow = msgSpec.items.find((i) => i.id === 'askBtw');
   assert.equal(btwRow?.icon, 'btw');
   assert.equal(msgSpec.items.some((i) => i.id === 'quote'), true);
+
+  let appendedArg = '';
+  fakeWin.__agPrismComposerDraftsDom.appendEditorPlainText = (_w, _d, _ed, txt) => { appendedArg = txt; return true; };
+  const auxSelSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-preview', isWorkbenchMd: true, selectedText: 'Selected spec', target: auxBody }, env);
+  assert.equal(auxSelSpec.items.some((i) => i.id === 'planSel'), false, 'Round 3 A3: planSel must be removed from selection context menu');
+  assert.deepEqual([...auxSelSpec.items.map((i) => i.id)], ['quoteReply', 'askBtw', 'copyMarkdown']);
+  await auxSelSpec.items.find((i) => i.id === 'quoteReply').run();
+  assert.equal(appendedArg, '> Selected spec\n\n', 'quoteReply must pass only new quote to appendEditorPlainText');
+
   const mdSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-preview', isWorkbenchMd: true, markdownText: '# Doc', target: auxBody }, env);
   assert.equal(mdSpec.items.some((i) => i.id === 'startCapture'), true);
   assert.equal(fetched, 0);

@@ -16,6 +16,7 @@ const PRISM_DOCK_BINDING = '__agPrismDockCall';
 const PROMPT_ENHANCER_BINDING = '__agPrismPromptEnhancerCall';
 const COMPOSER_DRAFTS_BINDING = '__agPrismComposerDraftsRpc';
 const CODEX_MEDIA_BINDING = '__agPrismCodexMediaRpc';
+const VISUAL_CAPTURE_BINDING = '__agPrismVisualCaptureRpc';
 
 const CANONICAL_LANG_VALUES = Object.freeze(['auto', 'zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr']);
 const ON_OFF_VALUES = Object.freeze(['on', 'off']);
@@ -515,6 +516,7 @@ module.exports = {
   PROMPT_ENHANCER_BINDING,
   COMPOSER_DRAFTS_BINDING,
   CODEX_MEDIA_BINDING,
+  VISUAL_CAPTURE_BINDING,
   CONFIG_SCHEMA,
   DEFAULT_CONFIG,
   DEFAULT_FEATURES,

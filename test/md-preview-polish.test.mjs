@@ -239,8 +239,10 @@ test('M5 Artifact Polish static hygiene: <=780 lines / 39KB, A4 26px frameless i
   assert.ok(css.includes('--ag-prism-border-strong') && css.includes('--ag-prism-status-success'), 'must style high-contrast checkboxes with --ag-prism-* tokens');
   assert.equal(/float:\s*right/i.test(css), false, 'must NOT use legacy float:right flex-broken TOC');
 
-  // A4 pure 26x26 frameless linear micro-icon contract
-  assert.ok(css.includes('width:26px;height:26px;padding:0;border:0;border-radius:6px;background:transparent'), 'A4 buttons must be 26x26 frameless transparent icons');
+  // A4 1:1 native 28x28 frameless linear micro-icon + 300Hz GPU motion contract
+  assert.ok(css.includes('width:28px;height:28px;padding:0;border:0;border-radius:6px;background:transparent'), 'A4 buttons must clone native 28x28 frameless transparent icons');
+  assert.ok(css.includes('&[data-active="1"]{background:transparent;color:var(--ag-prism-accent);}') && css.includes('transition:max-width .24s'), 'active width must stay transparent with accent tint & 240ms px transition');
+  assert.ok(css.includes('ag-art-cb-pop') && css.includes('ag-art-fm-in'), 'checkbox bounce and frontmatter reveal animations required');
   // 300Hz GPU motion contract: ZERO display:none on TOC popover / minimap flyout / minimap strip
   assert.equal(/data-open="0"[^}]*display:\s*none/i.test(css), false, 'TOC/flyout must NEVER toggle via display:none');
   assert.equal(/data-visible="0"[^}]*display:\s*none/i.test(css), false, 'minimap must NEVER toggle via display:none');
