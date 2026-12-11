@@ -475,7 +475,7 @@
       dnd?.s(projectsByPart);
 
       const renderSig = buildPartitionsRenderSig({ enabled, lang, nowLabel: labels.now, state, activeCid, projects, projectsByPart, convsByProject, showAllConvsFor, maxVisibleConvs: MAX_VISIBLE_CONVS, formatRelativeTime });
-      if (existingRoot && existingRoot.isConnected && renderSig === lastSig) { if (dnd && ga(existingRoot, 'data-ag-part-anchor') === 'before-canvas') dnd.m(listEl, existingRoot); host.syncScrollMargin(listEl, existingRoot); syncHideStyleSheet(); return; }
+      if (existingRoot && existingRoot.isConnected && renderSig === lastSig) { if (dnd) dnd.m(listEl, existingRoot); host.syncScrollMargin(listEl, existingRoot); syncHideStyleSheet(); return; }
 
       const openConv = (cid) => { host.navigateToConversation(cid); setTimeout(() => scheduleRender(false), 60); };
       const toggleAll = (pid, cur) => { if (cur) showAllConvsFor.delete(pid); else showAllConvsFor.add(pid); scheduleRender(false); };
@@ -487,7 +487,7 @@
           el(doc, 'span', 'ag-prism-part-sec-chev', null, null, [makeIcon(doc, 'chevronRight', 13)]),
         ]);
         onClk(toggleBtn, () => togglePartitionCollapsed(part.id));
-        const headRow = el(doc, 'div', 'ag-prism-part-sec-head bg-sidebar', null, { 'data-ag-part-header': '1' }, [
+        const headRow = el(doc, 'div', 'ag-prism-part-sec-head', null, { 'data-ag-part-header': '1' }, [
           toggleBtn,
           el(doc, 'div', 'ag-prism-part-sec-actions', null, null, [makeIconBtn(doc, 'moreVert', 14, labels.partitionOptions, (b) => openPartitionOptionsMenu(part, pi, b))]),
         ]);
@@ -514,9 +514,12 @@
       if (isFn(rootEl.replaceChildren)) rootEl.replaceChildren(...items);
       else { while (rootEl.firstChild) rootEl.removeChild(rootEl.firstChild); ap(rootEl, ...items); }
       if (dnd) dnd.m(listEl, rootEl);
-      else if (!existingRoot) {
-        if (listEl.firstChild && isFn(listEl.insertBefore)) listEl.insertBefore(rootEl, listEl.firstChild);
-        else ap(listEl, rootEl);
+      else {
+        const hdr = qs(listEl, '[data-testid="section-header"][data-section-id="main-section-header"]');
+        const pCol = Boolean(hdr && (ga(hdr, 'data-collapsed') === 'true' || qs(hdr, 'button[aria-expanded]')?.getAttribute?.('aria-expanded') === 'false'));
+        rootEl.hidden = pCol; if (rootEl.style) rootEl.style.display = pCol ? 'none' : '';
+        if (pCol) rootEl.setAttribute?.('data-ag-projects-collapsed', '1'); else rootEl.removeAttribute?.('data-ag-projects-collapsed');
+        if (!existingRoot) { if (listEl.firstChild && isFn(listEl.insertBefore)) listEl.insertBefore(rootEl, listEl.firstChild); else ap(listEl, rootEl); }
       }
       lastSig = renderSig; host.syncScrollMargin(listEl, rootEl); syncHideStyleSheet();
     }
@@ -643,7 +646,7 @@
         if (isFn(MO) && doc.body) { bodyMo = new MO(handleDomMutations); bodyMo.observe(doc.body, { childList: true, subtree: true }); }
       }
 
-      dnd = (opts.dnd || win?.__agPrismPartitionsDnd || G.__agPrismPartitionsDnd)?.attach?.(win, doc, curLang, () => state, () => host.readProjects().projects, normKey, commitState, assignProjectToPartition, showToast) || null;
+      dnd = (opts.dnd || win?.__agPrismPartitionsDnd || G.__agPrismPartitionsDnd)?.attach?.(win, doc, curLang, () => state, () => host.readProjects().projects, normKey, commitState, assignProjectToPartition, showToast, (lEl, rEl) => { host.syncScrollMargin(lEl, rEl); }) || null;
       startPoll();
 
       scheduleRender(true);

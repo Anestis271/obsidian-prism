@@ -216,9 +216,9 @@ export const WORKBENCH_I18N = {
   copyFrame: ['复制帧', '複製幀', 'Copy Frame', 'フレームコピー', '프레임 복사', 'Copiar fotograma', 'Copier l’image', 'Frame kopieren'],
   addMarker: ['+ 打点', '+ 打點', '+ Marker', '+ マーカー', '+ 마커', '+ Marcador', '+ Marqueur', '+ Marker'],
   copyMarkers: ['复制时间点', '複製時間點', 'Copy Timecodes', 'タイムコードコピー', '타임코드 복사', 'Copiar códigos', 'Copier les codes', 'Timecodes kopieren'],
-  vpDesktop: ['桌面 100%', '桌面 100%', 'Desktop 100%', 'デスクトップ', '데스크톱 100%', 'Escritorio 100%', 'Bureau 100%', 'Desktop 100%'],
-  vpTablet: ['平板 768px', '平板 768px', 'Tablet 768px', 'タブレット 768', '태블릿 768px', 'Tableta 768px', 'Tablette 768px', 'Tablet 768px'],
-  vpMobile: ['手机 390px', '手機 390px', 'Mobile 390px', 'モバイル 390', '모바일 390px', 'Móvil 390px', 'Mobile 390px', 'Mobil 390px'],
+  vpDesktop: ['桌面', '桌面', 'Desktop', 'デスクトップ', '데스크톱', 'Escritorio', 'Bureau', 'Desktop'],
+  vpTablet: ['平板', '平板', 'Tablet', 'タブレット', '태블릿', 'Tableta', 'Tablette', 'Tablet'],
+  vpMobile: ['手机', '手機', 'Mobile', 'モバイル', '모바일', 'Móvil', 'Mobile', 'Mobil'],
   reloadBtn: ['刷新', '重新整理', 'Reload', '再読込', '새로고침', 'Recargar', 'Recharger', 'Neu laden'],
   filterPh: ['搜索过滤数据行…', '搜尋過濾資料列…', 'Filter rows…', '行を絞り込む…', '행 필터링…', 'Filtrar filas…', 'Filtrer les lignes…', 'Zeilen filtern…'],
   loadMore: ['加载更多切片', '載入更多切片', 'Load More', 'さらに読み込む', '더 불러오기', 'Cargar más', 'Charger plus', 'Mehr laden'],
@@ -346,7 +346,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
   }
 
   const htmlEl = document.documentElement;
-  const badgeEl = document.getElementById('wb-kind-badge');
   const titleEl = document.getElementById('wb-title');
   const pillsEl = document.getElementById('wb-meta-pills');
   const toolsEl = document.getElementById('wb-mode-tools');
@@ -1390,7 +1389,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     }
 
     const glyphCard = el('div', 'wb-font-row');
-    glyphCard.appendChild(el('span', 'wb-font-size-tag', 'ASCII & Symbols'));
     const grid = el('div', 'wb-glyph-grid');
     const chars = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789!@#$%^&*()_+-=[]{};:\'",.<>/?\\|~`';
     for (const ch of chars) {
@@ -1519,7 +1517,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
     const displayTitle = state.name || (state.path ? state.path.split(/[\\/]/).pop() : '') || (state.kind === 'mermaid' ? 'Mermaid Diagram' : 'Workbench');
     titleEl.textContent = displayTitle;
     titleEl.title = state.path || displayTitle;
-    if (typeof document !== 'undefined') document.title = `${displayTitle} · Prism Omni`;
+    if (typeof document !== 'undefined') document.title = displayTitle;
 
     // Fetch /meta when path is given and not pure in-memory payload
     if (state.path && !state.rawContent) {
@@ -1536,7 +1534,7 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
         if (meta.name && !state.name) {
           state.name = meta.name;
           titleEl.textContent = meta.name;
-          if (typeof document !== 'undefined') document.title = `${meta.name} · Prism Omni`;
+          if (typeof document !== 'undefined') document.title = meta.name;
         }
         if (state.kind === 'auto' || !state.kind) {
           state.kind = detectWorkbenchKind(state.path, meta.mime || '');
@@ -1562,8 +1560,6 @@ function bootPrismWorkbench(INIT_STATE, I18N_TABLE) {
       state.kind = state.rawContent.includes('<svg') ? 'mermaid' : detectWorkbenchKind(state.path, state.meta?.mime || '');
       if (state.kind === 'pdf') state.kind = 'text';
     }
-
-    badgeEl.textContent = state.kind === 'markdown' ? '' : String(state.kind || 'FILE').toUpperCase();
 
     if (state.kind === 'video') {
       state.cleanupFn = mountMediaStage(false);
@@ -1895,7 +1891,7 @@ export function renderWorkbenchHtml(ctx = {}) {
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>${escapeHtml(fileName)} · Prism Omni</title>
+<title>${escapeHtml(fileName)}</title>
 <style id="ag-prism-workbench-css">${WORKBENCH_CSS}</style>
 </head>
 <body>
@@ -1903,7 +1899,6 @@ export function renderWorkbenchHtml(ctx = {}) {
   <header id="wb-topbar">
     <div class="wb-top-left">
       <span id="wb-title" class="wb-filename" title="${escapeHtml(filePath || fileName)}">${escapeHtml(fileName)}</span>
-      <span id="wb-kind-badge" class="wb-ext-tag">${resolvedKind === 'markdown' ? '' : escapeHtml(resolvedKind.toUpperCase())}</span>
       <div id="wb-meta-pills" class="wb-top-left"></div>
     </div>
     <div id="wb-mode-tools" class="wb-top-right"></div>

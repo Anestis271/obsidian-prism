@@ -132,32 +132,31 @@ const runBtw = (selTxt = '', targetEl = null) => {
     if (!cid) return tryBtn() || (toast(tr('noConv', null, 'Open a conversation first'), 'warn'), fail('no-cascade-id', { mode: 'no-conversation' }));
     const ps = { kind: 'cascadeId', cascadeId: cid }, pl = { panelScope: ps, content: { type: 'sideQuestionView', sideQuestionView: {} }, tabId: 'side_question__draft' };
     const hasGet = typeof store.getState === 'function', s0 = hasGet ? safe(() => store.getState()) : null;
-    let n = 0;
+    let n = 0, qOk = false;
     for (const [type, payload] of [['sidePanelV2/setContent', pl], ['sidePanel/setContent', pl], ['sidePanel/setSidePanelOpen', { panelScope: ps, isOpen: true }], ...(text ? [['sideQuestion/enqueueDraftSideQuestionQuote', { parentCascadeId: cid, text }]] : [])]) {
-      if (safe(() => (store.dispatch({ type, payload }), 1))) n++;
+      if (safe(() => (store.dispatch({ type, payload }), 1))) { n++; if (type === 'sideQuestion/enqueueDraftSideQuestionQuote') qOk = true; }
     }
     if (n > 0 && (!hasGet || safe(() => store.getState()) !== s0 || qs(SIDE))) {
       const loc = env.loc || win?.location || G.location;
       if (win?.history?.pushState && loc?.href) safe(() => { const u = new URL(loc.href); if (u.searchParams.get('tab') !== 'side_question__draft') { u.searchParams.set('tab', 'side_question__draft'); win.history.pushState({ agPrismBtw: 1 }, '', u.pathname + u.search + u.hash); const PE = win.PopStateEvent || G.PopStateEvent || win.Event || G.Event; win.dispatchEvent?.(new PE('popstate')); } });
       const SQ = '[data-testid="side-question-tab-composer"]', SP = '[data-testid="side-question-panel"]';
       const fSe = () => qs(SQ + ' [data-lexical-editor="true"],' + SQ + ' ' + CE + ',' + SP + ' [data-lexical-editor="true"],' + SP + ' ' + CE + ',' + SP + ' textarea') || qs(SIDE_IN);
-      if (!text) { const foc = () => { const el = fSe(); return !!(el?.focus && (safe(() => el.focus()), 1)); }; defer(() => { if (!foc()) defer(foc, -1); }, -1); }
-      else {
-        let tries = 0, seen = 0;
-        const poll = () => {
-          if (dead) return;
-          const el = fSe();
-          if (el) { safe(() => el.focus?.()); if (edTxt(el)) return; if (seen++ >= 1) { const q = '> ' + clip(text, 1200, 1).split('\n').join('\n> ') + '\n\n', dd = ddMod(); (dd?.appendEditorPlainText || dd?.writeEditorPlainText)?.(win, doc, el, q) || insT(el, q); safe(() => el.focus?.()); return; } }
-          if (++tries < 15) defer(poll, 40);
-        };
-        defer(poll, -1);
-      }
+      const hasPill = () => qs('[data-testid="quote-scope-pill"],[data-testid="side-question-quote-pill"]', doc);
+      let tries = 0;
+      const poll = () => {
+        if (dead) return;
+        const el = fSe();
+        if (el) { safe(() => el.focus?.()); if (!text || qOk || hasPill() || edTxt(el)) return; ddMod()?.insertNativeQuotePill?.(win, doc, el, text); safe(() => el.focus?.()); return; }
+        if (++tries < 15) defer(poll, 40);
+      };
+      defer(poll, -1);
       return { ok: true, mode: 'redux', cascadeId: cid, quoted: !!text };
     }
   }
   const nb = tryBtn(); if (nb) return nb;
   const { ed, err } = findEmp({ mode: 'fallback-composer' }); if (err) return err;
-  insT(ed, text ? '/btw ' + clip(text, 1200, 1) : '/btw ');
+  if (text && ed.__lexicalEditor && ddMod()?.insertNativeQuotePill) { insT(ed, '/btw '); if (!ddMod().insertNativeQuotePill(win, doc, ed, text)) insT(ed, clip(text, 1200, 1)); }
+  else insT(ed, text ? '/btw ' + clip(text, 1200, 1) : '/btw ');
   return { ok: true, mode: 'fallback-composer', quoted: !!text };
 };
 const runCmd = async (cmd, selTxt = '') => {
@@ -236,7 +235,7 @@ const openSub = (ab, list) => {
 };
 const fbSpec = (sel) => {
   const hs = !!sel, qa = hs ? [{ id: 'copy', icon: 'copy', label: tr('copy', null, 'Copy'), run: () => cpSel(sel) }] : [];
-  const list = [{ id: 'btw', icon: 'btw', label: tr(hs ? 'btwSel' : 'btwPlain', null, hs ? 'Ask /btw on selection' : 'Open side chat'), run: () => runBtw(sel) }, ...(hs ? [{ id: 'plan', icon: 'plan', label: tr('planSel', null, 'Plan selection'), run: () => runCmd('/plan', sel) }] : []), { id: 'compact', label: tr('cmdCompact', null, '/compact'), run: () => runCmd('/compact', '') }, { id: 'learn', label: tr('cmdLearn', null, '/learn'), run: () => runCmd('/learn', sel) }, { id: 'grill-me', label: tr('cmdGrillMe', null, '/grill-me'), run: () => runCmd('/grill-me', sel) }].slice(0, 5);
+  const list = [{ id: 'btw', icon: 'btw', label: tr(hs ? 'btwSel' : 'btwPlain', null, hs ? 'Ask /btw on selection' : 'Open side chat'), run: () => runBtw(sel) }];
   return { zone: 'conversation', kind: hs ? 'selection' : 'plain', lang, quickActions: qa, items: list, totalRows: (qa.length ? 1 : 0) + list.length, hasShiftFooter: false };
 };
 const capRng = (s, t) => safe(() => { const r = s?.rangeCount > 0 ? s.getRangeAt(0) : null; return r && (!t || t.contains?.(r.startContainer) || isEditable(r.startContainer)) ? (r.cloneRange?.() || r) : null; }) || null;

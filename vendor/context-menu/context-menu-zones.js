@@ -397,15 +397,6 @@
             if (ed) { if (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') ed.value = ''; else ed.textContent = ''; }
             return true;
           },
-        },
-        {
-          id: 'slashCommands', label: t('slashCommands'),
-          submenu: [
-            { id: 'cmdCompact', label: t('cmdCompact'), run: () => pastePlainIntoComposer(ed, '/compact ', env, ctx.savedRange) },
-            { id: 'cmdLearn', label: t('cmdLearn'), run: () => pastePlainIntoComposer(ed, '/learn ', env, ctx.savedRange) },
-            { id: 'cmdGrillMe', label: t('cmdGrillMe'), run: () => pastePlainIntoComposer(ed, '/grill-me ', env, ctx.savedRange) },
-            { id: 'cmdPlan', label: t('cmdPlan'), run: () => pastePlainIntoComposer(ed, '/plan ', env, ctx.savedRange) },
-          ],
         }
       );
     } else if (ctx.zone === 'aux') {

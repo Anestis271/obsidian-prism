@@ -2381,7 +2381,7 @@ test('34. Round 2: isVisible rect guard, findActiveComposerEditor (floating expa
   sb.window = sb;
   sb.globalThis = sb;
   vm.runInNewContext(abSrc, sb);
-  assert.equal(sb.__agPrismAnnotationBasket.__rev, 4, 'hot-reload must replace stale singleton with __rev=4');
+  assert.equal(sb.__agPrismAnnotationBasket.__rev, 5, 'hot-reload must replace stale singleton with __rev=5');
   assert.equal(sb.__agPrismAnnotationBasket.list('global').length, 1, 'hot-reload must preserve basket items');
   assert.ok(staleStyle.textContent.includes('z-index:9998'), 'hot-reload ensureStyle must overwrite stale CSS');
 });

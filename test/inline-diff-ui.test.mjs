@@ -195,7 +195,7 @@ test('M3 Privacy hard-gate: sensitive path (client fast-screen & Daemon checkPat
     assert.equal(client.toggleInlineDiffPreview(envBadge, { noAnim: true }), true);
     await new Promise((r) => setTimeout(r, 20));
     assert.equal(lsCalls, 0, '.env must NEVER invoke ls.getCodeActionDiff');
-    assert.ok(envRow.nextElementSibling.textContent.includes('隐私安全'));
+    assert.ok(envRow.nextElementSibling.textContent.includes('跳过行内预览'));
 
     // Case B: Non-obvious sensitive path caught by Daemon checkPath -> STILL blocks ls.getCodeActionDiff!
     const custRow = mk('div'); custRow.setAttribute('data-testid', 'tool-call-row'); custRow.setAttribute('data-ag-diff-uri', 'file:///C:/non-git-proj/custom-token.txt');
@@ -205,7 +205,7 @@ test('M3 Privacy hard-gate: sensitive path (client fast-screen & Daemon checkPat
     await new Promise((r) => setTimeout(r, 25));
     assert.equal(checkPathCalls, 1, 'Must call Daemon checkPath before ls');
     assert.equal(lsCalls, 0, 'checkPath blocked path must NEVER invoke ls.getCodeActionDiff');
-    assert.ok(custRow.nextElementSibling.textContent.includes('隐私安全'));
+    assert.ok(custRow.nextElementSibling.textContent.includes('跳过行内预览'));
   } finally {
     client.destroy();
   }

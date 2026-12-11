@@ -118,13 +118,31 @@
     return y;
   }
 
+  const findProjectsHeader = (listEl, doc) => listEl?.querySelector?.('[data-testid="section-header"][data-section-id="main-section-header"]') || doc?.querySelector?.('[data-testid="section-header"][data-section-id="main-section-header"]') || null;
+  function isNativeProjectsCollapsed(listEl, doc) {
+    const hdr = findProjectsHeader(listEl, doc);
+    if (!hdr) return false;
+    if (hdr.getAttribute?.('data-collapsed') === 'true') return true;
+    const btn = hdr.querySelector?.('button[aria-expanded]');
+    return Boolean(btn && btn.getAttribute?.('aria-expanded') === 'false');
+  }
+  function applyProjectsCollapseState(rootEl, collapsed) {
+    if (!rootEl) return false;
+    rootEl.hidden = Boolean(collapsed);
+    if (rootEl.style) rootEl.style.display = collapsed ? 'none' : (rootEl.style.display === 'none' ? '' : rootEl.style.display);
+    if (collapsed) rootEl.setAttribute?.('data-ag-projects-collapsed', '1');
+    else rootEl.removeAttribute?.('data-ag-projects-collapsed');
+    return Boolean(collapsed);
+  }
   function syncVirtualCanvasShift(canvas, rootEl, anchorY) {
     if (!canvas || !rootEl) return;
+    const collapsed = rootEl.getAttribute?.('data-ag-projects-collapsed') === '1' || isNativeProjectsCollapsed(canvas.parentElement, rootEl.ownerDocument);
+    applyProjectsCollapseState(rootEl, collapsed);
     const y = Number.isFinite(anchorY) ? anchorY : measureVirtualAnchorY(canvas);
     rootEl.style?.setProperty?.('--ag-pp-anchor-y', y + 'px');
     if (rootEl.style) rootEl.style.top = y + 'px';
-    const boxH = Math.ceil(Number(rootEl.offsetHeight) || Number(rootEl.getBoundingClientRect?.().height) || 0);
-    const shiftH = boxH > 0 ? boxH + 4 : 0;
+    const boxH = collapsed ? 0 : Math.ceil(Number(rootEl.offsetHeight) || Number(rootEl.getBoundingClientRect?.().height) || 0);
+    const shiftH = !collapsed && boxH > 0 ? boxH + 4 : 0;
     canvas.setAttribute?.('data-ag-pp-virtual-host', '1');
     canvas.style?.setProperty?.('--ag-pp-shift-y', shiftH + 'px');
     const items = [...(canvas.children || [])];
@@ -133,7 +151,7 @@
       if (!ch || ch === rootEl || ch.getAttribute?.('data-ag-owned') === '1') continue;
       const drop = ch.getAttribute?.('data-sidebar-section-drop-id') || ch.querySelector?.('[data-sidebar-section-drop-id]')?.getAttribute?.('data-sidebar-section-drop-id') || '';
       const ty = parseTranslateY(ch);
-      if (drop !== 'pinned' && drop !== 'main-section-header' && ty !== null && ty >= y - 1) ch.setAttribute?.('data-ag-pp-shift-item', '1');
+      if (!collapsed && drop !== 'pinned' && drop !== 'main-section-header' && ty !== null && ty >= y - 1) ch.setAttribute?.('data-ag-pp-shift-item', '1');
       else ch.removeAttribute?.('data-ag-pp-shift-item');
     }
   }
@@ -180,6 +198,8 @@
 
   function mountPartitionsRoot(listEl, rootEl) {
     if (!listEl || !rootEl) return 'none';
+    const collapsed = isNativeProjectsCollapsed(listEl, rootEl.ownerDocument);
+    applyProjectsCollapseState(rootEl, collapsed);
     const info = resolvePartitionsMountAnchor(listEl);
     const { parent, before, anchorKind } = info;
     rootEl.setAttribute?.('data-ag-part-anchor', anchorKind);
@@ -246,8 +266,9 @@
 
     let dead = false, styleEl = null, drag = null, ghostEl = null, lineEl = null, dropHighlightEl = null;
     let scrollRaf = 0, scrollListEl = null, scrollSpeed = 0, pendingAutoAssign = null;
-    let vCanvasEl = null, vRootEl = null, vCanvasMo = null, vRootRo = null;
+    let vCanvasEl = null, vRootEl = null, vListEl = null, vCanvasMo = null, vRootRo = null, vProjEl = null, vProjMo = null;
     const unsubs = [];
+    const onCollapseSync = isFn(opts.onCollapseSync) ? opts.onCollapseSync : null;
     const tr = (k, v) => t(getLang(), k, v);
 
     function ensureStyle() {
@@ -258,30 +279,22 @@
       return (styleEl = st);
     }
 
-    function stopAutoScroll() {
-      scrollSpeed = 0; scrollListEl = null;
-      if (scrollRaf) { try { win?.cancelAnimationFrame?.(scrollRaf); } catch {} scrollRaf = 0; }
-    }
-
+    function stopAutoScroll() { scrollSpeed = 0; scrollListEl = null; if (scrollRaf) { try { win?.cancelAnimationFrame?.(scrollRaf); } catch {} scrollRaf = 0; } }
     function stepAutoScroll() {
       scrollRaf = 0;
       if (dead || !drag?.active || !scrollListEl || !scrollSpeed) return;
       try { scrollListEl.scrollTop = (scrollListEl.scrollTop || 0) + scrollSpeed; } catch {}
       if (isFn(win?.requestAnimationFrame)) scrollRaf = win.requestAnimationFrame(stepAutoScroll);
     }
-
     function updateEdgeAutoScroll(clientY) {
       const listEl = doc?.querySelector?.('[data-testid="conversation-list-sidebar"]');
       if (!listEl?.getBoundingClientRect) { stopAutoScroll(); return; }
       const r = listEl.getBoundingClientRect();
-      if (clientY >= r.top && clientY < r.top + EDGE_ZONE_PX) {
-        scrollListEl = listEl; scrollSpeed = -Math.max(3, Math.round(((r.top + EDGE_ZONE_PX - clientY) / EDGE_ZONE_PX) * 10));
-      } else if (clientY <= r.bottom && clientY > r.bottom - EDGE_ZONE_PX) {
-        scrollListEl = listEl; scrollSpeed = Math.max(3, Math.round(((clientY - (r.bottom - EDGE_ZONE_PX)) / EDGE_ZONE_PX) * 10));
-      } else { stopAutoScroll(); return; }
+      if (clientY >= r.top && clientY < r.top + EDGE_ZONE_PX) { scrollListEl = listEl; scrollSpeed = -Math.max(3, Math.round(((r.top + EDGE_ZONE_PX - clientY) / EDGE_ZONE_PX) * 10)); }
+      else if (clientY <= r.bottom && clientY > r.bottom - EDGE_ZONE_PX) { scrollListEl = listEl; scrollSpeed = Math.max(3, Math.round(((clientY - (r.bottom - EDGE_ZONE_PX)) / EDGE_ZONE_PX) * 10)); }
+      else { stopAutoScroll(); return; }
       if (!scrollRaf && isFn(win?.requestAnimationFrame)) scrollRaf = win.requestAnimationFrame(stepAutoScroll);
     }
-
     function clearVisuals() {
       stopAutoScroll();
       if (drag?.srcEl) drag.srcEl.classList?.remove?.('ag-pp-drag-src');
@@ -290,7 +303,6 @@
       try { lineEl?.remove?.(); } catch {}
       ghostEl = null; lineEl = null;
     }
-
     function cancelDrag() { clearVisuals(); drag = null; }
     function hideDropLine() { try { lineEl?.remove?.(); } catch {} lineEl = null; }
     function showDropLine(left, top, width) {
@@ -304,7 +316,6 @@
       dropHighlightEl = el || null;
       if (dropHighlightEl) dropHighlightEl.classList?.add?.('ag-pp-drop-target');
     }
-
     function hitTestTarget(clientX, clientY, targetNode) {
       const elAt = (isFn(doc?.elementFromPoint) ? doc.elementFromPoint(clientX, clientY) : null) || targetNode;
       if (!elAt || !drag) return null;
@@ -328,7 +339,6 @@
       if (inSidebar && !elAt.closest?.('.ag-prism-partitions-root') && drag.fromPartId) return { kind: 'project-remove', targetPartId: null, el: inSidebar };
       return null;
     }
-
     function resolveDragCandidate(target) {
       if (!target || target.closest?.('button[data-ag-owned="1"], .ag-prism-part-sec-actions, .ag-prism-part-proj-actions, .ag-pp-sec-expall, .ag-pp-sec-addproj, input, textarea, [data-testid="conversation-row-sidebar"], .ag-pp-cw')) return null;
       const secHead = target.closest?.('.ag-prism-part-sec-head');
@@ -352,13 +362,11 @@
       }
       return null;
     }
-
     function onPointerDown(ev) {
       if (dead || !ev || (ev.button !== undefined && ev.button !== 0)) return;
       const cand = resolveDragCandidate(ev.target);
       if (cand) drag = { ...cand, startX: Number(ev.clientX) || 0, startY: Number(ev.clientY) || 0, active: false, drop: null };
     }
-
     function onPointerMove(ev) {
       if (dead || !drag || !ev) return;
       const cx = Number(ev.clientX) || 0, cy = Number(ev.clientY) || 0;
@@ -416,23 +424,42 @@
       if (vCanvasEl) { clearVirtualCanvasShift(vCanvasEl); vCanvasEl = null; }
       vRootEl = null;
     }
-
+    function detachProjectsHeaderObserver() {
+      if (vProjMo) { try { vProjMo.disconnect(); } catch {} vProjMo = null; }
+      vProjEl = null; vListEl = null;
+    }
+    function bindProjectsHeaderObserver(listEl, rootEl) {
+      const hdr = findProjectsHeader(listEl, doc), collapsed = applyProjectsCollapseState(rootEl, isNativeProjectsCollapsed(listEl, doc));
+      if (!hdr) { detachProjectsHeaderObserver(); return collapsed; }
+      vListEl = listEl;
+      if (vProjEl === hdr && vProjMo) return collapsed;
+      detachProjectsHeaderObserver();
+      vProjEl = hdr; vListEl = listEl;
+      const MO = win?.MutationObserver || G.MutationObserver;
+      if (isFn(MO)) {
+        vProjMo = new MO(() => {
+          if (dead) return;
+          const curRoot = vRootEl || vListEl?.querySelector?.('.ag-prism-partitions-root') || doc?.querySelector?.('.ag-prism-partitions-root');
+          if (!curRoot) return;
+          applyProjectsCollapseState(curRoot, isNativeProjectsCollapsed(vListEl, doc));
+          if (vCanvasEl && curRoot.isConnected !== false) syncVirtualCanvasShift(vCanvasEl, curRoot);
+          if (onCollapseSync) try { onCollapseSync(vListEl, curRoot); } catch {}
+        });
+        try { vProjMo.observe(hdr, { attributes: true, subtree: true, attributeFilter: ['data-collapsed', 'aria-expanded'] }); } catch {}
+      }
+      return collapsed;
+    }
     function bindVirtualObservers(canvas, rootEl) {
       if (!canvas || !rootEl) { detachVirtualObservers(); return; }
       if (vCanvasEl === canvas && vRootEl === rootEl) { syncVirtualCanvasShift(canvas, rootEl); return; }
       detachVirtualObservers();
       vCanvasEl = canvas; vRootEl = rootEl;
       syncVirtualCanvasShift(canvas, rootEl);
-      const MO = win?.MutationObserver || G.MutationObserver;
+      const MO = win?.MutationObserver || G.MutationObserver, RO = win?.ResizeObserver || G.ResizeObserver;
       if (isFn(MO)) {
-        vCanvasMo = new MO(() => {
-          if (dead) return;
-          if (vCanvasEl && vRootEl?.isConnected !== false) syncVirtualCanvasShift(vCanvasEl, vRootEl);
-          else detachVirtualObservers();
-        });
+        vCanvasMo = new MO(() => { if (!dead) { if (vCanvasEl && vRootEl?.isConnected !== false) syncVirtualCanvasShift(vCanvasEl, vRootEl); else detachVirtualObservers(); } });
         try { vCanvasMo.observe(canvas, { childList: true, attributes: true, subtree: false, attributeFilter: ['style'] }); } catch {}
       }
-      const RO = win?.ResizeObserver || G.ResizeObserver;
       if (isFn(RO)) {
         vRootRo = new RO(() => { if (!dead && vCanvasEl && vRootEl?.isConnected !== false) syncVirtualCanvasShift(vCanvasEl, vRootEl); });
         try { vRootRo.observe(rootEl); } catch {}
@@ -442,6 +469,8 @@
     function syncAfterRender(listEl, rootEl) {
       if (dead || !rootEl?.querySelectorAll) return;
       ensureStyle();
+      vRootEl = rootEl;
+      bindProjectsHeaderObserver(listEl, rootEl);
       const vCanvas = rootEl.getAttribute?.('data-ag-part-anchor') === 'virtual-after-projects' ? findVirtualCanvas(listEl) : null;
       if (vCanvas) bindVirtualObservers(vCanvas, rootEl);
       else detachVirtualObservers();
@@ -483,50 +512,35 @@
       }
     }
 
-    const bind = (tObj, ev, fn, cap) => { if (!isFn(tObj?.addEventListener)) return; tObj.addEventListener(ev, fn, cap); unsubs.push(() => { try { tObj.removeEventListener?.(ev, fn, cap); } catch {} }); };
-    bind(doc, 'pointerdown', onPointerDown, true);
-    bind(win, 'pointermove', onPointerMove, false);
-    bind(win, 'pointerup', onPointerUp, false);
-    bind(win, 'pointercancel', cancelDrag, false);
-    bind(win, 'blur', cancelDrag, false);
-    bind(doc, 'keydown', onKeyDown, true);
-
-    function destroy() {
-      if (dead) return;
-      dead = true; cancelDrag(); pendingAutoAssign = null; detachVirtualObservers();
-      while (unsubs.length) try { unsubs.pop()(); } catch {}
-      try { doc?.querySelectorAll?.('.ag-pp-sec-expall,.ag-pp-sec-addproj')?.forEach?.((n) => n.remove()); } catch {}
-      try { (isFn(doc?.getElementById) ? doc.getElementById(STYLE_ID) : styleEl)?.remove?.(); } catch {}
-      styleEl = null;
-    }
-
-    return { syncAfterRender, armNewProjectForPartition, consumeAutoAssign, cancelDrag, destroy, getPendingAutoAssign: () => (pendingAutoAssign ? { ...pendingAutoAssign } : null) };
+  const bind = (tObj, ev, fn, cap) => { if (!isFn(tObj?.addEventListener)) return; tObj.addEventListener(ev, fn, cap); unsubs.push(() => { try { tObj.removeEventListener?.(ev, fn, cap); } catch {} }); };
+  bind(doc, 'pointerdown', onPointerDown, true); bind(win, 'pointermove', onPointerMove, false); bind(win, 'pointerup', onPointerUp, false);
+  bind(win, 'pointercancel', cancelDrag, false); bind(win, 'blur', cancelDrag, false); bind(doc, 'keydown', onKeyDown, true);
+  function destroy() {
+    if (dead) return;
+    dead = true; cancelDrag(); pendingAutoAssign = null; detachVirtualObservers(); detachProjectsHeaderObserver();
+    while (unsubs.length) try { unsubs.pop()(); } catch {}
+    try { doc?.querySelectorAll?.('.ag-pp-sec-expall,.ag-pp-sec-addproj')?.forEach?.((n) => n.remove()); } catch {}
+    try { (isFn(doc?.getElementById) ? doc.getElementById(STYLE_ID) : styleEl)?.remove?.(); } catch {}
+    styleEl = null;
   }
-
-  function attach(w, d, gl, s, gp, nk, cm, as, ts) {
-    const ord = Object.create(null);
-    let ready = false;
-    const reorderPartition = (a, b, bef) => { if (applyReorderPartition(s(), a, b, bef)) cm(true); };
-    const reorderProject = (p, dp, tp, bef) => { if (applyReorderProject(s(), ord, gp(), nk, p, dp, tp, bef)) cm(true); };
-    const togglePartitionProjectsAll = (pid) => { if (applyTogglePartitionProjectsAll(s(), gp(), nk, pid)) cm(true); };
-    const ctl = createPartitionsDndController({
-      win: w, doc: d, getLang: gl, getState: s,
-      onAssign: as, onReorderPart: reorderPartition, onReorderProj: reorderProject, onTogglePartAll: togglePartitionProjectsAll, onToast: ts,
-    });
-    return {
-      a: (added) => { const r = ready && added.length > 0 && ctl.consumeAutoAssign(added); ready = true; return Boolean(r); },
-      s: (m) => sortProjectsByOrder(m, ord),
-      m: (listEl, rootEl) => { mountPartitionsRoot(listEl, rootEl); ctl.syncAfterRender(listEl, rootEl); },
-      e: ctl.destroy,
-      api: { reorderPartition, reorderProject, togglePartitionProjectsAll, armNewProjectForPartition: ctl.armNewProjectForPartition },
-    };
-  }
-
-  const api = {
-    STYLE_ID, DND_CSS, SUPPORTED_LOCALES, I18N, normalizeLang, t,
-    resolvePartitionsMountAnchor, mountPartitionsRoot, applyReorderPartition, applyReorderProject,
-    applyTogglePartitionProjectsAll, sortProjectsByOrder, createPartitionsDndController, attach,
+  return { syncAfterRender, armNewProjectForPartition, consumeAutoAssign, cancelDrag, destroy, getPendingAutoAssign: () => (pendingAutoAssign ? { ...pendingAutoAssign } : null) };
+}
+function attach(w, d, gl, s, gp, nk, cm, as, ts, oc) {
+  const ord = Object.create(null); let ready = false;
+  const reorderPartition = (a, b, bef) => { if (applyReorderPartition(s(), a, b, bef)) cm(true); };
+  const reorderProject = (p, dp, tp, bef) => { if (applyReorderProject(s(), ord, gp(), nk, p, dp, tp, bef)) cm(true); };
+  const togglePartitionProjectsAll = (pid) => { if (applyTogglePartitionProjectsAll(s(), gp(), nk, pid)) cm(true); };
+  const ctl = createPartitionsDndController({ win: w, doc: d, getLang: gl, getState: s, onAssign: as, onReorderPart: reorderPartition, onReorderProj: reorderProject, onTogglePartAll: togglePartitionProjectsAll, onToast: ts, onCollapseSync: oc });
+  return {
+    a: (added) => { const r = ready && added.length > 0 && ctl.consumeAutoAssign(added); ready = true; return Boolean(r); },
+    s: (m) => sortProjectsByOrder(m, ord),
+    c: (listEl, rootEl) => applyProjectsCollapseState(rootEl, isNativeProjectsCollapsed(listEl, d)),
+    m: (listEl, rootEl) => { mountPartitionsRoot(listEl, rootEl); ctl.syncAfterRender(listEl, rootEl); },
+    e: ctl.destroy,
+    api: { reorderPartition, reorderProject, togglePartitionProjectsAll, armNewProjectForPartition: ctl.armNewProjectForPartition },
   };
+}
+const api = { STYLE_ID, DND_CSS, SUPPORTED_LOCALES, I18N, normalizeLang, t, isNativeProjectsCollapsed, applyProjectsCollapseState, resolvePartitionsMountAnchor, mountPartitionsRoot, applyReorderPartition, applyReorderProject, applyTogglePartitionProjectsAll, sortProjectsByOrder, createPartitionsDndController, attach };
   G.__agPrismPartitionsDnd = api;
   if (typeof window !== 'undefined' && window && window !== G) window.__agPrismPartitionsDnd = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

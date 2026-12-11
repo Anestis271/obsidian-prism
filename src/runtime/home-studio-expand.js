@@ -13,15 +13,15 @@
   const EXPAND_I18N = Object.freeze(
     Object.fromEntries(
       [
-        'zh-CN|展开双栏视图|收起紧凑视图|实时配额|同步|详情|等待实时额度快照…|暂无活跃配额池|5h|周|{n} 个池',
-        'zh-TW|展開雙欄檢視|收起精簡檢視|即時配額|同步|詳情|等待即時額度快照…|暫無作用中配額池|5h|週|{n} 個池',
-        'en|Expand two-column view|Collapse to compact view|Live Quotas|Sync|Inspect|Waiting for live quota snapshot…|No active quota pools|5h|Wk|{n} pools',
-        'ja|2カラム表示に展開|コンパクト表示に戻す|リアルタイム枠|同期|詳細|ライブ残量を取得中…|有効な枠なし|5h|週|{n} 枠',
-        'ko|2열 대시보드 펼치기|간편 보기로 접기|실시간 할당량|동기화|자세히|실시간 할당량 대기 중…|활성 할당량 풀 없음|5h|주|{n}개 풀',
-        'es|Expandir vista en dos columnas|Contraer a vista compacta|Cuotas en vivo|Sincronizar|Detalle|Esperando cuota en vivo…|Sin cuotas activas|5h|Sem|{n} grupos',
-        'fr|Étendre en deux colonnes|Réduire en vue compacte|Quotas en direct|Sync|Détails|En attente du quota en direct…|Aucun quota actif|5h|Sem.|{n} pools',
-        'de|Zweispaltig erweitern|Kompaktansicht wiederherstellen|Live-Kontingent|Sync|Details|Warte auf Live-Kontingent…|Keine aktiven Pools|5h|Wo.|{n} Pools',
-        'tr|İki sütunlu görünümü genişlet|Kompakt görünüme daralt|Canlı Kotalar|Yenile|İncele|Canlı kota bekleniyor…|Etkin kota havuzu yok|5s|Hf.|{n} havuz',
+        'zh-CN|展开双栏视图|收起紧凑视图|额度|同步|详情|加载中…|暂无可用额度|5h|周|{n} 项',
+        'zh-TW|展開雙欄檢視|收起精簡檢視|額度|同步|詳情|載入中…|暫無可用額度|5h|週|{n} 項',
+        'en|Expand two-column view|Collapse to compact view|Quotas|Sync|Inspect|Loading…|No quotas available|5h|Wk|{n}',
+        'ja|2カラム表示に展開|コンパクト表示に戻す|残枠|同期|詳細|読み込み中…|利用可能な枠なし|5h|週|{n} 件',
+        'ko|2열 대시보드 펼치기|간편 보기로 접기|할당량|동기화|자세히|불러오는 중…|사용 가능한 할당량 없음|5h|주|{n}개',
+        'es|Expandir vista en dos columnas|Contraer a vista compacta|Cuotas|Sincronizar|Detalle|Cargando…|Sin cuotas disponibles|5h|Sem|{n}',
+        'fr|Étendre en deux colonnes|Réduire en vue compacte|Quotas|Sync|Détails|Chargement…|Aucun quota disponible|5h|Sem.|{n}',
+        'de|Zweispaltig erweitern|Kompaktansicht wiederherstellen|Kontingent|Sync|Details|Wird geladen…|Kein Kontingent verfügbar|5h|Wo.|{n}',
+        'tr|İki sütunlu görünümü genişlet|Kompakt görünüme daralt|Kota|Yenile|İncele|Yükleniyor…|Kullanılabilir kota yok|5s|Hf.|{n}',
       ].map((row) => {
         const [locale, expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount] = row.split('|');
         return [locale, Object.freeze({ expand, collapse, pools, sync, inspect, loading, empty, fiveHour, weekly, poolCount })];

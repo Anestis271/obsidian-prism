@@ -372,7 +372,7 @@ test('3. Per-turn footer bar: conditional [Turn Diff] only when files modified +
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(lsTurnDiffCalls, 1, 'Clicking [Turn Diff] on LS-backed turn must call getTurnDiff');
 
-  // Clicking [...] opens upward 16px menu with shareCard / exportMarkdown / btwTurn / slashCommands (0 TTS)
+  // Clicking [...] opens upward 16px menu with shareCard / exportMarkdown / btwTurn (0 slashCommands, 0 TTS)
   moreBtnB.click();
   const upMenu = doc.querySelector('[data-ag-turn-menu="1"]');
   assert.ok(upMenu, 'Clicking [...] must open upward turn menu');
@@ -380,7 +380,7 @@ test('3. Per-turn footer bar: conditional [Turn Diff] only when files modified +
   assert.equal(upMenu.getAttribute('data-ag-cs-prism-box'), '1');
   assert.equal(upMenu.getAttribute('data-ag-cs-prism-reflect'), 'bottom');
   const actionIds = upMenu.querySelectorAll('[data-ctx-action]').map((b) => b.getAttribute('data-ctx-action'));
-  assert.deepEqual(actionIds, ['shareCard', 'exportMarkdown', 'btwTurn', 'slashCommands']);
+  assert.deepEqual(actionIds, ['shareCard', 'exportMarkdown', 'btwTurn']);
 
   // Export Markdown writes cleaned Markdown to clipboard
   upMenu.querySelector('[data-ctx-action="exportMarkdown"]').click();

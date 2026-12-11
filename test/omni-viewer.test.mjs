@@ -743,7 +743,7 @@ test('Engine 1 (Video & Audio): frame stepping, A-B loop, PNG frame capture, mar
   });
   await videoEnv.settle();
 
-  assert.equal(videoEnv.badgeEl.textContent, 'VIDEO');
+  assert.equal(videoEnv.badgeEl.textContent, '');
   const videoEl = videoEnv.stageEl.querySelector('video');
   assert.ok(videoEl, 'video element should be mounted');
   assert.match(videoEl.src, /\/stream\?token=tok1&path=%2Fmedia%2Fdemo\.mp4/);
@@ -810,7 +810,7 @@ test('Engine 1 (Video & Audio): frame stepping, A-B loop, PNG frame capture, mar
   await audioEnv.settle();
   audioEnv.flushRaf(1);
 
-  assert.equal(audioEnv.badgeEl.textContent, 'AUDIO');
+  assert.equal(audioEnv.badgeEl.textContent, '');
   const audioEl = audioEnv.stageEl.querySelector('audio');
   const waveCanvas = audioEnv.stageEl.querySelector('.wb-wave-canvas');
   assert.ok(audioEl && waveCanvas, 'audio element and waveform canvas must mount');
@@ -1127,7 +1127,7 @@ test('Bitmap Image pan-zoom, JSONL grid mounting & 5-locale + host theme-change 
   await imgEnv.settle();
   imgEnv.flushRaf(2);
 
-  assert.equal(imgEnv.badgeEl.textContent, 'IMAGE');
+  assert.equal(imgEnv.badgeEl.textContent, '');
   assert.match(imgEnv.pillsEl.textContent, /1024×512/);
   const hudEl = imgEnv.stageEl.querySelector('.wb-float-hud');
   const hudBtns = hudEl.querySelectorAll('button');
@@ -1155,7 +1155,7 @@ test('Bitmap Image pan-zoom, JSONL grid mounting & 5-locale + host theme-change 
     rawContent: '{"id":1,"msg":"init"}\n{"id":2,"msg":"ready"}\n',
   });
   await imgEnv.settle();
-  assert.equal(imgEnv.badgeEl.textContent, 'TABLE');
+  assert.equal(imgEnv.badgeEl.textContent, '');
   assert.match(imgEnv.stageEl.textContent, /ready/);
   assert.ok(
     imgEnv.toolsEl.querySelectorAll('button').some((b) => b.textContent === '純文字'),
@@ -1334,7 +1334,9 @@ test('Security & resilience regressions: opaque HTML sandbox, foreignObject/SMIL
   const svg1 = '<svg viewBox="0 0 280 90"><rect width="280" height="90"/></svg>';
   const svg2 = '<svg viewBox="0 0 640 360"><circle cx="50" cy="50" r="40"/></svg>';
   const tabHtml = renderWorkbenchHtml({ kind: 'mermaid', name: 'Sequence Flow' });
-  assert.match(tabHtml, /<title>Sequence Flow · Prism Omni<\/title>/);
+  assert.match(tabHtml, /<title>Sequence Flow<\/title>/);
+  assert.equal(tabHtml.includes('wb-kind-badge'), false, 'Topbar must not render #wb-kind-badge');
+  assert.equal(tabHtml.includes('Prism Omni'), false, 'Title must not include Prism Omni suffix');
   assert.equal(/Antigravity/i.test(tabHtml), false, 'Workbench HTML must never include host title keyword Antigravity');
 
   const tabEnv = bootRenderedWorkbenchInVm(tabHtml, {
@@ -1343,8 +1345,9 @@ test('Security & resilience regressions: opaque HTML sandbox, foreignObject/SMIL
   });
   await tabEnv.settle();
   tabEnv.flushRaf(2);
-  assert.equal(tabEnv.doc.title, 'Sequence Flow · Prism Omni');
+  assert.equal(tabEnv.doc.title, 'Sequence Flow');
   assert.match(tabEnv.pillsEl.textContent, /280×90/);
+  assert.equal(tabEnv.pillsEl.textContent.includes('viewBox'), false, 'SVG pills must omit viewBox');
   assert.equal(tabEnv.parentMessages.length, 0, 'top-level Browser Tab must not postMessage to itself');
 
   // Dynamic #raw=... hashchange updates Mermaid canvas in-place without full reload
@@ -1352,7 +1355,7 @@ test('Security & resilience regressions: opaque HTML sandbox, foreignObject/SMIL
   tabEnv.win.dispatchWindowEvent('hashchange');
   await tabEnv.settle();
   tabEnv.flushRaf(2);
-  assert.equal(tabEnv.doc.title, 'Updated Flow · Prism Omni');
+  assert.equal(tabEnv.doc.title, 'Updated Flow');
   assert.match(tabEnv.pillsEl.textContent, /640×360/);
 
   // 7. style.css preserves transparent browser-hole cutout for host native wcvBrowser

@@ -586,7 +586,7 @@ test('W5-2: v2.35.2 React Fiber patch extraction (CortexStepGeneric edit_file/wr
     assert.equal(client.toggleInlineDiffPreview(normBadge, { noAnim: true }), true);
     await new Promise((r) => setTimeout(r, 20));
     const cumNote = cumRow.nextElementSibling?.querySelector('.ag-cs-inline-diff-note');
-    assert.ok(cumNote && cumNote.textContent.includes('(+85 -85)'), 'cumulativeDiff git-diff must show honest single-line notice with (+a -d)');
+    assert.ok(cumNote && cumNote.textContent.includes('+85 -85'), 'cumulativeDiff git-diff must show concise +a -d notice');
     assert.equal(cumRow.nextElementSibling?.querySelector('.ag-cs-inline-diff-bar'), null, 'Must never restore .ag-cs-inline-diff-bar');
     assert.equal(normRow.nextElementSibling?.querySelector('.ag-cs-inline-diff-note'), null, 'Normal git-diff must not show cumulative notice');
   } finally {

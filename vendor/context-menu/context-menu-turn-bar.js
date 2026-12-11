@@ -18,8 +18,6 @@
     share: ['M4 12v7a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-7', 'M16 6l-4-4-4 4', 'M12 2v13'],
     md: ['M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z', 'M14 2v6h6', 'M8 13h8', 'M8 17h5'],
     btw: ['M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z'],
-    slash: ['M7 20l10-16'],
-    chevRight: ['M9 18l6-6-6-6'],
   };
 
   const isFn = (v) => typeof v === 'function';
@@ -107,10 +105,9 @@
     const tr = (k, v) => (i18n?.t ? i18n.t(getLang(), k, v) : k);
     const onToast = isFn(opts.onToast) ? opts.onToast : () => {};
     const triggerBtw = isFn(opts.triggerBtw) ? opts.triggerBtw : (txt) => win?.__agPrismContextMenu?.triggerBtw?.(txt);
-    const triggerSlash = isFn(opts.triggerSlash) ? opts.triggerSlash : (cmd) => win?.__agPrismContextMenu?.triggerSlashCommand?.(cmd, '');
 
     let dead = false, observer = null, syncTimer = 0, syncRaf = 0;
-    let activeMenu = null, activeSubmenu = null, activeTrigger = null, menuUnsubs = [];
+    let activeMenu = null, activeTrigger = null, menuUnsubs = [];
 
     const mk = (tag, cls, txt) => {
       const el = doc.createElement(tag);
@@ -131,13 +128,7 @@
       return p;
     }
 
-    function closeSubmenu() {
-      try { activeSubmenu?.remove?.(); } catch {}
-      activeSubmenu = null;
-    }
-
     function closeMenu() {
-      closeSubmenu();
       while (menuUnsubs.length) try { menuUnsubs.pop()(); } catch {}
       try { activeMenu?.remove?.(); } catch {}
       activeMenu = null;
@@ -169,50 +160,14 @@
       menu.setAttribute('data-ag-cs-prism-reflect', 'bottom');
       menu.tabIndex = -1;
 
-      const addRow = (id, iconName, label, onClick, subItems) => {
+      const addRow = (id, iconName, label, onClick) => {
         const btn = mk('button', 'ag-cs-ctx-item');
         btn.type = 'button';
         btn.setAttribute('role', 'menuitem');
         btn.setAttribute('data-ctx-action', id);
         btn.appendChild(mkSvg(doc, iconName, 15));
         btn.appendChild(mk('span', 'ag-cs-ctx-lbl', label));
-        if (subItems?.length) {
-          const ch = mkSvg(doc, 'chevRight', 13);
-          ch.setAttribute('class', 'ag-cs-ctx-chev');
-          btn.appendChild(ch);
-          const openSub = () => {
-            closeSubmenu();
-            const sub = markOwned(mk('div', 'ag-cs-ctx-submenu'));
-            sub.setAttribute('role', 'menu');
-            sub.setAttribute('data-ag-prism-ctx-menu', '1');
-            sub.setAttribute('data-ag-cs-prism-box', '1');
-            sub.setAttribute('data-ag-cs-prism-reflect', 'bottom');
-            for (const s of subItems) {
-              const sb = mk('button', 'ag-cs-ctx-item');
-              sb.type = 'button'; sb.setAttribute('role', 'menuitem'); sb.setAttribute('data-ctx-action', s.id);
-              sb.appendChild(mk('span', 'ag-cs-ctx-lbl', s.label));
-              sb.addEventListener('click', (ev) => { stopEv(ev); closeMenu(); s.run(); });
-              sub.appendChild(sb);
-            }
-            portal.appendChild(sub);
-            const mr = menu.getBoundingClientRect?.() || { right: 320, left: 80, top: 200 };
-            const br = btn.getBoundingClientRect?.() || { top: mr.top };
-            const vw = Number(win?.innerWidth) || 1280, vh = Number(win?.innerHeight) || 800;
-            const sw = sub.getBoundingClientRect?.()?.width || 210, sh = sub.getBoundingClientRect?.()?.height || 136;
-            const mLeft = parseFloat(menu.style?.left); const mW = menu.offsetWidth || mr.width || 228;
-            const anchorLeft = Number.isFinite(mLeft) ? mLeft : mr.left;
-            const anchorRight = Number.isFinite(mLeft) ? mLeft + mW : mr.right;
-            const left = (anchorRight + 6 + sw <= vw - 8) ? anchorRight + 6 : Math.max(8, anchorLeft - sw - 6);
-            const top = Math.max(8, Math.min(br.top - 4, vh - sh - 8));
-            if (sub.style) { sub.style.left = Math.round(left) + 'px'; sub.style.top = Math.round(top) + 'px'; }
-            activeSubmenu = sub;
-          };
-          btn.addEventListener('mouseenter', openSub);
-          btn.addEventListener('click', (ev) => { stopEv(ev); openSub(); });
-        } else {
-          btn.addEventListener('mouseenter', closeSubmenu);
-          btn.addEventListener('click', (ev) => { stopEv(ev); closeMenu(); onClick(); });
-        }
+        btn.addEventListener('click', (ev) => { stopEv(ev); closeMenu(); onClick(); });
         menu.appendChild(btn);
       };
 
@@ -227,11 +182,6 @@
         catch { onToast(tr('copyFailedToast'), 'warn'); }
       });
       addRow('btwTurn', 'btw', tr('btwTurn'), () => { triggerBtw(curTurn?.text?.slice(0, 1200) || ''); });
-      addRow('slashCommands', 'slash', tr('slashCommands'), null, [
-        { id: 'compact', label: tr('cmdCompact'), run: () => triggerSlash('/compact') },
-        { id: 'learn', label: tr('cmdLearn'), run: () => triggerSlash('/learn') },
-        { id: 'grill-me', label: tr('cmdGrillMe'), run: () => triggerSlash('/grill-me') },
-      ]);
 
       portal.appendChild(menu);
       const ar = triggerBtn.getBoundingClientRect?.() || { left: 120, top: 400, right: 146, bottom: 426 };
@@ -250,7 +200,7 @@
 
       const onDown = (ev) => {
         const t = ev?.target;
-        if (t && (activeMenu?.contains?.(t) || activeSubmenu?.contains?.(t) || triggerBtn.contains?.(t))) return;
+        if (t && (activeMenu?.contains?.(t) || triggerBtn.contains?.(t))) return;
         closeMenu();
       };
       const onKey = (ev) => { if (ev?.key === 'Escape') { stopEv(ev); closeMenu(); } };

@@ -658,17 +658,17 @@ test('7. Dual-mode curated menu (plain vs selection), no banned commands, SVG ic
   assertNoTranslateAttrs(plainEl, 'plain context menu');
   assert.equal(plainEl.getAttribute('role'), 'menu');
   assert.equal(plainEl.getAttribute('data-ag-cs-ctx-mode'), 'plain');
-  assert.deepEqual(ctl.getState().actions, ['btw', 'compact', 'learn', 'grill-me']);
+  assert.deepEqual(ctl.getState().actions, ['btw']);
   assert.equal(plainEl.querySelector('[data-ctx-quote="1"]'), null);
   assert.ok(plainEl.querySelector('[data-ctx-action="btw"]'));
-  assert.ok(plainEl.querySelectorAll('svg').length >= 4);
+  assert.ok(plainEl.querySelectorAll('svg').length >= 1);
 
-  // Selection mode (M4 puts copy in quick rail + <=5 curated items)
+  // Selection mode (M4 puts copy in quick rail, zero private slash commands)
   const longSel = 'A'.repeat(70);
   const selEl = ctl.openAt(150, 150, { selectedText: longSel });
   assertNoTranslateAttrs(selEl, 'selection context menu');
   assert.equal(selEl.getAttribute('data-ag-cs-ctx-mode'), 'selection');
-  assert.deepEqual(ctl.getState().actions, ['btw', 'plan', 'compact', 'learn', 'grill-me']);
+  assert.deepEqual(ctl.getState().actions, ['btw']);
   const menuText = selEl.textContent;
   for (const banned of ['/schedule', '/goal', '/teamwork', '/browser', '/boost']) {
     assert.equal(menuText.includes(banned), false, `menu must never expose ${banned}`);
@@ -760,7 +760,7 @@ test('9. Viewport edge overflow clamping, keyboard navigation, and auto-dismiss 
   sendKey('ArrowDown');
   assert.equal(ctl.getState().activeIndex, 0); // btw
   sendKey('End');
-  assert.equal(ctl.getState().activeIndex, 3); // grill-me
+  assert.equal(ctl.getState().activeIndex, 0); // btw
   sendKey('Home');
   assert.equal(ctl.getState().activeIndex, 0); // btw
   sendKey('Enter');
@@ -1249,10 +1249,11 @@ test('16. Round 2: getCascadeId ancestor fallback and triggerBtw quote polling w
   assert.equal(res.cascadeId, 'cid-from-ancestor');
   assert.ok(dispatched.some((a) => a.type === 'sideQuestion/enqueueDraftSideQuestionQuote'));
 
-  // Flush initial rAF poll, then wait for 40ms poll tick so side-question-panel editor gets quoted fallback text cleanly
+  // Flush initial rAF poll, then wait for 40ms poll tick: MUST focus editor ONLY and NEVER overwrite native quote pill with '> text'
   env.flushRafs();
   await new Promise((r) => setTimeout(r, 80));
-  assert.match(writtenText, /^> Quote line A\n> Quote line B\n\n$/);
+  assert.equal(writtenText, '', 'M4 /btw poll() must NOT inject > markdown after Redux enqueueDraftSideQuestionQuote succeeds');
+  assert.equal(env.getActiveFocus()?.getAttribute?.('data-lexical-editor'), 'true', 'side-question editor must still receive focus');
   ctl.destroy();
 });
 
@@ -1309,6 +1310,7 @@ test('17. Round 3: /btw pushes ?tab=side_question__draft + popstate, prioritizes
 
   env.flushRafs();
   await new Promise((r) => setTimeout(r, 80));
-  assert.match(appended[0] || '', /^> \[Architecture Spec\]\n> Important rule\n\n$/);
+  assert.equal(appended.length, 0, 'M4 /btw must rely on native sideQuestion/enqueueDraftSideQuestionQuote pill without writing > markdown');
+  assert.equal(env.getActiveFocus()?.getAttribute?.('data-lexical-editor'), 'true');
   ctl.destroy();
 });

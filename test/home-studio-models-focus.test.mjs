@@ -234,10 +234,11 @@ test('1. home-studio-models-chart hygiene: <=450 lines, <=40KB, 0 BOM/CRLF/inner
   for (const l of locales) {
     const row = modelsChart.MODELS_CHART_I18N[l];
     assert.ok(row, `Missing locale ${l}`);
-    for (const k of ['focusLabel', 'resetAll', 'clickHint']) {
+    for (const k of ['focusLabel', 'resetAll']) {
       assert.ok(typeof row[k] === 'string' && row[k].length > 0, `Missing ${l}.${k}`);
       if (nonCjk.has(l)) assert.equal(hanRe.test(row[k]), false, `${l}.${k} must have 0 CJK: ${row[k]}`);
     }
+    assert.equal(row.clickHint, undefined, `Removed tutorial clickHint must not exist in ${l}`);
   }
   assert.equal(modelsChart.normalizeChartLang('yue'), 'zh-CN');
   assert.equal(modelsChart.normalizeChartLang('zh-HK'), 'zh-TW');

@@ -346,8 +346,7 @@
         return { focusAnchor: null };
       }
       let notice = '';
-      if (metaMode === 'snapshot') notice = tr('snapshotNotice');
-      else if (metaMode === 'git-diff' && totalStats?.cumulativeDiff === true) notice = tr('cumulativeNotice', { a: Number(totalStats.additions) || 0, d: Number(totalStats.deletions) || 0 });
+      if (metaMode === 'git-diff' && totalStats?.cumulativeDiff === true) notice = tr('cumulativeNotice', { a: Number(totalStats.additions) || 0, d: Number(totalStats.deletions) || 0 });
       if (notice && cardEl) {
         const nt = mk('div', P + 'note', notice);
         if (bodyWrap && bodyWrap.parentNode === cardEl && isFn(cardEl.insertBefore)) cardEl.insertBefore(nt, bodyWrap); else cardEl.appendChild(nt);

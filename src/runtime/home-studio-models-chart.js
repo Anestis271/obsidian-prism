@@ -32,17 +32,17 @@
     '.ag-cs-home-focus-reset{appearance:none;flex:none;height:22px;padding:0 8px;border-radius:5px;border:1px solid var(--_kb);background:var(--_tb);color:var(--_a);font-family:inherit;font-size:11px;font-weight:500;cursor:pointer}.ag-cs-home-focus-reset:hover{background:var(--ag-cs-hover-wash)}';
 
   const MODELS_CHART_I18N = Object.freeze({
-    'zh-CN': { focusLabel: '聚焦模型', resetAll: '恢复全览', clickHint: '点击柱段、趋势点或模型行可聚焦高亮，ESC 恢复全览' },
-    'zh-TW': { focusLabel: '聚焦模型', resetAll: '恢復全覽', clickHint: '點擊柱段、趨勢點或模型列可聚焦高亮，ESC 恢復全覽' },
-    en: { focusLabel: 'Focused', resetAll: 'Reset View', clickHint: 'Click any bar segment, dot, or model row to focus · ESC resets' },
-    ja: { focusLabel: 'フォーカス中', resetAll: '全体に戻す', clickHint: '棒グラフ・点・モデル行をクリックして強調表示 · ESC で解除' },
-    ko: { focusLabel: '포커스', resetAll: '전체 보기', clickHint: '막대, 점 또는 모델 행을 클릭해 강조 · ESC 초기화' },
-    es: { focusLabel: 'Enfocado', resetAll: 'Ver todo', clickHint: 'Haz clic en un segmento, punto o modelo para enfocar · ESC restaura' },
-    fr: { focusLabel: 'Ciblé', resetAll: 'Tout afficher', clickHint: 'Cliquez sur un segment, point ou modèle pour cibler · Échap réinitialise' },
-    de: { focusLabel: 'Fokussiert', resetAll: 'Alle zeigen', clickHint: 'Balken, Punkt oder Modellzeile anklicken · ESC setzt zurück' },
-    tr: { focusLabel: 'Odak', resetAll: 'Tümünü göster', clickHint: 'Odaklamak için dilime, noktaya veya satıra tıklayın · ESC sıfırlar' },
-    vi: { focusLabel: 'Tập trung', resetAll: 'Xem tất cả', clickHint: 'Nhấn vào cột, điểm hoặc dòng mô hình để nổi bật · ESC đặt lại' },
-    'pt-BR': { focusLabel: 'Em foco', resetAll: 'Ver tudo', clickHint: 'Clique no segmento, ponto ou modelo para focar · ESC restaura' },
+    'zh-CN': { focusLabel: '聚焦模型', resetAll: '恢复全览' },
+    'zh-TW': { focusLabel: '聚焦模型', resetAll: '恢復全覽' },
+    en: { focusLabel: 'Focused', resetAll: 'Reset View' },
+    ja: { focusLabel: 'フォーカス中', resetAll: '全体に戻す' },
+    ko: { focusLabel: '포커스', resetAll: '전체 보기' },
+    es: { focusLabel: 'Enfocado', resetAll: 'Ver todo' },
+    fr: { focusLabel: 'Ciblé', resetAll: 'Tout afficher' },
+    de: { focusLabel: 'Fokussiert', resetAll: 'Alle zeigen' },
+    tr: { focusLabel: 'Odak', resetAll: 'Tümünü göster' },
+    vi: { focusLabel: 'Tập trung', resetAll: 'Xem tất cả' },
+    'pt-BR': { focusLabel: 'Em foco', resetAll: 'Ver tudo' },
   });
 
   const normalizeChartLang = (lang) => {
@@ -222,8 +222,6 @@
     }, { 'data-ag-hs-focus-reset': '1' });
     ap(focusBar, focusInfo, resetBtn);
     focusBar.hidden = !activeFocus;
-    const hintEl = dv(HC + 'focus-hint', strings.clickHint, { 'data-ag-hs-focus-hint': '1' });
-    hintEl.hidden = Boolean(activeFocus);
 
     const updateFocusUi = (nextId) => {
       activeFocus = nextId && uniqueIds.has(nextId) ? nextId : '';
@@ -240,7 +238,6 @@
         focusText.textContent = `${strings.focusLabel}: ${activeFocus}${rec ? ` (${fmtTok(rec.tokens)}${pct ? ' · ' + pct : ''})` : ''}`;
       }
       focusBar.hidden = !activeFocus;
-      hintEl.hidden = Boolean(activeFocus);
 
       if (trendLineEl && trendAreaEl && columns.length && chartTop > 0) {
         const series = activeFocus
@@ -373,7 +370,7 @@
       });
     }
 
-    ap(wrap, focusBar, hintEl);
+    ap(wrap, focusBar);
 
     const rowCap = usageCore.HOME_MODEL_ROWS;
     const shown = modelsExpanded ? models : models.slice(0, rowCap);

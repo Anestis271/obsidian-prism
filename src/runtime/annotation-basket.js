@@ -6,7 +6,7 @@
   if (!G) return;
 
   const VERSION = 1;
-  const REV = 4;
+  const REV = 5;
   const STYLE_ID = 'ag-prism-annotation-basket-css';
   const PORTAL_ID = 'ag-prism-overlay-portal';
   const EVENT_NAME = 'ag-prism:annotations-change';
@@ -25,68 +25,68 @@
 
   const BASKET_I18N = Object.freeze({
     'zh-CN': {
-      title: '{n} 条批注', fillBtn: '填入输入框', sendBtn: '立即发送返工', clearAll: '清空全部',
-      remove: '移除', expand: '展开批注篮', collapse: '收起批注篮',
+      title: '{n} 条修改', fillBtn: '填入输入框', sendBtn: '发送修改', clearAll: '清空全部',
+      remove: '移除', expand: '展开修改清单', collapse: '收起修改清单',
       promptHeader: '请按以下 {n} 处批注修改：', pinHeader: '按截图编号修改：', kindVisual: '画面选区', kindDiff: '代码行',
       writtenMainHidden: '已写入主会话输入框，可切回主会话查看',
     },
     'zh-TW': {
-      title: '{n} 條批註', fillBtn: '填入輸入框', sendBtn: '立即送出返工', clearAll: '清空全部',
-      remove: '移除', expand: '展開批註籃', collapse: '收合批註籃',
+      title: '{n} 條修改', fillBtn: '填入輸入框', sendBtn: '送出修改', clearAll: '清空全部',
+      remove: '移除', expand: '展開修改清單', collapse: '收合修改清單',
       promptHeader: '請依以下 {n} 處批註修改：', pinHeader: '依截圖編號修改：', kindVisual: '畫面選區', kindDiff: '程式碼行',
       writtenMainHidden: '已寫入主會話輸入框，可切回主會話檢視',
     },
     en: {
-      title: '{n} annotations', fillBtn: 'Fill composer', sendBtn: 'Send rework now', clearAll: 'Clear all',
-      remove: 'Remove', expand: 'Expand basket', collapse: 'Collapse basket',
+      title: '{n} changes', fillBtn: 'Fill composer', sendBtn: 'Send changes', clearAll: 'Clear all',
+      remove: 'Remove', expand: 'Expand change list', collapse: 'Collapse change list',
       promptHeader: 'Please revise according to these {n} annotations:', pinHeader: 'Revise by screenshot numbers:', kindVisual: 'Visual region', kindDiff: 'Code line',
       writtenMainHidden: 'Inserted into main chat composer; switch back to view',
     },
     ja: {
-      title: '注釈 {n} 件', fillBtn: '入力欄に挿入', sendBtn: '今すぐ修正送信', clearAll: 'すべて削除',
-      remove: '削除', expand: '注釈を開く', collapse: '注釈を閉じる',
+      title: '修正 {n} 件', fillBtn: '入力欄に挿入', sendBtn: '修正を送信', clearAll: 'すべて削除',
+      remove: '削除', expand: '変更リストを開く', collapse: '変更リストを閉じる',
       promptHeader: '以下の {n} 件の注釈に従って修正してください:', pinHeader: 'スクリーンショット番号に従って修正:', kindVisual: '画面領域', kindDiff: 'コード行',
       writtenMainHidden: 'メイン会話の入力欄に挿入しました。戻って確認できます',
     },
     ko: {
-      title: '주석 {n}개', fillBtn: '입력창에 채우기', sendBtn: '즉시 수정 전송', clearAll: '모두 지우기',
-      remove: '제거', expand: '주석 펼치기', collapse: '주석 접기',
+      title: '수정 {n}개', fillBtn: '입력창에 채우기', sendBtn: '수정 전송', clearAll: '모두 지우기',
+      remove: '제거', expand: '수정 목록 펼치기', collapse: '수정 목록 접기',
       promptHeader: '아래 {n}개 주석에 따라 수정해 주세요:', pinHeader: '스크린샷 번호에 따라 수정:', kindVisual: '화면 영역', kindDiff: '코드 줄',
       writtenMainHidden: '메인 대화 입력창에 채웠습니다. 돌아가서 확인하세요',
     },
     es: {
-      title: '{n} anotaciones', fillBtn: 'Rellenar editor', sendBtn: 'Enviar correccion', clearAll: 'Limpiar todo',
-      remove: 'Quitar', expand: 'Expandir bandeja', collapse: 'Contraer bandeja',
+      title: '{n} cambios', fillBtn: 'Rellenar editor', sendBtn: 'Enviar cambios', clearAll: 'Limpiar todo',
+      remove: 'Quitar', expand: 'Abrir lista', collapse: 'Cerrar lista',
       promptHeader: 'Revisa segun estas {n} anotaciones:', pinHeader: 'Revisar segun los numeros de captura:', kindVisual: 'Region visual', kindDiff: 'Linea de codigo',
       writtenMainHidden: 'Insertado en el chat principal; vuelve para verlo',
     },
     fr: {
-      title: '{n} annotations', fillBtn: 'Inserer dans le champ', sendBtn: 'Envoyer maintenant', clearAll: 'Tout effacer',
-      remove: 'Retirer', expand: 'Ouvrir le panier', collapse: 'Replier le panier',
+      title: '{n} retouches', fillBtn: 'Inserer dans le champ', sendBtn: 'Envoyer', clearAll: 'Tout effacer',
+      remove: 'Retirer', expand: 'Ouvrir la liste', collapse: 'Replier la liste',
       promptHeader: 'Veuillez corriger selon ces {n} annotations :', pinHeader: 'Modifier selon les numeros de capture :', kindVisual: 'Zone visuelle', kindDiff: 'Ligne de code',
       writtenMainHidden: 'Insere dans la conversation principale ; revenez pour voir',
     },
     de: {
-      title: '{n} Anmerkungen', fillBtn: 'In Eingabe fuellen', sendBtn: 'Sofort senden', clearAll: 'Alle loeschen',
-      remove: 'Entfernen', expand: 'Korb ausklappen', collapse: 'Korb einklappen',
+      title: '{n} Aenderungen', fillBtn: 'In Eingabe fuellen', sendBtn: 'Senden', clearAll: 'Alle loeschen',
+      remove: 'Entfernen', expand: 'Liste ausklappen', collapse: 'Liste einklappen',
       promptHeader: 'Bitte gemaess diesen {n} Anmerkungen ueberarbeiten:', pinHeader: 'Nach Screenshot-Nummern ueberarbeiten:', kindVisual: 'Bildbereich', kindDiff: 'Codezeile',
       writtenMainHidden: 'In Hauptchat-Eingabe eingefuegt; zum Ansehen zurueckwechseln',
     },
     tr: {
-      title: '{n} not', fillBtn: 'Giris kutusuna yaz', sendBtn: 'Hemen gonder', clearAll: 'Tumunu temizle',
-      remove: 'Kaldir', expand: 'Sepeti genislet', collapse: 'Sepeti daralt',
+      title: '{n} degisiklik', fillBtn: 'Giris kutusuna yaz', sendBtn: 'Gonder', clearAll: 'Tumunu temizle',
+      remove: 'Kaldir', expand: 'Listeyi genislet', collapse: 'Listeyi daralt',
       promptHeader: 'Lutfen asagidaki {n} nota gore duzenleyin:', pinHeader: 'Ekran goruntusu numaralarina gore duzenle:', kindVisual: 'Gorsel alan', kindDiff: 'Kod satiri',
       writtenMainHidden: 'Ana sohbet kutusuna yazildi; gormek icin geri donun',
     },
     vi: {
-      title: '{n} ghi chu', fillBtn: 'Dien vao o nhap', sendBtn: 'Gui sua ngay', clearAll: 'Xoa tat ca',
-      remove: 'Xoa', expand: 'Mo rong gio', collapse: 'Thu gon gio',
+      title: '{n} chinh sua', fillBtn: 'Dien vao o nhap', sendBtn: 'Gui sua', clearAll: 'Xoa tat ca',
+      remove: 'Xoa', expand: 'Mo danh sach', collapse: 'Thu gon danh sach',
       promptHeader: 'Vui long sua theo {n} ghi chu sau:', pinHeader: 'Sua theo so thu tu anh chup:', kindVisual: 'Vung hinh anh', kindDiff: 'Dong ma',
       writtenMainHidden: 'Da dien vao khung chinh; hay quay lai cuoc tro chuyen chinh',
     },
     'pt-BR': {
-      title: '{n} anotacoes', fillBtn: 'Preencher entrada', sendBtn: 'Enviar ajuste agora', clearAll: 'Limpar tudo',
-      remove: 'Remover', expand: 'Expandir cesta', collapse: 'Recolher cesta',
+      title: '{n} alteracoes', fillBtn: 'Preencher entrada', sendBtn: 'Enviar alteracoes', clearAll: 'Limpar tudo',
+      remove: 'Remover', expand: 'Abrir lista', collapse: 'Recolher lista',
       promptHeader: 'Revise conforme estas {n} anotacoes:', pinHeader: 'Revisar pelos numeros da captura:', kindVisual: 'Regiao visual', kindDiff: 'Linha de codigo',
       writtenMainHidden: 'Inserido no chat principal; volte para visualizar',
     },

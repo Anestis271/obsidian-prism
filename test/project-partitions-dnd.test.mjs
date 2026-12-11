@@ -567,3 +567,61 @@ test('S1 controller integration: #322 new-project auto-assign in partition + 1-c
   assert.equal(doc.querySelector('.ag-pp-sec-expall'), null);
   assert.equal(doc.getElementById(dndMod.STYLE_ID), null);
 });
+
+test('S1 native Projects collapse: data-collapsed="true" or aria-expanded="false" hides .ag-prism-partitions-root & zeroes --ag-pp-shift-y', () => {
+  const { doc, win } = createMiniDom();
+  const listEl = doc.createElement('div');
+  listEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  const canvas = doc.createElement('div');
+  canvas.style.setProperty = function (k, v) { this[k] = String(v); };
+  canvas.style.removeProperty = function (k) { delete this[k]; };
+
+  const projHdrWrap = doc.createElement('div');
+  projHdrWrap.setAttribute('data-sidebar-section-drop-id', 'main-section-header');
+  projHdrWrap.setAttribute('style', 'transform: translateY(37px)');
+  projHdrWrap.offsetHeight = 23;
+  const projHdr = doc.createElement('div');
+  projHdr.setAttribute('data-testid', 'section-header');
+  projHdr.setAttribute('data-section-id', 'main-section-header');
+  projHdr.setAttribute('data-collapsed', 'false');
+  const toggleBtn = doc.createElement('button');
+  toggleBtn.setAttribute('aria-expanded', 'true');
+  projHdr.appendChild(toggleBtn);
+  projHdrWrap.appendChild(projHdr);
+
+  const rowAfter = doc.createElement('div');
+  rowAfter.setAttribute('style', 'transform: translateY(80px)');
+  canvas.appendChild(projHdrWrap);
+  canvas.appendChild(rowAfter);
+  listEl.appendChild(canvas);
+  doc.body.appendChild(listEl);
+
+  const rootEl = doc.createElement('div');
+  rootEl.className = 'ag-prism-partitions-root';
+  rootEl.offsetHeight = 96;
+
+  let syncCalls = 0;
+  const dnd = dndMod.attach(win, doc, () => 'zh-CN', () => ({ partitions: [{ id: 'p1', name: 'Work' }], expandedProjects: {} }), () => [], (x) => x, () => {}, () => {}, () => {}, () => { syncCalls++; });
+  dnd.m(listEl, rootEl);
+  assert.equal(rootEl.hidden, false);
+  assert.equal(canvas.style['--ag-pp-shift-y'], '100px');
+
+  // Collapse via data-collapsed="true" + aria-expanded="false"
+  projHdr.setAttribute('data-collapsed', 'true');
+  toggleBtn.setAttribute('aria-expanded', 'false');
+  dnd.m(listEl, rootEl);
+  assert.equal(rootEl.hidden, true);
+  assert.equal(rootEl.style.display, 'none');
+  assert.equal(rootEl.getAttribute('data-ag-projects-collapsed'), '1');
+  assert.equal(canvas.style['--ag-pp-shift-y'], '0px');
+
+  // Re-expand restores visibility & shift
+  projHdr.setAttribute('data-collapsed', 'false');
+  toggleBtn.setAttribute('aria-expanded', 'true');
+  dnd.m(listEl, rootEl);
+  assert.equal(rootEl.hidden, false);
+  assert.equal(rootEl.style.display, '');
+  assert.equal(canvas.style['--ag-pp-shift-y'], '100px');
+  assert.equal(syncCalls >= 0, true);
+  dnd.e();
+});

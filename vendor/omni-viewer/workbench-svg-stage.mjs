@@ -265,7 +265,7 @@ export function createWorkbenchSvgStage({
 
     const metaLabel = `${natW}×${natH}` + (state.meta?.size ? ` · ${formatBytes(state.meta.size)}` : '');
     hud.append(dotGroup, hudZoom, el('span', 'wb-hud-meta', metaLabel));
-    setMetaPills([`${natW}×${natH}`, viewBoxStr ? `viewBox ${viewBoxStr}` : '', state.meta?.size ? formatBytes(state.meta.size) : '']);
+    setMetaPills([`${natW}×${natH}`, state.meta?.size ? formatBytes(state.meta.size) : '']);
 
     const onWheel = (ev) => {
       ev.preventDefault();

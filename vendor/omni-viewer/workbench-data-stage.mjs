@@ -245,7 +245,7 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes, o
           toggle.type = 'button';
           rowHead.appendChild(toggle);
           if (label !== '') rowHead.appendChild(el('span', 'wb-dt-key', `${label}:`));
-          rowHead.appendChild(el('span', 'wb-dt-badge', isArr ? `Array(${keys.length})` : `Object(${keys.length})`));
+          rowHead.appendChild(el('span', 'wb-dt-badge', isArr ? `[${keys.length}]` : `{${keys.length}}`));
           rowHead.appendChild(mkPathBtn(jsonPath));
           rowWrap.appendChild(rowHead);
           const kidsBox = el('div', 'wb-dt-kids');
@@ -307,7 +307,6 @@ export function createWorkbenchDataStage({ el, tr, copyPlainText, formatBytes, o
     renderTree();
     setMode(viewMode);
     const pills = [parsed.format];
-    if (parsed.ok) pills.push(`${countNodes(parsed.data)} nodes`);
     if (state.meta?.size) pills.push(formatBytes(state.meta.size));
     setMetaPills(pills);
     stageEl.append(treeWrap, sourcePane);

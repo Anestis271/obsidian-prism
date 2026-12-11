@@ -523,7 +523,7 @@ export function createWorkbenchMdStage({ el, tr, copyPlainText, showToast, forma
     let ro = null;
     if (typeof ResizeObserver === 'function') try { ro = new ResizeObserver(syncResponsive); ro.observe(shell); } catch {}
     syncResponsive();
-    setMetaPills([`${totalLines} L`, tocEntries.length ? `${tocEntries.length} §` : '', state.meta?.size ? formatBytes(state.meta.size) : '']);
+    setMetaPills([state.meta?.size ? formatBytes(state.meta.size) : '']);
     stageEl.append(shell, sourceWrap);
     const cleanup = () => {
       if (spyRaf && typeof cancelAnimationFrame === 'function') try { cancelAnimationFrame(spyRaf); } catch {}

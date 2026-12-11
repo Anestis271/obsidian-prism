@@ -221,7 +221,6 @@
     const themeName = opts.theme === 'porcelain' ? 'porcelain' : 'obsidian';
     const pal = SHARE_THEMES[themeName];
     const lang = opts.lang || 'en';
-    const includeWatermark = opts.includeWatermark !== false;
     const list = Array.isArray(turns) ? turns : [];
     const padOuter = 28, padCard = 28, contentW = LOGICAL_WIDTH - (padOuter + padCard) * 2;
     const probeCtx = doc?.createElement?.('canvas')?.getContext?.('2d') || null;
@@ -265,7 +264,7 @@
       }
     }
 
-    const logicalH = Math.min(MAX_LOGICAL_HEIGHT, Math.max(180, y + (includeWatermark ? 38 : 22) + padOuter));
+    const logicalH = Math.min(MAX_LOGICAL_HEIGHT, Math.max(180, y + 22 + padOuter));
     const canvas = doc.createElement('canvas');
     canvas.width = LOGICAL_WIDTH * DPR;
     canvas.height = logicalH * DPR;
@@ -322,13 +321,6 @@
     }
 
     if (truncated) { ctx.font = '12px system-ui, sans-serif'; ctx.fillStyle = pal.mutedText; ctx.fillText('...', baseX, logicalH - padOuter - 28); }
-    if (includeWatermark) {
-      ctx.font = '500 11px system-ui, -apple-system, sans-serif';
-      ctx.fillStyle = pal.mutedText; ctx.globalAlpha = 0.55;
-      const wm = 'Obsidian Prism', wmW = ctx.measureText ? ctx.measureText(wm).width : 84;
-      ctx.fillText(wm, LOGICAL_WIDTH - padOuter - padCard - wmW, logicalH - padOuter - 12);
-      ctx.globalAlpha = 1;
-    }
     return { canvas, logicalWidth: LOGICAL_WIDTH, logicalHeight: logicalH, truncated, theme: themeName };
   }
 
@@ -500,7 +492,7 @@
     closeBtn.addEventListener('click', destroy);
     bd.addEventListener('click', (e) => { if (e.target === bd) destroy(); });
     const head = mk(doc, 'div', 'ag-prism-share-head', null,
-      mk(doc, 'div', '', null, mk(doc, 'div', 'ag-prism-share-title', titleText), mk(doc, 'div', 'ag-prism-share-sub', subText)),
+      mk(doc, 'div', '', null, mk(doc, 'div', 'ag-prism-share-title', titleText), subText ? mk(doc, 'div', 'ag-prism-share-sub', subText) : null),
       closeBtn
     );
     dlg.appendChild(head);
@@ -537,16 +529,13 @@
     const list = Array.isArray(turns) ? turns : [];
     const selected = new Set(Array.isArray(initialSelectedIndices) && initialSelectedIndices.length > 0 ? initialSelectedIndices : list.map((_, i) => i));
     let curTheme = theme === 'porcelain' ? 'porcelain' : 'obsidian';
-    let includeWatermark = true;
     let lastCanvas = null;
 
-    const { bd, dlg, destroy } = makeModalShell(doc, t(lang, 'shareTitle'), t(lang, 'shareSubtitle'), t(lang, 'close'));
+    const { bd, dlg, destroy } = makeModalShell(doc, t(lang, 'shareTitle'), '', t(lang, 'close'));
     const btnObs = mk(doc, 'button', 'ag-prism-share-btn', t(lang, 'themeObsidian')); btnObs.type = 'button';
     const btnPor = mk(doc, 'button', 'ag-prism-share-btn', t(lang, 'themePorcelain')); btnPor.type = 'button';
-    const wmCb = doc.createElement('input'); wmCb.type = 'checkbox'; wmCb.checked = includeWatermark;
     const side = mk(doc, 'div', 'ag-prism-share-side', null,
-      mk(doc, 'div', 'ag-prism-share-seg', null, btnObs, btnPor),
-      mk(doc, 'label', 'ag-prism-share-turn-row', null, wmCb, mk(doc, 'span', '', t(lang, 'includeWatermark')))
+      mk(doc, 'div', 'ag-prism-share-seg', null, btnObs, btnPor)
     );
 
     const turnCbs = list.map((turn, i) => {
@@ -565,14 +554,13 @@
       const picked = list.filter((_, i) => selected.has(i));
       while (preview.firstChild) preview.firstChild.remove();
       if (!picked.length) { lastCanvas = null; return; }
-      const rendered = renderShareCardCanvas(picked, { doc, lang, theme: curTheme, includeWatermark });
+      const rendered = renderShareCardCanvas(picked, { doc, lang, theme: curTheme });
       lastCanvas = rendered.canvas;
       preview.appendChild(rendered.canvas);
     };
 
     btnObs.addEventListener('click', () => { curTheme = 'obsidian'; rerender(); });
     btnPor.addEventListener('click', () => { curTheme = 'porcelain'; rerender(); });
-    wmCb.addEventListener('change', () => { includeWatermark = Boolean(wmCb.checked); rerender(); });
     for (const item of turnCbs) item.cb.addEventListener('change', () => { if (item.cb.checked) selected.add(item.i); else selected.delete(item.i); rerender(); });
 
     dlg.appendChild(mk(doc, 'div', 'ag-prism-share-body', null, side, preview));

@@ -145,7 +145,7 @@ test('3. exportTurnsToMarkdown cleans zero-width chars, preserves fenced blocks,
   assert.equal(md.match(/const x = 1;/g).length, 1);
 });
 
-test('4. renderShareCardCanvas produces 2x Obsidian/Porcelain cards, syntax tokens, watermark toggle, and 16000px guard', () => {
+test('4. renderShareCardCanvas produces 2x Obsidian/Porcelain cards, syntax tokens, 0 watermark, and 16000px guard', () => {
   const { doc, ops } = makeFakeCanvasDoc();
   const sb = loadModuleInVm({ document: doc });
   const sc = sb.__agPrismContextMenuShareCard;
@@ -159,16 +159,16 @@ test('4. renderShareCardCanvas produces 2x Obsidian/Porcelain cards, syntax toke
     { role: 'user', text: 'Explain this' },
     { role: 'assistant', markdown: 'Done:\n```js\nconst a = "ok";\n```', images: [{ bitmap: {} }] },
   ];
-  const obs = sc.renderShareCardCanvas(turns, { doc, theme: 'obsidian', includeWatermark: true });
+  const obs = sc.renderShareCardCanvas(turns, { doc, theme: 'obsidian' });
   assert.equal(obs.canvas.width, 1560);
   assert.equal(obs.canvas.height, obs.logicalHeight * 2);
   assert.ok(ops.some((o) => o[0] === 'fillRect' && o[1] === '#0E0E11'));
   assert.ok(ops.some((o) => o[0] === 'fill' && o[1] === '#141418'));
-  assert.ok(ops.some((o) => o[0] === 'fillText' && o[1] === 'Obsidian Prism'));
+  assert.equal(ops.some((o) => o[0] === 'fillText' && o[1] === 'Obsidian Prism'), false);
   assert.ok(ops.some((o) => o[0] === 'drawImage'));
 
   ops.length = 0;
-  const por = sc.renderShareCardCanvas(turns, { doc, theme: 'porcelain', includeWatermark: false });
+  const por = sc.renderShareCardCanvas(turns, { doc, theme: 'porcelain' });
   assert.ok(ops.some((o) => o[0] === 'fillRect' && o[1] === '#F6F8FC'));
   assert.ok(ops.some((o) => o[0] === 'fill' && o[1] === '#FFFFFF'));
   assert.equal(ops.some((o) => o[0] === 'fillText' && o[1] === 'Obsidian Prism'), false);
@@ -210,4 +210,27 @@ test('5. computeClipboardLineDiff & saveCodeBlockToFile work with LCS and save f
   assert.equal(pickerRes.ok, true);
   assert.equal(pickerRes.method, 'picker');
   assert.equal(pickedName, 'snippet.js');
+});
+
+test('6. openShareCardModal renders 0 subtitle and 0 watermark toggle checkbox', () => {
+  const { doc } = makeFakeCanvasDoc();
+  const body = doc.createElement('div');
+  body.tagName = 'BODY';
+  doc.body = body;
+  const sb = loadModuleInVm({ document: doc });
+  const sc = sb.__agPrismContextMenuShareCard;
+  const modal = sc.openShareCardModal({ doc, lang: 'zh-CN', turns: [{ role: 'user', text: 'Hi' }] });
+  assert.ok(modal);
+  const subs = [];
+  const inputs = [];
+  const walk = (n) => {
+    if (!n) return;
+    if (String(n.className || '').includes('ag-prism-share-sub')) subs.push(n);
+    if (n.tagName === 'INPUT') inputs.push(n);
+    for (const c of n.children || []) walk(c);
+  };
+  walk(body);
+  assert.equal(subs.length, 0, 'Share modal must have 0 subtitle');
+  assert.equal(inputs.length, 1, 'Share modal must have only 1 turn checkbox (0 watermark checkbox)');
+  modal.destroy();
 });

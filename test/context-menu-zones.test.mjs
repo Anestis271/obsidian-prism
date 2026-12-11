@@ -720,6 +720,7 @@ test('9. Round 7: bare hitTestAtPoint routing, expanded FILE_SEL, composer Cut/S
     { doc, win: fakeWin }
   );
   assert.ok(compSpec.quickActions.some((q) => q.id === 'cutSelection'));
+  assert.equal(compSpec.items.some((x) => x.id === 'slashCommands'), false, 'composer menu must omit slashCommands');
   assert.equal(compSpec.items[0].id, 'selectAll');
   compSpec.items.find((x) => x.id === 'selectAll').run();
   assert.equal(ta.selectionStart, 0);
