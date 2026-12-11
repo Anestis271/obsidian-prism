@@ -354,6 +354,46 @@ test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, 
   }
   assert.equal(failTurn.querySelector('.ag-cf-gallery')?.hidden, true);
   galFail.destroy();
+
+  // Verify partial failure removes only broken thumb, updates count, and opens valid item index
+  const mixEnv = createTestEnv();
+  mixEnv.doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+  mixEnv.win.__agPrismCodexMediaRpc = (raw) => {
+    const req = JSON.parse(raw);
+    if (req.action === 'register') {
+      const p = String(req.paths?.[0] || '');
+      const ok = !p.includes('bad.png');
+      mixEnv.win.__agPrismCodexMediaResolve?.(req.reqId, {
+        ok: true,
+        items: [ok ? { index: 0, ok: true, mediaId: 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa', url: 'http://127.0.0.1:49999/api/codex-media/ok?token=t', mimeType: 'image/png', isSvg: false, size: 100 } : { index: 0, ok: false, code: 'file-not-found' }],
+      });
+    }
+  };
+  const mixTurn = mixEnv.makeEl('div');
+  mixTurn.setAttribute('data-testid', 'conversation-turn');
+  for (const name of ['bad.png', 'good.png']) {
+    const pill = mixEnv.makeEl('span');
+    pill.className = 'inline-pill';
+    pill.setAttribute('data-uri', 'file:///C:/secret-proj/' + name);
+    mixTurn.appendChild(pill);
+  }
+  mixEnv.doc.body.appendChild(mixTurn);
+  const galMix = galleryMod.createCodexFlowGallery({ win: mixEnv.win, doc: mixEnv.doc });
+  galMix.syncTurns([mixTurn]);
+  for (let w = 0; w < 20; w += 1) {
+    await new Promise((r) => setTimeout(r, 5));
+    if (mixTurn.querySelectorAll('.ag-cf-thumb').length === 1 && mixTurn.querySelector('.ag-cf-gal-toggle')?.textContent.includes('1 张图片')) break;
+  }
+  assert.equal(mixTurn.querySelector('.ag-cf-gallery')?.hidden, false);
+  assert.equal(mixTurn.querySelectorAll('.ag-cf-thumb').length, 1);
+  assert.ok(mixTurn.querySelector('.ag-cf-gal-toggle')?.textContent.includes('1 张图片'));
+  mixTurn.querySelector('.ag-cf-thumb')?.click();
+  for (let w = 0; w < 20; w += 1) {
+    await new Promise((r) => setTimeout(r, 5));
+    if (mixEnv.doc.querySelector('.ag-cf-lightbox')) break;
+  }
+  assert.ok(mixEnv.doc.querySelector('.ag-cf-lb-title')?.textContent.includes('good.png'));
+  galMix.destroy();
 });
 
 test('M1 Inline Gallery: recent 2 turns auto-expand first 6 thumbs + overflow pill, older collapsed, 0 path leak in DOM', async () => {

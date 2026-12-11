@@ -600,8 +600,9 @@
         state.expanded = !state.expanded; state.userTouched = true;
         renderTurnGallery(turnEl, state, cascadeId);
       });
+      const countLbl = mk('span', '', tr('galleryCount', { n: items.filter((it) => !it.failed).length }));
       toggleBtn.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
-      toggleBtn.appendChild(mk('span', '', tr('galleryCount', { n: items.length })));
+      toggleBtn.appendChild(countLbl);
       const chev = mkSvg(doc, ICONS.chev, 13); chev.setAttribute('class', 'ag-cf-gal-chev');
       toggleBtn.appendChild(chev);
       rootEl.appendChild(toggleBtn);
@@ -609,28 +610,27 @@
       const body = mk('div', 'ag-cf-gal-body');
       if (!state.expanded) { body.hidden = true; body.setAttribute('hidden', ''); rootEl.appendChild(body); return; }
 
-      const grid = mk('div', 'ag-cf-gal-grid');
-      const limit = state.showAll ? items.length : Math.min(items.length, MAX_VISIBLE_THUMBS);
+      const grid = mk('div', 'ag-cf-gal-grid'), limit = state.showAll ? items.length : Math.min(items.length, MAX_VISIBLE_THUMBS);
+      let mBtn = null;
       const syncRootVis = () => {
-        const vis = items.slice(0, limit);
+        const alive = items.filter((it) => !it.failed), vis = items.slice(0, limit);
+        countLbl.textContent = tr('galleryCount', { n: alive.length });
+        if (mBtn) { const rem = alive.length - MAX_VISIBLE_THUMBS; mBtn.hidden = rem <= 0; if (!state.showAll && rem > 0) mBtn.textContent = '··· +' + rem; }
         rootEl.hidden = Boolean(vis.length && vis.every((it) => it.hydrated) && !vis.some((it) => !it.failed && (it.thumbUrl || it.fullUrl)));
       };
+      const dropThumb = (b, it) => { it.failed = true; try { b.remove(); } catch {} b.hidden = true; syncRootVis(); };
       for (let i = 0; i < limit; i++) {
-        const item = items[i];
-        const btn = mk('button', 'ag-cf-thumb');
-        btn.type = 'button';
-        btn.setAttribute('aria-label', item.displayName || 'image');
-        btn.setAttribute('title', item.displayName || 'image');
+        const item = items[i], btn = mk('button', 'ag-cf-thumb');
+        btn.type = 'button'; btn.setAttribute('aria-label', item.displayName || 'image'); btn.setAttribute('title', item.displayName || 'image');
         const mount = () => {
           while (btn.firstChild) btn.removeChild(btn.firstChild);
           if (item.mediaId) btn.setAttribute('data-ag-cf-media-id', item.mediaId);
-          if (item.failed || !(item.thumbUrl || item.fullUrl)) { btn.hidden = true; btn.appendChild(mk('span', 'ag-cf-thumb-fallback', tr('imageLoadErr'))); syncRootVis(); return; }
+          if (item.failed || !(item.thumbUrl || item.fullUrl)) { dropThumb(btn, item); return; }
           btn.hidden = false;
           const im = mk('img', '');
-          im.src = item.thumbUrl || item.fullUrl; im.alt = item.displayName || 'image';
-          im.setAttribute('decoding', 'async'); im.setAttribute('loading', 'lazy');
-          btn.appendChild(im);
-          btn.appendChild(mk('span', 'ag-cf-thumb-name', item.displayName || 'image'));
+          im.src = item.thumbUrl || item.fullUrl; im.alt = item.displayName || 'image'; im.setAttribute('decoding', 'async');
+          im.addEventListener?.('error', () => dropThumb(btn, item));
+          btn.appendChild(im); btn.appendChild(mk('span', 'ag-cf-thumb-name', item.displayName || 'image'));
           syncRootVis();
         };
         if (item.hydrated) mount();
@@ -649,7 +649,7 @@
 
       if (items.length > MAX_VISIBLE_THUMBS) {
         const rem = items.length - MAX_VISIBLE_THUMBS;
-        const mBtn = mk('button', 'ag-cf-gal-more', state.showAll ? tr('galleryCollapse') : '··· +' + rem);
+        mBtn = mk('button', 'ag-cf-gal-more', state.showAll ? tr('galleryCollapse') : '··· +' + rem);
         mBtn.type = 'button'; mBtn.setAttribute('data-ag-cf-gal-more', '1');
         mBtn.setAttribute('title', state.showAll ? tr('galleryCollapse') : tr('galleryMore', { n: rem }));
         mBtn.addEventListener('click', (ev) => { stopEv(ev); state.showAll = !state.showAll; renderTurnGallery(turnEl, state, cascadeId); });
@@ -693,14 +693,13 @@
       syncTurns, collectTurnImages, openLightbox, closeLightbox, destroy,
       getStats: () => ({ trackedBlobs: trackedBlobs.size, cachedMedia: mediaCache.size, registeredMedia: registeredIds.size, lightboxOpen: Boolean(lightboxCleanup) }),
     };
-    const openSingleFromInst = (spec = {}) => {
+    activeLightboxOpener = (spec = {}) => {
       const s = isStr(spec) ? { src: spec } : (spec || {}), src = String(s.src || s.node?.currentSrc || s.node?.src || s.node?.getAttribute?.('src') || '').trim();
       if (!src || dead) return false;
       ensureFlowCss(doc, win);
       openLightbox([{ fullUrl: src, thumbUrl: src, displayName: String(s.alt || s.node?.alt || safeBasename(src)), sourceEl: s.node || null }], 0);
       return true;
     };
-    activeLightboxOpener = openSingleFromInst;
     return apiObj;
   }
 
@@ -716,17 +715,9 @@
     const s = isStr(spec) ? { src: spec } : (spec || {});
     if (isFn(activeLightboxOpener) && activeLightboxOpener(s)) return true;
     const win = s.win || (typeof window !== 'undefined' ? window : G), doc = s.doc || win?.document || (typeof document !== 'undefined' ? document : null);
-    const src = String(s.src || s.node?.currentSrc || s.node?.src || s.node?.getAttribute?.('src') || '').trim();
-    if (!doc || !src) return false;
-    ensureFlowCss(doc, win);
-    const inst = createCodexFlowGallery({ win, doc });
-    activeLightboxOpener = (n) => {
-      const o = isStr(n) ? { src: n } : (n || {}), u = String(o.src || o.node?.currentSrc || o.node?.src || o.node?.getAttribute?.('src') || '').trim();
-      if (!u) return false;
-      inst.openLightbox([{ fullUrl: u, thumbUrl: u, displayName: String(o.alt || o.node?.alt || safeBasename(u)), sourceEl: o.node || null }], 0);
-      return true;
-    };
-    return activeLightboxOpener(s);
+    if (!doc) return false;
+    createCodexFlowGallery({ win, doc });
+    return isFn(activeLightboxOpener) ? activeLightboxOpener(s) : false;
   }
 
   const lightboxApi = { openSingle };
