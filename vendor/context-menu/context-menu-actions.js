@@ -103,8 +103,8 @@
     const rawRef = resolveTargetRef(ctx);
     const clean = cleanFileRef(rawRef);
     return [
-      { id: 'openInSidebar', icon: 'openInSidebar', label: t('openInSidebar'), run: () => openSidebarTarget(ctx, rawRef, omni) },
-      { id: 'openInEditor', icon: 'openInEditor', label: t('openInEditor'), run: () => openEditorTarget(ctx, rawRef, omni) },
+      { id: 'openInSidebar', icon: 'sidebarPanel', label: t('openInSidebar'), run: () => openSidebarTarget(ctx, rawRef, omni) },
+      { id: 'openInEditor', icon: 'editorCode', label: t('openInEditor'), run: () => openEditorTarget(ctx, rawRef, omni) },
       { id: 'openExternalRun', icon: 'play', label: t('openExternalRun'), run: () => (omni?.openExternal ? omni.openExternal(stripLineSuffix(clean)) : win?.open?.(ctx.uri || clean, '_blank', 'noopener,noreferrer')) },
       { id: 'revealFolder', icon: 'revealFolder', label: t('revealFolder'), run: () => (omni?.revealInFolder ? omni.revealInFolder(stripLineSuffix(clean), ctx.rawUri || ctx.uri) : openSidebarTarget(ctx, rawRef, omni)) },
       { separator: true },
@@ -122,7 +122,7 @@
     return [
       { id: 'openTurnDiff', icon: 'diff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) },
       { id: 'toggleDiff', icon: 'togglePreviewSource', label: ctx.isExpanded ? t('collapseDiff') : t('expandDiff'), run: () => ctx.node?.click?.() },
-      { id: 'openInSidebar', icon: 'openInSidebar', label: t('openInSidebar'), run: () => openSidebarTarget(ctx, rawRef, omni) },
+      { id: 'openInSidebar', icon: 'sidebarPanel', label: t('openInSidebar'), run: () => openSidebarTarget(ctx, rawRef, omni) },
       { id: 'revealFolder', icon: 'revealFolder', label: t('revealFolder'), run: () => (omni?.revealInFolder ? omni.revealInFolder(stripLineSuffix(clean), ctx.rawUri || ctx.uri) : openSidebarTarget(ctx, rawRef, omni)) },
       { separator: true },
       { id: 'copyFilePath', icon: 'copy', label: t('copyFilePath'), run: () => copyPath(ctx, 'abs', deps) },

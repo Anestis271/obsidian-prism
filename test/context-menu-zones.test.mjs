@@ -663,6 +663,20 @@ test('8. Round 6 Module 3: restored flat file/link/diff menus, 11-locale keys, c
   assert.ok(calls.some((c) => c[0] === 'builtin' && c[1] === 'https://openai.com'));
   assert.ok(copied.includes('[OpenAI](https://openai.com)'));
 
+  // Zero sparkle fallback on all file-chip, diff-chip & web link action icons
+  const stylesSb = { console };
+  stylesSb.globalThis = stylesSb; stylesSb.window = stylesSb;
+  vm.runInNewContext(stylesSrc, stylesSb);
+  const { ICONS, inferIcon } = { ICONS: stylesSb.__agPrismContextMenuIcons, inferIcon: stylesSb.__agPrismContextMenuInferIcon };
+  const diffSpec = zones.buildMenuSpec({ zone: 'conversation', kind: 'diff-chip', uri: 'file:///a.js', target: conv }, { doc, win: fakeWin, omni: fakeOmni });
+  for (const spec of [fileSpec, diffSpec, linkSpec]) {
+    for (const item of spec.items.filter((x) => !x.separator)) {
+      const resolved = inferIcon(item.id, item.icon, ICONS);
+      assert.notEqual(resolved, 'sparkle', `menu action ${item.id} must NOT fall back to sparkle`);
+      assert.ok(Array.isArray(ICONS[resolved]) && ICONS[resolved].length > 0, `icon ${resolved} missing from ICONS`);
+    }
+  }
+
   // P0-1 security: reject non-http(s) URIs (javascript:, file:, ms-settings:) from web link menus
   for (const badHref of ['javascript:alert(1)', 'file:///C:/Windows/System32/cmd.exe', 'ms-settings:windowsupdate']) {
     const badAuxSpec = zones.buildMenuSpec({ zone: 'aux', kind: 'aux-link', href: badHref, target: root }, { doc, win: fakeWin, omni: fakeOmni });
