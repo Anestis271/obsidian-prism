@@ -3,25 +3,24 @@
 'use strict';
 const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
 if (!G) return;
-const SUGGESTER_STYLE_ID = 'ag-prism-suggester-css';
+const STYLE_ID = 'ag-prism-suggester-css';
 const MODEL_DD_STYLE_ID = 'ag-prism-model-dd-css';
-const SUGGESTER_HTML_ATTR = 'data-ag-prism-suggester';
-const LEGACY_CLEANUP_SEL = '[data-testid="prism-suggest-trigger"], .ag-prism-suggest-btn, [data-testid="prism-ghost-overlay"]';
+const HTML_ATTR = 'data-ag-prism-suggester';
+const LEGACY_SEL = '[data-testid="prism-suggest-trigger"], .ag-prism-suggest-btn, [data-testid="prism-ghost-overlay"]';
 const CARDS_TESTID = 'prism-followup-cards';
 const CARD_TESTID = 'prism-followup-card';
 const CARDS_SEL = `[data-testid="${CARDS_TESTID}"]`;
 const BINDING_NAME = '__agPrismSuggestCall';
-const DEFAULT_RPC_TIMEOUT_MS = 18000;
+const RPC_TMO = 18000;
 const AUTO_SETTLE_MS = 750;
-const MAX_SESSION_ENTRIES = 24;
+const MAX_SESS = 24;
 const SVG_NS = 'http://www.w3.org/2000/svg';
 const EXCLUDED_PANE_SEL =
- '[data-side-panel-focus-scope="true"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"]';
+ '[data-side-panel-focus-scope="true"], [data-testid="side-question-panel"], [data-testid="subagent-tab-conversation"], [data-testid="running-items-panel"], [data-testid="background-task-row"], [data-testid="subagent-node"], [data-testid="overview-panel"]';
 const RUNNING_TESTIDS = 'input-cancel-button,stop-button,cancel-button,agent-loading'.split(',');
-const RUNNING_SEL = [
- ...RUNNING_TESTIDS.map((tid) => `[data-testid="${tid}"]`),
- '[data-testid="thinking-collapsible-trigger"][data-op-thought-state="streaming"]',
-].join(', ');
+const HARD_RUNNING_SEL = RUNNING_TESTIDS.map((tid) => `[data-testid="${tid}"]`).join(', ');
+const STREAM_THOUGHT_SEL = '[data-testid="thinking-collapsible-trigger"][data-op-thought-state="streaming"]';
+const RUNNING_SEL = [HARD_RUNNING_SEL, STREAM_THOUGHT_SEL].join(', ');
 const BLOCKING_UI_SEL = '[data-testid="interaction-takeover-card"], [data-testid="ask-question-card"], [data-testid="ask-question-writein"]';
 const NO_TR_ATTRS = 'translate:no,data-no-translate:true,data-ag-localization-skip:true,data-agy-no-translate:true,data-antigravity-zh-skip:1,data-ag-no-i18n:,data-agi18n-ignore:1,data-ag-owned:1,data-ag-prism-suggester-owned:1'.split(',').map((s) => s.split(':'));
 const FOLLOWUP_LABELS = {
@@ -60,7 +59,7 @@ const attrText = (el, name) => String(el?.getAttribute?.(name) || '');
 const setA = (el, k, v) => el?.setAttribute?.(k, v);
 const qAll = (el, sel) => (isFn(el?.querySelectorAll) ? [...el.querySelectorAll(sel)] : []);
 const nodeText = (node) => { const raw = node ? node.nodeValue : ''; return isStr(raw) ? raw : ''; };
-const isExcludedPaneNode = (el) => Boolean(el && isFn(el.closest) && el.closest(EXCLUDED_PANE_SEL));
+const isExcl = (el) => Boolean(el && isFn(el.closest) && el.closest(EXCLUDED_PANE_SEL));
 function markNoTrOwned(el) {
  if (isFn(el?.setAttribute)) for (let i = 0; i < NO_TR_ATTRS.length; i++) el.setAttribute(NO_TR_ATTRS[i][0], NO_TR_ATTRS[i][1]);
  return el;
@@ -100,7 +99,7 @@ function createSuggesterBridge(win) {
   entry.resolve(res);
   return true;
  };
- const call = (action, payload = {}, timeoutMs = DEFAULT_RPC_TIMEOUT_MS) => {
+ const call = (action, payload = {}, timeoutMs = RPC_TMO) => {
   if (disposed) return Promise.resolve({ ok: false, reason: 'bridge-disposed' });
   const binding = win && isFn(win[BINDING_NAME]) ? win[BINDING_NAME] : G[BINDING_NAME];
   if (!isFn(binding)) return Promise.resolve({ ok: false, reason: 'bridge-offline' });
@@ -119,7 +118,7 @@ function createSuggesterBridge(win) {
  };
  return { call, resolve, dispose, isDisposed: () => disposed };
 }
-function isVisibleNode(el) {
+function isVis(el) {
  if (!el || el.hidden === true || el.isConnected === false) return false;
  const st = el.style;
  if (st && (st.display === 'none' || st.visibility === 'hidden' || st.opacity === '0')) return false;
@@ -127,11 +126,11 @@ function isVisibleNode(el) {
  if (isFn(el.checkVisibility) && !el.checkVisibility({ checkOpacity: true, checkVisibilityCSS: true })) return false;
  return true;
 }
-function getActiveMainCascade(doc) {
+function getMain(doc) {
  const empty = { view: null, composerRoot: null, cascadeId: '', editor: null };
  if (!isFn(doc?.querySelectorAll)) return empty;
- const activeView = qAll(doc, '[data-testid="conversation-view"]').find((v) => !isExcludedPaneNode(v) && isVisibleNode(v)) || null;
- const findEditorIn = (rootEl) => qAll(rootEl, '.surface-composer [data-lexical-editor="true"], .surface-composer [contenteditable="true"], [data-testid="agent-input-box"] [contenteditable="true"], .surface-composer textarea').find((c) => !isExcludedPaneNode(c) && isVisibleNode(c)) || null;
+ const activeView = qAll(doc, '[data-testid="conversation-view"]').find((v) => !isExcl(v) && isVis(v)) || null;
+ const findEditorIn = (rootEl) => qAll(rootEl, '.surface-composer [data-lexical-editor="true"], .surface-composer [contenteditable="true"], [data-testid="agent-input-box"] [contenteditable="true"], .surface-composer textarea').find((c) => !isExcl(c) && isVis(c)) || null;
  const editor = findEditorIn(activeView) || findEditorIn(doc.body || doc.documentElement);
  const composerRoot = editor?.closest?.('.surface-composer, [data-testid="agent-input-box"]') || null;
  const cascadeHost = (activeView && (attrText(activeView, 'data-cascade-id') ? activeView : activeView.closest?.('[data-cascade-id]'))) || editor?.closest?.('[data-cascade-id]') || null;
@@ -140,7 +139,7 @@ function getActiveMainCascade(doc) {
 }
 function extractCleanNodeText(node) {
  if (!node) return '';
- const SKIP_SEL = '[data-testid="worked-for-collapsible"], [data-testid="tool-group-collapsible"], [data-testid="changed-files-card"], [data-testid="user-message-actions"], [data-testid="step-plan"], .ag-prism-thought-overlay, .ag-prism-thought-raw-toggle, [data-ag-owned], [data-ag-cf-owned], [data-ag-prism-ctx-menu], button, script, style, svg, [aria-hidden="true"]';
+ const SKIP_SEL = '[data-testid="worked-for-collapsible"], [data-testid="tool-group-collapsible"], [data-testid="changed-files-card"], [data-testid="user-message-actions"], [data-testid="step-plan"], .ag-prism-thought-overlay, .ag-prism-thought-raw-toggle, [data-ag-owned], [data-ag-cf-owned], [data-ag-ss-owned], [data-ag-prism-suggester-owned], [data-ag-prism-ctx-menu], [data-ag-no-i18n], [data-agi18n-ignore], [data-ag-cs-inline-diff], button, script, style, svg, [aria-hidden="true"]';
  const BLOCK_TAGS = /^(?:P|DIV|LI|PRE|H[1-6]|BLOCKQUOTE|SECTION|ARTICLE)$/;
  const walk = (n) => {
   if (!n) return '';
@@ -167,13 +166,13 @@ const walkCard = (n) => {
  for (const k of kids) { const part = walkCard(k); if (part) acc += (acc ? ' ' : '') + part; }
  return acc;
 };
-function extractChangedFilesSummary(viewEl, maxChars = 240) {
+function getCfSum(viewEl, maxChars = 240) {
  if (!isFn(viewEl?.querySelectorAll) || maxChars <= 0) return '';
  const cards = qAll(viewEl, '[data-testid="changed-files-card"]'), seen = new Set();
  let out = '';
  for (let i = cards.length - 1; i >= 0; i--) {
   const card = cards[i];
-  if (isExcludedPaneNode(card)) continue;
+  if (isExcl(card)) continue;
   for (const m of walkCard(card).matchAll(CF_TOKEN_RE)) {
    const file = m[0].replace(/\\/g, '/');
    if (seen.has(file) || CF_BRAND_RE.test(file)) continue;
@@ -190,16 +189,15 @@ const SG_LOG_REQ_RE = /(?:(?:请|麻烦|先)?把[^\n。！？!?]{0,40}(?:报错|
 const SG_CHOICE_TAIL_RE = /(?:确认后我(?:再|就)?(?:继续|开工|修改|开始)|等待你的?确认|please\s+confirm|let\s+me\s+know\s+which)/i;
 const SG_CHOICE_Q_RE = /(?:方案\s*[AB]|选哪|倾向哪|还是方案|确认|是否要我|是否需要我|which\s+(?:option|approach|one)|option\s*[ab]\b|should\s+i\s+(?:proceed|go\s+ahead|apply)|want\s+me\s+to|shall\s+i)/i;
 const SG_COLLOQUIAL_RE = /(?:(?:要|需要|要不要|需不需要)(?:我|帮你|顺手)[^\n。！？!?]{0,36}[?？吗]|(?:可以|好|行)吗[?？]?|would\s+you\s+like\s+me\s+to\b[^\n?!.]{0,40}[?]?)\s*$/i;
-function shouldSilenceByAssistantTail(text) {
+function isTailSilent(text) {
  const clean = String(text || '').replace(/\s+/g, ' ').trim();
  if (clean.length < 6 || SG_PLEASANTRY_RE.test(clean)) return true;
  const tail = clean.split(/(?<=[。！？!?])|\.\s+/).map((s) => s.trim()).filter(Boolean).slice(-2).join(' ');
  return SG_LOG_REQ_RE.test(tail) || SG_CHOICE_TAIL_RE.test(tail) || SG_COLLOQUIAL_RE.test(tail) || (/[?？]\s*$/.test(tail) && SG_CHOICE_Q_RE.test(tail));
 }
-function extractTurnsFromView(viewEl) {
- const rawNodes = qAll(viewEl, '[data-testid="user-message-content"], [data-testid="user-message-bubble"], [data-testid="planner-response-text"], [data-testid="agent-response"]').filter((el) => !isExcludedPaneNode(el));
+function getTurns(viewEl) {
+ const rawNodes = qAll(viewEl, '[data-testid="user-message-content"], [data-testid="user-message-bubble"], [data-testid="planner-response-text"], [data-testid="agent-response"]').filter((el) => !isExcl(el));
  if (!rawNodes.length) return [];
- // 尾扫剪枝：满 6 轮且角色翻转即停
  const rawSet = new Set(rawNodes), hasNestedRaw = new Set(), revTurns = [];
  for (let i = rawNodes.length - 1; i >= 0; i--) {
   const el = rawNodes[i];
@@ -220,12 +218,12 @@ function extractTurnsFromView(viewEl) {
  }
  return revTurns.reverse();
 }
-function hasScopedIndicator(scopeEl, selector) {
- return qAll(scopeEl, selector).some((n) => !isExcludedPaneNode(n) && isVisibleNode(n));
+function hasInd(scopeEl, selector) {
+ return qAll(scopeEl, selector).some((n) => !isExcl(n) && isVis(n));
 }
-function hasBlockingUiOpen(doc) {
+function isBlocked(doc) {
  if (!doc) return false;
- return hasScopedIndicator(doc, BLOCKING_UI_SEL);
+ return hasInd(doc, BLOCKING_UI_SEL);
 }
 function getComposerText(edEl) {
  return !edEl ? '' : isStr(edEl.value) ? edEl.value : isStr(edEl.__lexicalTextContent) ? edEl.__lexicalTextContent : String(edEl.textContent || '');
@@ -266,10 +264,10 @@ function createReturnArrowSvg(doc) {
  for (const d of ['M3.5 3.5V7.5C3.5 9.15685 4.84315 10.5 6.5 10.5H12.5', 'M9.75 7.75L12.5 10.5L9.75 13.25']) svg.appendChild(mk('path', ['d', d, ...stroke]));
  return svg;
 }
-function resolveFollowupMount(snap) {
+function findMount(snap) {
  const view = snap?.view;
  if (!view) return null;
- const vp = qAll(view, '[data-testid="autoscroll-viewport"]').find((n) => !isExcludedPaneNode(n)) || null;
+ const vp = qAll(view, '[data-testid="autoscroll-viewport"]').find((n) => !isExcl(n)) || null;
  if (vp) {
   let fb = null;
   for (const ch of vp.children || vp.childNodes || []) {
@@ -289,7 +287,7 @@ function resolveFollowupMount(snap) {
  if (!before && snap.composerRoot?.parentNode === view) before = snap.composerRoot;
  return { parent: view, before };
 }
-function normalizeSuggestionList(res) {
+function normList(res) {
  if (Array.isArray(res?.suggestions)) {
   const out = res.suggestions.map((x) => String(x || '').trim()).filter(Boolean).slice(0, 3);
   if (out.length) return out;
@@ -304,25 +302,26 @@ function createPromptSuggesterRuntime(env = {}) {
  for (const tg of [win, G]) safeRun(() => { tg.__agPrismSuggesterBridge = bridge; tg.__agPrismSuggesterResolve = bridge.resolve; });
  const nowMs = isFn(env.now) ? env.now : () => (isFn(win?.Date?.now) ? win.Date.now() : Date.now());
  const computeTurnSig = (turns) => turns.map((t) => `${t.role}:${t.text.length}:${t.text.slice(-48)}`).join('|');
- const computeViewSig = (turns, viewEl, cf) => `${computeTurnSig(turns)}#${cf === undefined ? extractChangedFilesSummary(viewEl) : cf}`;
+ const computeAnchorSig = (turns) => turns.map((t, i) => (t.role === 'user' ? `u:${i}:${t.text.slice(0, 64)}:${t.text.slice(-32)}` : `a:${i}`)).join('|');
+ const computeViewSig = (turns, viewEl, cf) => `${computeTurnSig(turns)}#${cf === undefined ? getCfSum(viewEl) : cf}`;
  let destroyed = false, runtimeActive = false, reqCounter = 0, acceptingNow = false;
  let config = { enabled: false, ttlMinutes: 15 }, backendMeta = { aiReady: false, engine: 'unconfigured', profileName: '', model: '' };
- let mutObserver = null, mountRaf = 0, mountRafUsesTimeout = false, currentCascadeId = '', settleTimer = null, settleCascadeId = '', settleCompletedAt = 0;
- let ttlExpiryTimer = null, mutDebounceTimer = 0, lastRenderedHost = null, lastRenderedSig = '', pendingHiddenCheck = false;
- const getCurrentSessionKey = () => (getActiveMainCascade(doc)?.cascadeId || currentCascadeId || 'default-main').trim();
+ let mutObserver = null, mountRaf = 0, mountRafUsesTimeout = false, curCid = '', settleTimer = null, settleCid = '', settleCompletedAt = 0;
+ let ttlExpiryTimer = null, mutDebounceTimer = 0, lastHost = null, lastSig = '', pendingHiddenCheck = false;
+ const getSessKey = () => (getMain(doc)?.cascadeId || curCid || 'default-main').trim();
  const isolateForSession = (key) => {
   const k = String(key || '');
   if (!k || k === snapshot.sessionKey) return;
   snapshot.sessionKey = k; snapshot.status = 'idle'; snapshot.suggestions = []; snapshot.errorCode = ''; snapshot.error = ''; snapshot.inputSig = '';
-  if (currentCascadeId && currentCascadeId !== k) cancelInflight(currentCascadeId, 2000);
+  if (curCid && curCid !== k) cancelReq(curCid, 2000);
   emitSnapshot();
  };
- const sessionStore = new Map(), runningByCascade = new Map(), sidebarRunningByCascade = new Map(), bgCompletedAtByCascade = new Map(), inflightByCascade = new Map(), listeners = [], subscribers = new Set();
+ const sessionStore = new Map(), runMap = new Map(), sbRunMap = new Map(), bgDoneAt = new Map(), inflight = new Map(), listeners = [], subscribers = new Set();
  const snapshot = { enabled: false, status: 'idle', suggestions: [], errorCode: '', error: '', updatedAt: 0, sessionKey: '', inputSig: '' };
  const readSnapshot = () => ({ ...snapshot, suggestions: [...snapshot.suggestions] });
  const emitSnapshot = () => { if (!destroyed) { const copy = readSnapshot(); for (const listener of [...subscribers]) safeRun(() => listener(copy)); } };
  const patchSnapshot = (patch) => {
-  Object.assign(snapshot, patch, { enabled: Boolean(config.enabled), updatedAt: Date.now(), sessionKey: getCurrentSessionKey() });
+  Object.assign(snapshot, patch, { enabled: Boolean(config.enabled), updatedAt: Date.now(), sessionKey: getSessKey() });
   emitSnapshot();
  };
  const setSnap = (status, suggestions = [], errorCode = '', error = '', inputSig = '') => patchSnapshot({ status, suggestions, errorCode, error, inputSig });
@@ -349,35 +348,35 @@ function createPromptSuggesterRuntime(env = {}) {
   listeners.push(() => safeRun(() => target.removeEventListener(type, fn, opts)));
  };
  const getLabels = () => { const [header, group] = (FOLLOWUP_LABELS[resolveDocLang(doc)] || FOLLOWUP_LABELS.en).split('|'); return { header, group: group || header }; };
- const removeLegacyDom = () => {
-  safeRun(() => qAll(doc, LEGACY_CLEANUP_SEL).forEach((n) => n.remove()));
+ const rmLegacy = () => {
+  safeRun(() => qAll(doc, LEGACY_SEL).forEach((n) => n.remove()));
   safeRun(() => qAll(doc, '[data-ag-prism-ghost-active]').forEach((el) => { el.removeAttribute('data-ag-prism-ghost-active'); el.style?.removeProperty?.('--ag-prism-ghost-min-h'); }));
  };
  const ensureStyle = () => {
-  if (destroyed || !config.enabled || doc.getElementById(SUGGESTER_STYLE_ID)) return;
-  const st = doc.createElement('style'); st.id = SUGGESTER_STYLE_ID; markNoTrOwned(st); st.textContent = FOLLOWUP_CSS;
+  if (destroyed || !config.enabled || doc.getElementById(STYLE_ID)) return;
+  const st = doc.createElement('style'); st.id = STYLE_ID; markNoTrOwned(st); st.textContent = FOLLOWUP_CSS;
   (doc.head || doc.documentElement)?.appendChild(st);
  };
- const cancelMountRaf = () => {
+ const clrRaf = () => {
   if (!mountRaf) return;
   const id = mountRaf, isTimeout = mountRafUsesTimeout; mountRaf = 0; mountRafUsesTimeout = false;
   if (!isTimeout && isFn(win?.cancelAnimationFrame)) safeRun(() => win.cancelAnimationFrame(id));
   clearTimer(id);
  };
- const clearTtlTimer = () => { clearTimer(ttlExpiryTimer); ttlExpiryTimer = null; };
- const clearMutDebounce = () => { clearTimer(mutDebounceTimer); mutDebounceTimer = 0; };
- const clearSettleTimer = () => { clearTimer(settleTimer); settleTimer = null; settleCascadeId = ''; settleCompletedAt = 0; };
- const drainMutObserver = () => { if (isFn(mutObserver?.takeRecords)) safeRun(() => mutObserver.takeRecords()); };
- const removeFollowupCardsDom = () => {
-  lastRenderedHost = null; lastRenderedSig = '';
+ const clrTtl = () => { clearTimer(ttlExpiryTimer); ttlExpiryTimer = null; };
+ const clrMut = () => { clearTimer(mutDebounceTimer); mutDebounceTimer = 0; };
+ const clrSettle = () => { clearTimer(settleTimer); settleTimer = null; settleCid = ''; settleCompletedAt = 0; };
+ const drainMo = () => { if (isFn(mutObserver?.takeRecords)) safeRun(() => mutObserver.takeRecords()); };
+ const rmCardsDom = () => {
+  lastHost = null; lastSig = '';
   const nodes = qAll(doc, CARDS_SEL);
   if (!nodes.length) return;
   nodes.forEach((n) => n.remove());
-  drainMutObserver();
+  drainMo();
  };
- const cancelInflight = (cid, timeoutMs) => {
-  const rid = inflightByCascade.get(cid);
-  if (rid) { inflightByCascade.delete(cid); void bridge.call('cancel', { requestId: rid }, timeoutMs).catch(() => {}); }
+ const cancelReq = (cid, timeoutMs) => {
+  const rid = inflight.get(cid);
+  if (rid) { inflight.delete(cid); void bridge.call('cancel', { requestId: rid }, timeoutMs).catch(() => {}); }
  };
  const SPINNER_SEL = '[data-testid="status-loading-spinner"], .lucide-square, .lucide-circle-stop';
  const COMPOSER_NOISE_RE = /取消置顶|取消固定|unpin|\b(?:pin|menu|more|options|delete|archive|rename|close|dismiss|voice|context)\b/i;
@@ -385,81 +384,88 @@ function createPromptSuggesterRuntime(env = {}) {
   if (!isFn(rootEl?.querySelectorAll)) return false;
   if (rootEl.querySelector?.(strict ? '.lucide-square, .lucide-circle-stop' : SPINNER_SEL)) return true;
   for (const b of qAll(rootEl, 'button, [role="button"]')) {
-   if (strict && !isVisibleNode(b)) continue;
+   if (strict && !isVis(b)) continue;
    const tid = attrText(b, 'data-testid').trim(), lbl = (attrText(b, 'aria-label') || attrText(b, 'title')).trim();
    if (strict && COMPOSER_NOISE_RE.test(`${tid} ${lbl}`)) continue;
    if (strict ? /(?:^|[^a-z])(?:stop|cancel|abort)(?:[^a-z]|$)/i.test(tid) || /(?:^|\b)(?:stop|cancel|abort)(?:\b|$)|停止|取消|中止/i.test(lbl) : /(?:stop|cancel)/i.test(tid) || /(?:stop|cancel|停止|取消)/i.test(lbl)) return true;
   }
   return false;
  };
- const isSidebarRowRunning = (row) => Boolean(row) && (attrText(row, 'data-ag-cs-row-running') === '1' || scanStopButtons(row, false));
- const scanSidebarBackgroundCompletions = (activeCid) => {
+ const isSbRun = (row) => Boolean(row) && !isExcl(row) && (attrText(row, 'data-ag-cs-row-running') === '1' || scanStopButtons(row, false));
+ const scanBgDone = (activeCid) => {
   const now = nowMs(), ttlMs = getTtlMs();
   for (const row of qAll(doc, '[data-testid="conversation-row-sidebar"]')) {
    const rawCid = attrText(row, 'data-cascade-id').trim();
    if (!rawCid) continue;
-   const rowRunning = isSidebarRowRunning(row), wasRowRunning = Boolean(sidebarRunningByCascade.get(rawCid));
-   sidebarRunningByCascade.set(rawCid, rowRunning);
-   if (rowRunning) bgCompletedAtByCascade.delete(rawCid);
-   else if (wasRowRunning && rawCid !== activeCid) bgCompletedAtByCascade.set(rawCid, now);
+   const rowRunning = isSbRun(row), wasRowRunning = Boolean(sbRunMap.get(rawCid));
+   sbRunMap.set(rawCid, rowRunning);
+   if (rowRunning) bgDoneAt.delete(rawCid);
+   else if (wasRowRunning && rawCid !== activeCid) bgDoneAt.set(rawCid, now);
   }
-  for (const [k, ts] of bgCompletedAtByCascade.entries()) if (now - ts > ttlMs) bgCompletedAtByCascade.delete(k);
+  for (const [k, ts] of bgDoneAt.entries()) if (now - ts > ttlMs) bgDoneAt.delete(k);
  };
- const findSidebarRowForCascade = (cid) => (cid ? qAll(doc, '[data-testid="conversation-row-sidebar"]').find((r) => attrText(r, 'data-cascade-id').trim() === cid) || null : null);
- const isSnapRunning = (snap) => {
+ const findSbRow = (cid) => (cid ? qAll(doc, '[data-testid="conversation-row-sidebar"]').find((r) => attrText(r, 'data-cascade-id').trim() === cid) || null : null);
+ const isDisCtrl = (el) => Boolean(el?.disabled === true || el?.hasAttribute?.('disabled') || attrText(el, 'aria-disabled') === 'true');
+ const hasIdleSend = (composerRoot) =>
+  Boolean(composerRoot) &&
+  qAll(composerRoot, '[data-testid="send-button"], [data-testid="input-send-button"]').some(
+   (b) => !isExcl(b) && isVis(b) && !isDisCtrl(b)
+  );
+ const isSnapRun = (snap) => {
   if (!snap) return false;
-  if (hasScopedIndicator(snap.view, RUNNING_SEL) || hasScopedIndicator(snap.composerRoot, RUNNING_SEL)) return true;
+  if (hasInd(snap.view, HARD_RUNNING_SEL) || hasInd(snap.composerRoot, HARD_RUNNING_SEL)) return true;
   if (scanStopButtons(snap.composerRoot, true)) return true;
+  if (!hasIdleSend(snap.composerRoot) && (hasInd(snap.view, STREAM_THOUGHT_SEL) || hasInd(snap.composerRoot, STREAM_THOUGHT_SEL))) return true;
   if (!snap.cascadeId) return false;
-  const sbRow = findSidebarRowForCascade(snap.cascadeId);
-  return Boolean(sbRow && isSidebarRowRunning(sbRow));
+  const sbRow = findSbRow(snap.cascadeId);
+  return Boolean(sbRow && isSbRun(sbRow));
  };
- const touchSessionEntry = (cascadeId, patch) => {
+ const touchEntry = (cascadeId, patch) => {
   if (!cascadeId) return null;
-  const prev = sessionStore.get(cascadeId) || { turnSig: '', suggestions: [], dismissed: false, sampledSig: '', createdAt: 0 };
+  const prev = sessionStore.get(cascadeId) || { turnSig: '', anchorSig: '', suggestions: [], dismissed: false, sampledSig: '', createdAt: 0 };
   const next = { ...prev, ...patch };
   sessionStore.delete(cascadeId);
   sessionStore.set(cascadeId, next);
-  while (sessionStore.size > MAX_SESSION_ENTRIES) sessionStore.delete(sessionStore.keys().next().value);
+  while (sessionStore.size > MAX_SESS) sessionStore.delete(sessionStore.keys().next().value);
   return next;
  };
- const getOfferedSuggestionsForActiveCascade = () => {
+ const getOffered = () => {
   if (destroyed || !config.enabled) return null;
-  const snap = getActiveMainCascade(doc);
+  const snap = getMain(doc);
   if (!snap.cascadeId || !snap.editor || !snap.view) return null;
-  if (isSnapRunning(snap) || hasBlockingUiOpen(doc)) return null;
+  if (isSnapRun(snap) || isBlocked(doc)) return null;
   const entry = sessionStore.get(snap.cascadeId);
-  if (!entry || entry.dismissed || !Array.isArray(entry.suggestions) || entry.suggestions.length === 0 || !entry.turnSig) return null;
+  if (!entry || entry.dismissed || !Array.isArray(entry.suggestions) || entry.suggestions.length === 0 || (!entry.anchorSig && !entry.turnSig)) return null;
   const ttlMs = getTtlMs(), now = nowMs();
   if (entry.createdAt > 0 && now - entry.createdAt > ttlMs) {
-   touchSessionEntry(snap.cascadeId, { suggestions: [], turnSig: '', createdAt: 0 });
+   touchEntry(snap.cascadeId, { suggestions: [], turnSig: '', anchorSig: '', createdAt: 0 });
    return null;
   }
-  const curTurns = extractTurnsFromView(snap.view);
+  const curTurns = getTurns(snap.view);
   if (curTurns.length === 0 || curTurns[curTurns.length - 1].role !== 'assistant') return null;
-  const curSig = computeViewSig(curTurns, snap.view);
-  if (curSig !== entry.turnSig) return null;
+  const curAnchor = computeAnchorSig(curTurns);
+  if (entry.anchorSig ? curAnchor !== entry.anchorSig : computeViewSig(curTurns, snap.view) !== entry.turnSig) return null;
   const remainMs = entry.createdAt > 0 ? Math.max(0, ttlMs - (now - entry.createdAt)) : ttlMs;
-  return { ...snap, suggestions: [...entry.suggestions], turnSig: entry.turnSig, remainMs };
+  return { ...snap, suggestions: [...entry.suggestions], turnSig: entry.turnSig || curAnchor, anchorSig: entry.anchorSig || curAnchor, remainMs };
  };
  const dismissFollowupCards = (opts = {}) => {
-  const snap = getActiveMainCascade(doc);
-  const cid = opts.cascadeId || snap.cascadeId || currentCascadeId;
+  const snap = getMain(doc);
+  const cid = opts.cascadeId || snap.cascadeId || curCid;
   if (cid) {
-   if (!opts.fromCancel) cancelInflight(cid, 2500);
+   if (!opts.fromCancel) cancelReq(cid, 2500);
    const existing = sessionStore.get(cid);
    if (existing) {
-    if (opts.markDismissed) touchSessionEntry(cid, { dismissed: true });
-    else if (!opts.keepSuggestion) touchSessionEntry(cid, { suggestions: [], turnSig: '', dismissed: false });
+    if (opts.markDismissed) touchEntry(cid, { dismissed: true });
+    else if (!opts.keepSuggestion) touchEntry(cid, { suggestions: [], turnSig: '', anchorSig: '', dismissed: false });
    }
   }
-  removeFollowupCardsDom();
+  rmCardsDom();
  };
- const applyFollowupCard = (text, ownerCascadeId = '') => {
+ const applyFollowupCard = (text, ownerCid = '') => {
   if (destroyed || !config.enabled || acceptingNow || !text) return false;
-  if (hasBlockingUiOpen(doc)) return false;
-  const snap = getActiveMainCascade(doc);
-  if (!snap.editor || !snap.cascadeId || (ownerCascadeId && snap.cascadeId !== ownerCascadeId)) return false;
+  if (isBlocked(doc)) return false;
+  const snap = getMain(doc);
+  if (!snap.editor || !snap.cascadeId || (ownerCid && snap.cascadeId !== ownerCid)) return false;
   acceptingNow = true;
   try {
    const strictFocus = (win && win.__agPrismStrictInputFocus) || G.__agPrismStrictInputFocus || null;
@@ -467,38 +473,38 @@ function createPromptSuggesterRuntime(env = {}) {
    const ok = insertTextIntoComposer(doc, snap.editor, text);
    if (!ok) return false;
    safeRun(() => snap.editor.focus?.());
-   touchSessionEntry(snap.cascadeId, { dismissed: true });
-   removeFollowupCardsDom();
+   touchEntry(snap.cascadeId, { dismissed: true });
+   rmCardsDom();
    return true;
   } finally {
    acceptingNow = false;
   }
  };
  const selectFollowupCard = (idx = 0) => {
-  const offered = getOfferedSuggestionsForActiveCascade();
+  const offered = getOffered();
   if (!offered || !offered.suggestions.length) {
-   removeFollowupCardsDom();
+   rmCardsDom();
    return false;
   }
   const text = offered.suggestions[idx] || offered.suggestions[0];
   return applyFollowupCard(text, offered.cascadeId);
  };
- const syncFollowupCardsForActiveCascade = () => {
-  clearTtlTimer();
-  const offered = getOfferedSuggestionsForActiveCascade();
-  const mount = offered ? resolveFollowupMount(offered) : null;
+ const syncCards = () => {
+  clrTtl();
+  const offered = getOffered();
+  const mount = offered ? findMount(offered) : null;
   const host = mount?.parent || null;
   if (!offered || !host) {
-   removeFollowupCardsDom();
+   rmCardsDom();
    return false;
   }
   ttlExpiryTimer = setTimeout(() => {
    ttlExpiryTimer = null;
-   if (!destroyed && config.enabled) syncFollowupCardsForActiveCascade();
+   if (!destroyed && config.enabled) syncCards();
   }, Math.min(2147483600, offered.remainMs + 60));
   ttlExpiryTimer?.unref?.();
   const labels = getLabels();
-  const nextSig = `${offered.cascadeId}\x1f${offered.turnSig}\x1f${labels.header}\x1f${offered.suggestions.join('\x1e')}`;
+  const nextSig = `${offered.cascadeId}\x1f${offered.anchorSig || offered.turnSig}\x1f${labels.header}\x1f${offered.suggestions.join('\x1e')}`;
   const existingNodes = doc.querySelectorAll ? doc.querySelectorAll(CARDS_SEL) : [];
   let reused = null;
   let removedAny = false;
@@ -508,8 +514,8 @@ function createPromptSuggesterRuntime(env = {}) {
     !reused &&
     n.parentNode === host &&
     n.isConnected !== false &&
-    lastRenderedHost === host &&
-    lastRenderedSig === nextSig &&
+    lastHost === host &&
+    lastSig === nextSig &&
     (!mount.before || n.nextSibling === mount.before)
    ) {
     reused = n;
@@ -519,7 +525,7 @@ function createPromptSuggesterRuntime(env = {}) {
    }
   }
   if (reused) {
-   if (removedAny) drainMutObserver();
+   if (removedAny) drainMo();
    return true;
   }
   ensureStyle();
@@ -540,76 +546,82 @@ function createPromptSuggesterRuntime(env = {}) {
   cardsEl.appendChild(rowEl);
   if (mount.before && isFn(host.insertBefore)) host.insertBefore(cardsEl, mount.before);
   else host.appendChild(cardsEl);
-  lastRenderedHost = host; lastRenderedSig = nextSig;
-  drainMutObserver();
+  lastHost = host; lastSig = nextSig;
+  drainMo();
   return true;
  };
  const runSuggestRpc = async (cascadeId, payload, checkEnabled) => {
   const requestId = `sg_${++reqCounter}_${Date.now().toString(36)}`;
-  inflightByCascade.set(cascadeId, requestId);
+  inflight.set(cascadeId, requestId);
   setSnap('loading');
   let res = null, callErr = null;
-  try { res = await bridge.call('suggest', { ...payload, lang: resolveDocLang(doc), requestId }, DEFAULT_RPC_TIMEOUT_MS); }
+  try { res = await bridge.call('suggest', { ...payload, lang: resolveDocLang(doc), requestId }, RPC_TMO); }
   catch (err) { callErr = err; }
-  if (destroyed || (checkEnabled && !config.enabled) || inflightByCascade.get(cascadeId) !== requestId) return { aborted: true };
-  inflightByCascade.delete(cascadeId);
+  if (destroyed || (checkEnabled && !config.enabled) || inflight.get(cascadeId) !== requestId) return { aborted: true };
+  inflight.delete(cascadeId);
   return { aborted: false, res, callErr };
  };
  const triggerSuggest = async (opts = {}) => {
   if (destroyed || !config.enabled) return { ok: false, reason: 'disabled' };
-  const snap = getActiveMainCascade(doc), targetCascadeId = snap.cascadeId;
-  if (!targetCascadeId || !snap.view || !snap.editor) return { ok: false, reason: 'no-active-cascade' };
-  if (isSnapRunning(snap) || hasBlockingUiOpen(doc)) return { ok: false, reason: 'agent-running' };
-  if (inflightByCascade.has(targetCascadeId)) return { ok: false, reason: 'already-loading' };
-  const turns = extractTurnsFromView(snap.view);
+  const snap = getMain(doc), tCid = snap.cascadeId;
+  if (!tCid || !snap.view || !snap.editor) return { ok: false, reason: 'no-active-cascade' };
+  if (isSnapRun(snap) || isBlocked(doc)) return { ok: false, reason: 'agent-running' };
+  if (inflight.has(tCid)) return { ok: false, reason: 'already-loading' };
+  const turns = getTurns(snap.view);
   if (!turns.length || turns[turns.length - 1].role !== 'assistant') return { ok: false, reason: 'no-completed-assistant-turn' };
   if (opts.fromAuto) {
-   if (shouldSilenceByAssistantTail(turns[turns.length - 1].text)) return { ok: false, reason: 'tail-silence-gate' };
+   if (isTailSilent(turns[turns.length - 1].text)) return { ok: false, reason: 'tail-silence-gate' };
    if (getComposerText(snap.editor).trim().length > 0) return { ok: false, reason: 'composer-non-empty' };
   }
-  const changedFiles = extractChangedFilesSummary(snap.view);
-  const sigNow = computeViewSig(turns, snap.view, changedFiles), forceRefresh = Boolean(opts.forceRefresh), existing = sessionStore.get(targetCascadeId);
+  const changedFiles = getCfSum(snap.view);
+  const anchorNow = computeAnchorSig(turns);
+  const sigNow = computeViewSig(turns, snap.view, changedFiles), forceRefresh = Boolean(opts.forceRefresh), existing = sessionStore.get(tCid);
   if (!forceRefresh && existing && existing.turnSig === sigNow && existing.suggestions?.length && !existing.dismissed) {
    setSnap('ready', [...existing.suggestions]);
-   syncFollowupCardsForActiveCascade();
+   syncCards();
    return { ok: true, cached: true, suggestions: [...existing.suggestions], suggestion: existing.suggestions[0] };
   }
-  touchSessionEntry(targetCascadeId, { sampledSig: sigNow });
-  if (snap.cascadeId === targetCascadeId) removeFollowupCardsDom();
-  const rpc = await runSuggestRpc(targetCascadeId, { cascadeId: targetCascadeId, turns, ...(changedFiles ? { changedFiles } : {}), forceRefresh }, true);
+  touchEntry(tCid, { sampledSig: sigNow });
+  const rpc = await runSuggestRpc(tCid, { cascadeId: tCid, turns, ...(changedFiles ? { changedFiles } : {}), forceRefresh }, true);
   if (rpc.aborted) { setSnap('idle'); return { ok: false, cancelled: true }; }
-  if (getCurrentSessionKey() !== targetCascadeId) return { ok: false, cancelled: true, reason: 'session-changed' };
-  const list = normalizeSuggestionList(rpc.res);
+  if (getSessKey() !== tCid) return { ok: false, cancelled: true, reason: 'session-changed' };
+  const list = normList(rpc.res);
+  const liveExisting = sessionStore.get(tCid);
   if (!rpc.res?.ok || !list.length) {
-   touchSessionEntry(targetCascadeId, { suggestions: [], turnSig: '', dismissed: false });
+   if (!forceRefresh && liveExisting && liveExisting.anchorSig === anchorNow && liveExisting.suggestions?.length && !liveExisting.dismissed) {
+    setSnap('ready', [...liveExisting.suggestions]);
+    syncCards();
+    return { ok: false, preserved: true, errorCode: inferErrorCode(rpc.res, rpc.callErr), error: String(rpc.res?.error || rpc.callErr?.message || rpc.res?.reason || 'suggest-failed'), suggestions: [...liveExisting.suggestions] };
+   }
+   touchEntry(tCid, { suggestions: [], turnSig: '', anchorSig: '', dismissed: false });
    settleSnapshot(rpc.res, rpc.callErr, 'suggest-failed', list.length > 0);
-   syncFollowupCardsForActiveCascade();
+   syncCards();
    return { ok: false, errorCode: snapshot.errorCode, error: snapshot.error };
   }
   const originTs = Number(opts.completedAt) > 0 ? Number(opts.completedAt) : nowMs();
-  touchSessionEntry(targetCascadeId, { turnSig: sigNow, suggestions: list, dismissed: false, sampledSig: sigNow, createdAt: originTs });
+  touchEntry(tCid, { turnSig: sigNow, anchorSig: anchorNow, suggestions: list, dismissed: false, sampledSig: sigNow, createdAt: originTs });
   setSnap('ready', list);
-  syncFollowupCardsForActiveCascade();
-  return { ok: true, cascadeId: targetCascadeId, suggestions: [...list], suggestion: list[0], engine: rpc.res.engine, cached: Boolean(rpc.res.cached) };
+  syncCards();
+  return { ok: true, cascadeId: tCid, suggestions: [...list], suggestion: list[0], engine: rpc.res.engine, cached: Boolean(rpc.res.cached) };
  };
  const BRIDGE_OFFLINE_MSG = 'Suggester bridge unavailable';
  const requestSuggestions = async (opts = {}) => {
   const force = Boolean(opts?.force);
   if (destroyed || !config.enabled) { setSnap('idle', [], 'disabled'); return { ok: false, suggestions: [], errorCode: 'disabled', error: '' }; }
-  const reqSessionKey = getCurrentSessionKey();
-  const snap = getActiveMainCascade(doc), cascadeId = snap.cascadeId || currentCascadeId || 'default-main';
-  const turns = snap.view ? extractTurnsFromView(snap.view) : [];
+  const reqSessionKey = getSessKey();
+  const snap = getMain(doc), cascadeId = snap.cascadeId || curCid || 'default-main';
+  const turns = snap.view ? getTurns(snap.view) : [];
   const draft = isStr(opts.draft) ? opts.draft : getComposerText(snap.editor);
   const contextText = isStr(opts.contextText) ? opts.contextText : '';
-  const changedFiles = isStr(opts.changedFiles) ? opts.changedFiles : extractChangedFilesSummary(snap.view);
+  const changedFiles = isStr(opts.changedFiles) ? opts.changedFiles : getCfSum(snap.view);
   const inputSig = `${cascadeId}\x1f${computeTurnSig(turns)}\x1f${draft}\x1f${contextText}\x1f${changedFiles}`;
   if (!force && snapshot.sessionKey === reqSessionKey && snapshot.inputSig === inputSig && snapshot.status === 'ready' && snapshot.suggestions.length > 0 && Date.now() - snapshot.updatedAt <= getTtlMs()) {
    return { ok: true, suggestions: [...snapshot.suggestions], source: 'cache' };
   }
   const rpc = await runSuggestRpc(cascadeId, { cascadeId, turns, draft, contextText, ...(changedFiles ? { changedFiles } : {}), forceRefresh: force }, false);
   if (rpc.aborted) return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
-  if (getCurrentSessionKey() !== reqSessionKey) return { ok: false, suggestions: [], errorCode: 'cancelled', error: '', reason: 'session-changed' };
-  const list = normalizeSuggestionList(rpc.res), bridgeOffline = rpc.res?.reason === 'bridge-offline' || rpc.res?.reason === 'bridge-disposed';
+  if (getSessKey() !== reqSessionKey) return { ok: false, suggestions: [], errorCode: 'cancelled', error: '', reason: 'session-changed' };
+  const list = normList(rpc.res), bridgeOffline = rpc.res?.reason === 'bridge-offline' || rpc.res?.reason === 'bridge-disposed';
   if (bridgeOffline || !rpc.res?.ok || !list.length) {
    settleSnapshot(bridgeOffline ? { reason: rpc.res.reason, error: BRIDGE_OFFLINE_MSG } : rpc.res, rpc.callErr, 'suggest-failed', list.length > 0);
    return { ok: false, suggestions: [], errorCode: snapshot.errorCode, error: snapshot.error };
@@ -618,130 +630,130 @@ function createPromptSuggesterRuntime(env = {}) {
   return { ok: true, suggestions: [...list], source: 'live' };
  };
  const subscribe = (listener) => (isFn(listener) ? (subscribers.add(listener), () => { subscribers.delete(listener); }) : () => {});
- const scheduleSettleForCascade = (cid, delayMs, completedAtTs = 0, retriesLeft = 4) => {
-  clearSettleTimer();
-  settleCascadeId = cid;
+ const schedSettle = (cid, delayMs, completedAtTs = 0, retriesLeft = 4) => {
+  clrSettle();
+  settleCid = cid;
   settleCompletedAt = completedAtTs > 0 ? completedAtTs : nowMs();
   settleTimer = setTimeout(() => {
    settleTimer = null;
-   const targetCid = settleCascadeId, targetCompletedAt = settleCompletedAt;
-   settleCascadeId = '';
+   const targetCid = settleCid, targetCompletedAt = settleCompletedAt;
+   settleCid = '';
    settleCompletedAt = 0;
    if (destroyed || !config.enabled || !targetCid) return;
    if (nowMs() - targetCompletedAt > getTtlMs()) {
-    bgCompletedAtByCascade.delete(targetCid);
+    bgDoneAt.delete(targetCid);
     return;
    }
-   const latestSnap = getActiveMainCascade(doc);
+   const latestSnap = getMain(doc);
    if (latestSnap.cascadeId !== targetCid || !latestSnap.view || !latestSnap.editor) return;
-   if (isSnapRunning(latestSnap) || hasBlockingUiOpen(doc)) return;
-   const turns = extractTurnsFromView(latestSnap.view);
+   if (isSnapRun(latestSnap) || isBlocked(doc)) return;
+   const turns = getTurns(latestSnap.view);
    const hasAssistantTail = turns.length > 0 && turns[turns.length - 1].role === 'assistant';
    const sig = hasAssistantTail ? computeViewSig(turns, latestSnap.view) : '';
    const prevEntry = sessionStore.get(targetCid);
    if (!hasAssistantTail || !sig || (prevEntry && prevEntry.sampledSig === sig)) {
-    if (retriesLeft > 0) scheduleSettleForCascade(targetCid, 360, targetCompletedAt, retriesLeft - 1);
-    else bgCompletedAtByCascade.delete(targetCid);
+    if (retriesLeft > 0) schedSettle(targetCid, 360, targetCompletedAt, retriesLeft - 1);
+    else bgDoneAt.delete(targetCid);
     return;
    }
-   bgCompletedAtByCascade.delete(targetCid);
+   bgDoneAt.delete(targetCid);
    void triggerSuggest({ fromAuto: true, completedAt: targetCompletedAt });
   }, delayMs);
  };
- const registerIdleSessionSig = (cid, view) => {
+ const regIdleSig = (cid, view) => {
   if (!view || sessionStore.has(cid)) return;
-  const turns = extractTurnsFromView(view);
+  const turns = getTurns(view);
   const existingSig = turns.length ? computeViewSig(turns, view) : '';
-  if (existingSig) touchSessionEntry(cid, { turnSig: '', suggestions: [], dismissed: false, sampledSig: existingSig, createdAt: 0 });
+  if (existingSig) touchEntry(cid, { turnSig: '', suggestions: [], dismissed: false, sampledSig: existingSig, createdAt: 0 });
  };
- const checkAgentStateTransition = () => {
+ const checkState = () => {
   if (destroyed || !config.enabled) return;
-  const snap = getActiveMainCascade(doc);
+  const snap = getMain(doc);
   const cid = snap.cascadeId;
-  scanSidebarBackgroundCompletions(cid);
+  scanBgDone(cid);
   if (!cid || !snap.view) {
-   currentCascadeId = '';
-   clearSettleTimer();
-   clearTtlTimer();
-   removeFollowupCardsDom();
+   curCid = '';
+   clrSettle();
+   clrTtl();
+   rmCardsDom();
    return;
   }
-  const runningNow = isSnapRunning(snap);
-  if (cid !== currentCascadeId) {
+  const runningNow = isSnapRun(snap);
+  if (cid !== curCid) {
    isolateForSession(cid);
-   currentCascadeId = cid;
-   clearSettleTimer();
-   runningByCascade.set(cid, runningNow);
-   syncFollowupCardsForActiveCascade();
-   const bgDoneAt = bgCompletedAtByCascade.get(cid) || 0;
-   if (bgDoneAt > 0) {
-    const ageMs = nowMs() - bgDoneAt;
-    if (ageMs < 0 || ageMs > getTtlMs()) bgCompletedAtByCascade.delete(cid);
-    else if (!runningNow && config.enabled) scheduleSettleForCascade(cid, 320, bgDoneAt, 5);
+   curCid = cid;
+   clrSettle();
+   runMap.set(cid, runningNow);
+   syncCards();
+   const bgTs = bgDoneAt.get(cid) || 0;
+   if (bgTs > 0) {
+    const ageMs = nowMs() - bgTs;
+    if (ageMs < 0 || ageMs > getTtlMs()) bgDoneAt.delete(cid);
+    else if (!runningNow && config.enabled) schedSettle(cid, 320, bgTs, 5);
     return;
    }
-   registerIdleSessionSig(cid, runningNow ? null : snap.view);
+   regIdleSig(cid, runningNow ? null : snap.view);
    return;
   }
-  const wasRunning = Boolean(runningByCascade.get(cid));
-  runningByCascade.set(cid, runningNow);
+  const wasRunning = Boolean(runMap.get(cid));
+  runMap.set(cid, runningNow);
   if (runningNow) {
-   bgCompletedAtByCascade.delete(cid);
-   if (sessionStore.has(cid)) touchSessionEntry(cid, { suggestions: [], turnSig: '', dismissed: false });
-   if (settleCascadeId === cid) clearSettleTimer();
-   cancelInflight(cid, 2500);
-   removeFollowupCardsDom();
+   bgDoneAt.delete(cid);
+   if (sessionStore.has(cid)) touchEntry(cid, { suggestions: [], turnSig: '', anchorSig: '', dismissed: false });
+   if (settleCid === cid) clrSettle();
+   cancelReq(cid, 2500);
+   rmCardsDom();
    return;
   }
   if (wasRunning && !runningNow && config.enabled) {
-   bgCompletedAtByCascade.delete(cid);
-   scheduleSettleForCascade(cid, AUTO_SETTLE_MS, nowMs(), 4);
+   bgDoneAt.delete(cid);
+   schedSettle(cid, AUTO_SETTLE_MS, nowMs(), 4);
    return;
   }
-  const pendingBgDoneAt = bgCompletedAtByCascade.get(cid) || 0;
-  if (pendingBgDoneAt > 0 && config.enabled && !settleTimer && !inflightByCascade.has(cid)) {
+  const pendingBgDoneAt = bgDoneAt.get(cid) || 0;
+  if (pendingBgDoneAt > 0 && config.enabled && !settleTimer && !inflight.has(cid)) {
    const ageMs = nowMs() - pendingBgDoneAt;
    if (ageMs >= 0 && ageMs <= getTtlMs()) {
-    scheduleSettleForCascade(cid, 280, pendingBgDoneAt, 4);
+    schedSettle(cid, 280, pendingBgDoneAt, 4);
     return;
    }
-   bgCompletedAtByCascade.delete(cid);
+   bgDoneAt.delete(cid);
   }
-  if (!settleTimer && !inflightByCascade.has(cid)) registerIdleSessionSig(cid, snap.view);
-  syncFollowupCardsForActiveCascade();
+  if (!settleTimer && !inflight.has(cid)) regIdleSig(cid, snap.view);
+  syncCards();
  };
- const scheduleMountCheck = () => {
+ const schedMount = () => {
   if (destroyed || !config.enabled || mountRaf) return;
   const onMountTick = () => {
    mountRaf = 0;
    mountRafUsesTimeout = false;
-   checkAgentStateTransition();
+   checkState();
   };
   mountRafUsesTimeout = typeof win?.requestAnimationFrame !== 'function';
   mountRaf = mountRafUsesTimeout ? setTimeout(onMountTick, 32) : win.requestAnimationFrame(onMountTick);
  };
- const scheduleMutCheck = () => {
+ const schedMut = () => {
   if (destroyed || !config.enabled) return;
-  clearMutDebounce();
+  clrMut();
   mutDebounceTimer = setTimeout(() => {
    mutDebounceTimer = 0;
-   scheduleMountCheck();
+   schedMount();
   }, 120);
  };
  const activateRuntime = () => {
   if (destroyed || runtimeActive) return;
   runtimeActive = true;
   ensureStyle();
-  const initSnap = getActiveMainCascade(doc);
-  currentCascadeId = initSnap.cascadeId;
-  snapshot.sessionKey = getCurrentSessionKey();
-  if (currentCascadeId) {
-   const initRunning = isSnapRunning(initSnap);
-   runningByCascade.set(currentCascadeId, initRunning);
-   if (!initRunning) registerIdleSessionSig(currentCascadeId, initSnap.view);
+  const initSnap = getMain(doc);
+  curCid = initSnap.cascadeId;
+  snapshot.sessionKey = getSessKey();
+  if (curCid) {
+   const initRunning = isSnapRun(initSnap);
+   runMap.set(curCid, initRunning);
+   if (!initRunning) regIdleSig(curCid, initSnap.view);
   }
-  scanSidebarBackgroundCompletions(currentCascadeId);
-  on(doc, 'visibilitychange', () => { if (!destroyed && config.enabled && !doc.hidden && pendingHiddenCheck) { pendingHiddenCheck = false; scheduleMutCheck(); } }, true);
+  scanBgDone(curCid);
+  on(doc, 'visibilitychange', () => { if (!destroyed && config.enabled && !doc.hidden && pendingHiddenCheck) { pendingHiddenCheck = false; schedMut(); } }, true);
   const domBus = (win && (win.__agDomBus || win.__agPrismDomBus)) || null;
   if (!(domBus?.subscribe || isFn(win?.MutationObserver)) || !doc.documentElement) return;
   const isHcPortal = (n) => {
@@ -749,7 +761,7 @@ function createPromptSuggesterRuntime(env = {}) {
    const f = n.firstElementChild;
    return Boolean(n.hasAttribute?.('data-hover-card-popup') || f?.hasAttribute?.('data-hover-card-popup') || f?.firstElementChild?.hasAttribute?.('data-hover-card-popup') || (n.hasAttribute?.('data-base-ui-portal') && n.querySelector?.('[data-hover-card-popup]')));
   };
-  const isOwn = (n) => Boolean(n?.nodeType === 1 && (n.id === 'ag-prism-prompt-suggester-root' || n.id === SUGGESTER_STYLE_ID || n.hasAttribute?.('data-ag-prism-suggester-owned') || attrText(n, 'data-testid') === CARDS_TESTID));
+  const isOwn = (n) => Boolean(n?.nodeType === 1 && (n.id === 'ag-prism-prompt-suggester-root' || n.id === STYLE_ID || n.hasAttribute?.('data-ag-prism-suggester-owned') || attrText(n, 'data-testid') === CARDS_TESTID));
   const someMutNode = (m, fn) => {
    for (const list of [m.addedNodes, m.removedNodes]) {
     if (!list) continue;
@@ -799,26 +811,26 @@ function createPromptSuggesterRuntime(env = {}) {
    for (let i = 0; i < muts.length; i++) {
     const m = muts[i];
     if (m.type === 'attributes' && m.target === doc.documentElement) { sawRootAttr = true; continue; }
-    if ((m.type === 'childList' || m.type === 'attributes') && !isSuggesterNoise(m, budget)) { scheduleMutCheck(); return; }
+    if ((m.type === 'childList' || m.type === 'attributes') && !isSuggesterNoise(m, budget)) { schedMut(); return; }
    }
-   if (sawRootAttr) syncFollowupCardsForActiveCascade();
+   if (sawRootAttr) syncCards();
   };
   const obsOpts = { childList: true, subtree: true, attributes: true, attributeFilter: 'data-cascade-id|data-ag-cs-row-running|data-ag-cs-lang|data-ag-prism-lang|data-ag-pp-open|data-ag-cs-model-menu|hidden|class|data-op-thought-state'.split('|') };
   if (domBus?.subscribe) mutObserver = { disconnect: domBus.subscribe('suggester-dom', onMut, { doc, win, priority: 'low', observeOptions: obsOpts }) };
   else { mutObserver = new win.MutationObserver(onMut); mutObserver.observe(doc.documentElement, obsOpts); }
  };
  const deactivateRuntime = () => {
-  runtimeActive = false; clearSettleTimer(); clearTtlTimer(); clearMutDebounce(); cancelMountRaf();
-  lastRenderedHost = null; lastRenderedSig = ''; pendingHiddenCheck = false;
+  runtimeActive = false; clrSettle(); clrTtl(); clrMut(); clrRaf();
+  lastHost = null; lastSig = ''; pendingHiddenCheck = false;
   if (mutObserver) { safeRun(() => mutObserver.disconnect()); mutObserver = null; }
   while (listeners.length) safeRun(listeners.pop());
-  for (const [, rid] of inflightByCascade.entries()) void bridge.call('cancel', { requestId: rid }, 2000).catch(() => {});
-  inflightByCascade.clear();
-  for (const store of [sessionStore, runningByCascade, sidebarRunningByCascade, bgCompletedAtByCascade]) store.clear();
-  currentCascadeId = ''; snapshot.sessionKey = '';
-  removeFollowupCardsDom();
-  doc.getElementById?.(SUGGESTER_STYLE_ID)?.remove?.();
-  doc.documentElement?.removeAttribute?.(SUGGESTER_HTML_ATTR);
+  for (const [, rid] of inflight.entries()) void bridge.call('cancel', { requestId: rid }, 2000).catch(() => {});
+  inflight.clear();
+  for (const store of [sessionStore, runMap, sbRunMap, bgDoneAt]) store.clear();
+  curCid = ''; snapshot.sessionKey = '';
+  rmCardsDom();
+  doc.getElementById?.(STYLE_ID)?.remove?.();
+  doc.documentElement?.removeAttribute?.(HTML_ATTR);
  };
  const applyConfig = (nextCfg = {}, nextBackend = null) => {
   if (destroyed) return;
@@ -827,9 +839,9 @@ function createPromptSuggesterRuntime(env = {}) {
    config = { enabled: nextCfg.enabled === undefined ? config.enabled : Boolean(nextCfg.enabled), ttlMinutes: Number.isFinite(nextTtl) && nextTtl > 0 ? Math.max(1, Math.min(120, Math.round(nextTtl))) : config.ttlMinutes };
   }
   if (nextBackend && typeof nextBackend === 'object') backendMeta = { ...backendMeta, ...nextBackend };
-  removeLegacyDom();
+  rmLegacy();
   if (config.enabled) {
-   activateRuntime(); ensureStyle(); setA(doc.documentElement, SUGGESTER_HTML_ATTR, 'on'); syncFollowupCardsForActiveCascade(); patchSnapshot({});
+   activateRuntime(); ensureStyle(); setA(doc.documentElement, HTML_ATTR, 'on'); syncCards(); patchSnapshot({});
   } else {
    deactivateRuntime(); resetSnapshot('idle', '', '');
   }
@@ -840,8 +852,8 @@ function createPromptSuggesterRuntime(env = {}) {
   return res;
  };
  const sync = () => {
-  removeLegacyDom();
-  if (config.enabled) checkAgentStateTransition();
+  rmLegacy();
+  if (config.enabled) checkState();
   void refresh();
  };
  const destroy = () => {
@@ -849,30 +861,30 @@ function createPromptSuggesterRuntime(env = {}) {
   destroyed = true;
   deactivateRuntime();
   subscribers.clear();
-  removeLegacyDom();
+  rmLegacy();
   doc.getElementById?.(MODEL_DD_STYLE_ID)?.remove?.();
   bridge.dispose();
  };
  const getDebugState = () => {
-  const offered = getOfferedSuggestionsForActiveCascade();
+  const offered = getOffered();
   return {
    destroyed, active: runtimeActive, observerActive: Boolean(mutObserver), listenerCount: listeners.length,
-   config: { ...config }, backend: { ...backendMeta }, currentCascadeId, cardsActive: Boolean(offered),
-   loading: Boolean(currentCascadeId && inflightByCascade.has(currentCascadeId)),
+   config: { ...config }, backend: { ...backendMeta }, currentCascadeId: curCid, cardsActive: Boolean(offered),
+   loading: Boolean(curCid && inflight.has(curCid)),
    suggestions: offered ? [...offered.suggestions] : [], suggestion: offered ? offered.suggestions[0] || '' : '', trackedSessions: sessionStore.size,
   };
  };
- removeLegacyDom();
+ rmLegacy();
  void refresh();
  return {
   sync, refresh, applyConfig, triggerSuggest, requestSuggestions, getSnapshot: readSnapshot, subscribe,
-  checkAgentStateTransition, selectFollowupCard, dismissFollowupCards,
-  extractConversationTurns: () => { const snap = getActiveMainCascade(doc); return snap.view ? extractTurnsFromView(snap.view) : []; },
-  getDebugState, shouldSilenceByAssistantTail, extractChangedFilesSummary, destroy,
+  checkAgentStateTransition: checkState, selectFollowupCard, dismissFollowupCards,
+  extractConversationTurns: () => { const snap = getMain(doc); return snap.view ? getTurns(snap.view) : []; },
+  getDebugState, shouldSilenceByAssistantTail: isTailSilent, extractChangedFilesSummary: getCfSum, destroy,
  };
 }
-createPromptSuggesterRuntime.shouldSilenceByAssistantTail = shouldSilenceByAssistantTail;
-createPromptSuggesterRuntime.extractChangedFilesSummary = extractChangedFilesSummary;
+createPromptSuggesterRuntime.shouldSilenceByAssistantTail = isTailSilent;
+createPromptSuggesterRuntime.extractChangedFilesSummary = getCfSum;
 G.__agPrismSuggesterFactory = createPromptSuggesterRuntime;
 if (typeof window !== 'undefined' && window) window.__agPrismSuggesterFactory = createPromptSuggesterRuntime;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : this);

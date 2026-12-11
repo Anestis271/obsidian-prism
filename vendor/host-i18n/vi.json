@@ -1191,7 +1191,7 @@
     "Customize Section": "Customize Section",
     "Customize Sections": "Customize Sections",
     "Customize Shortcuts": "Customize Phím tắt",
-    "Customize Sidebar": "Customize Sidebar",
+    "Customize Sidebar": "Tùy chỉnh thanh bên",
     "Customize section": "Customize section",
     "Customize sections": "Customize sections",
     "Cut": "Cut",
@@ -1797,7 +1797,7 @@
     "Fork conversation in this folder": "Fork Hội thoại in this Thư mục",
     "Fork warning": "Fork warning",
     "Forked conversation": "Forked Hội thoại",
-    "Forked from": "Forked from",
+    "Forked from": "Tách nhánh từ",
     "Forward": "Chuyển tiếp",
     "Forward 5s (→)": "Forward 5s (→)",
     "Found in This Workspace": "Found in This Không gian làm việc",
@@ -3191,7 +3191,7 @@
     "Repositories": "Kho lưu trữ",
     "Repository": "Kho lưu trữ",
     "Request Quota": "Yêu cầu Quota",
-    "Request Review": "Yêu cầu Review",
+    "Request Review": "Yêu cầu đánh giá",
     "Requested changes": "Requested Thay đổi",
     "Requesting sender WebContents navigated": "Requesting sender WebContents navigated",
     "Requesting sender WebContents was destroyed": "Requesting sender WebContents was destroyed",
@@ -4814,7 +4814,7 @@
     "Continue as a new conversation": "Tiếp tục thành hội thoại mới",
     "Stop Side Question": "Dừng câu hỏi phụ",
     "Stop side question": "Dừng câu hỏi phụ",
-    "Hide snow": "Ẩn snow",
+    "Hide snow": "Ẩn tuyết",
     "Show snow": "Hiển thị snow",
     "Hide Seasonal Touches": "Ẩn Seasonal Touches",
     "Show Seasonal Touches": "Hiển thị Seasonal Touches",
@@ -4830,7 +4830,10 @@
     "subagents running": "Tác tử phụ running",
     "Inbox Mode": "Chế độ Hộp thư đến",
     "Locked while grouped by Status": "Đã khóa khi nhóm theo Trạng thái",
-    "Show Subtitles": "Hiển thị phụ đề"
+    "Show Subtitles": "Hiển thị phụ đề",
+    "hide snow": "Ẩn tuyết",
+    "Personal Gemini API Keys": "Khóa API Gemini cá nhân",
+    "Personal Gemini API key": "Khóa API Gemini cá nhân"
   },
   "patterns": [
     {

@@ -1537,3 +1537,118 @@ test('#398: _failedAutoTags uses cooldown recovery, scheduled check logs errors,
   const subSrc = fs.readFileSync(path.join(ROOT, 'src', 'daemon', 'update-storage-subsystem.mjs'), 'utf8');
   assert.ok(subSrc.includes('Scheduled auto-update check failed:'), 'Scheduled auto-update errors must be logged');
 });
+
+test('Issue #404: UpdateService HTTP 429 propagates ok:false/http_429 through check-update and dock-tab-system-about renders rate-limit error across locales without misreporting Up to date', async (t) => {
+  const vm = await import('node:vm');
+  const { createSettingsMiniDom } = await import('./helpers/mini-dom.mjs');
+  const workDir = makeTempDir('prism-404-429-');
+  t.after(() => fs.rmSync(workDir, { recursive: true, force: true }));
+
+  const pluginDir = path.join(workDir, 'plugin');
+  fs.mkdirSync(pluginDir, { recursive: true });
+  fs.writeFileSync(
+    path.join(pluginDir, 'cdp.js'),
+    "module.exports={PLUGIN_VERSION:'1.0.9',DEFAULT_CONFIG:{autoUpdate:'off',updateChannel:'stable',language:'en'},SYNC_ROOT_FILES:['cdp.js'],readConfig:()=>({autoUpdate:'off',updateChannel:'stable',language:'en'}),validateConfigEntry:()=>true,buildInjectExpression:()=>'(()=>{})()'};\n",
+    'utf8'
+  );
+
+  const svc = new UpdateService({
+    platform: 'win32',
+    currentVersion: '1.0.9',
+    fetchFn: async () => ({
+      ok: false,
+      status: 429,
+      body: { cancel: async () => {} },
+    }),
+  });
+
+  const daemon = new PrismDaemon({
+    rootDir: pluginDir,
+    silent: true,
+    enableAutoUpdateTimer: false,
+    _testUpdateService: svc,
+  });
+
+  // 1) Daemon check-update (both manual:true and default manual:false) must return ok:false & lastError:'http_429'
+  const chkManual = await daemon.executeRepoAction({ action: 'check-update', force: true, manual: true });
+  assert.equal(chkManual.ok, false, 'check-update must return ok:false on HTTP 429');
+  assert.equal(chkManual.error, 'http_429');
+  assert.equal(chkManual.lastError, 'http_429');
+  assert.equal(chkManual.hasUpdate, false);
+
+  const chkAutoFlag = await daemon.executeRepoAction({ action: 'check-update', force: true });
+  assert.equal(chkAutoFlag.ok, false, 'check-update (manual=false) must also return ok:false on HTTP 429');
+  assert.equal(chkAutoFlag.error, 'http_429');
+  assert.equal(chkAutoFlag.lastError, 'http_429');
+
+  // Backward compatibility: passive update-status keeps ok:true while preserving lastError
+  const passiveSt = await daemon.executeRepoAction({ action: 'update-status' });
+  assert.equal(passiveSt.ok, true);
+  assert.equal(passiveSt.lastError, 'http_429');
+
+  // 2) End-to-end Dock System About card across locales
+  const dockDir = path.join(ROOT, 'vendor', 'prism-dock');
+  const localeExpectations = [
+    ['en', 'Rate limited (HTTP 429).', 'Up to date'],
+    ['zh-CN', '请求过于频繁 (HTTP 429)。', '已是最新'],
+    ['tr', 'İstek sınırı aşıldı (HTTP 429).', 'Güncel'],
+    ['vi', 'Quá nhiều yêu cầu (HTTP 429).', 'Đã mới nhất'],
+    ['pt-BR', 'Limite de taxa atingido (HTTP 429).', 'Atualizado'],
+  ];
+
+  for (const [loc, expectedWhat, forbiddenUpToDate] of localeExpectations) {
+    const { doc } = createSettingsMiniDom();
+    const sb = { document: doc, console, setTimeout, clearTimeout };
+    sb.window = sb;
+    sb.globalThis = sb;
+    const vmCtx = vm.createContext(sb);
+    for (const f of [
+      'dock-i18n-cjk.js',
+      'dock-i18n-latin.js',
+      'dock-i18n-v2-cjk.js',
+      'dock-i18n-v2-latin.js',
+      'dock-i18n-v2-vi.js',
+      'dock-i18n-v2-pt-br.js',
+      'dock-bridges.js',
+      'dock-ui-kit.js',
+      'dock-tab-system-about.js',
+    ]) {
+      vm.runInContext(fs.readFileSync(path.join(dockDir, f), 'utf8'), vmCtx);
+    }
+
+    const br = sb.__agPrismDockBridges;
+    const st = { lang: loc, config: { updateChannel: 'stable', language: loc } };
+    const toasts = [];
+    const aboutHost = doc.createElement('div');
+    const ctx = {
+      doc,
+      win: sb,
+      lang: loc,
+      version: '1.0.9',
+      uiKit: sb.__agPrismDockUiKit,
+      bridges: br,
+      state: st,
+      el: br.createEl(doc),
+      t: br.createTranslator(st, { doc, win: sb }),
+      toast: (msg, opts) => { toasts.push({ msg, opts }); },
+      showHumanError: (e, opts = {}) => br.showHumanError(e, { ctx, ...opts }),
+      callRepo: (action, payload) => daemon.executeRepoAction({ ...(payload || {}), action }),
+    };
+
+    sb.__agPrismDockSystemAbout.renderAbout(aboutHost, ctx);
+    await new Promise((r) => setTimeout(r, 15));
+
+    const checkBtn = aboutHost.querySelector('[data-dock-action="check-update"]');
+    const applyBtn = aboutHost.querySelector('[data-dock-action="apply-update"]');
+    const statusSpan = aboutHost.querySelector('.dock-muted');
+    assert.ok(checkBtn && applyBtn && statusSpan);
+
+    checkBtn.click();
+    await new Promise((r) => setTimeout(r, 25));
+
+    assert.equal(statusSpan.textContent, expectedWhat, `[${loc}] must display rate-limit summary instead of Up to date`);
+    assert.notEqual(statusSpan.textContent, forbiddenUpToDate);
+    assert.equal(applyBtn.disabled, true);
+    assert.ok(toasts.some((item) => String(item.msg || '').includes('HTTP 429')), `[${loc}] must toast HTTP 429 human error`);
+  }
+});

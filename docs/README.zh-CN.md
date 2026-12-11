@@ -34,7 +34,7 @@
 > **非官方社区项目与商标免责声明 (Non-Affiliation Disclaimer)**
 >
 > **Obsidian Prism is an independent open-source project and is not affiliated with or endorsed by Google LLC.**
-> 本项目为独立的开源社区工程，与 Google LLC 无任何隶属、赞助或官方背书关系；文中提及的 “Antigravity” 与 “Google” 仅作兼容性说明用途。
+> 本项目为独立的开源社区工程，与 Google LLC 无任何隶属、赞助或官方背书关系；文中提及的 “Antigravity” 与 “Google” 仅作兼容性说明用途。安装前请先阅读文末完整 [**五维免责声明与安全边界说明**](#免责声明与安全边界说明)。
 
 ---
 
@@ -293,3 +293,13 @@ obsidian-prism/
 - **代码签名计划与策略**：完整签名范围、公开 CI 签名流程与团队审签治理请见 [**`docs/CODE_SIGNING_POLICY.md`**](./CODE_SIGNING_POLICY.md)。Windows 官方发版产物（`obsidian-prism-wgc-bridge.exe`、`obsidian-prism-watcher.exe` 与 `obsidian-prism-installer.exe`）计划采用 [SignPath.io](https://signpath.io/) 提供的免费开源代码签名服务，并由 [SignPath Foundation](https://signpath.org/) 颁发证书；可复现 `@v3.2` 签名流水线已集成于 [`.github/workflows/release.yml`](../.github/workflows/release.yml)，**待公开仓库 CI 签名管道启用后于官方公开标签发版生效**（在签名管道正式启用前，未签名构建仍可能触发系统初次运行提示）。
 - **开源协议、项目成员与安全政策**：本项目采用 **[`GPL-3.0-only`](../LICENSE)** 开源许可（附 [`NOTICE`](../NOTICE) 归属声明），全部源码公开可审计且零运行期外部 npm 依赖；项目维护者与社区贡献者名单见 [`docs/CONTRIBUTORS.md`](./CONTRIBUTORS.md)，安全漏洞披露与证书撤销机制见 [`.github/SECURITY.md`](../.github/SECURITY.md)。
 - **发版产物验真**：每次 GitHub Release 均附带由公开 CI 生成的 `SHA256SUMS.txt` 校验清单；用户可随时核对文件 SHA-256 哈希，并在签名管道启用后通过 PowerShell `Get-AuthenticodeSignature` 核验 Authenticode 数字签名。
+
+---
+
+## 免责声明与安全边界说明
+
+1. **非官方归属与商标边界**：**Obsidian Prism** 是基于 `GPL-3.0-only` 协议发布的独立非官方社区开源项目，**与 Google LLC 及 Antigravity 官方团队无任何隶属、赞助或官方背书关系**；文档中出现的 `"Google"` 与 `"Antigravity"` 仅用于兼容性描述与说明。
+2. **GPL-3.0 `"AS IS"` 无担保条款与宿主升级兼容风险**：本软件依据 [`GPL-3.0-only`](../LICENSE) 第 15–16 条按**「现状（`"AS IS"`）」**提供，不附带任何明示或默示担保。上游 Antigravity 宿主客户端升级（UI / DOM / CSS / 内部 RPC 变更）在适配完成前可能暂时影响或中断部分注入体验，用户须自行评估并承担使用风险。
+3. **账号合规安全与高危工具严格划界**：上游账号风控策略与服务条款会独立演进，用户须自行评估其所在组织规范与上游条款的合规性。**核心安全底线**：Obsidian Prism **严格定位于纯界面与工作台体验增强**——**零 `app.asar` 二进制篡改**、**零凭据/令牌窃取**、**零 API 代理/中转**、**零多号切换器**；所有遥测与 AI 辅助模块（`Ch13` 遥测、`Ch5` 思考转译、`Ch11` 提示词建议器）均保持按需开关与 Opt-in，且对本地官方状态保持只读。
+4. **数据备份与供应链/篡改分支验真**：安装或升级前请务必备份本地设置与工作区数据（可使用内置配置 `export` 导出与会话 `archive` 归档工具）。请**仅**从官方 [**`RMvdesi/obsidian-prism` Releases**](https://github.com/RMvdesi/obsidian-prism/releases) 下载二进制与安装归档，并核对公开 CI 生成的 `SHA256SUMS.txt` 校验摘要（以及签名管道启用后的代码签名，见 [`CODE_SIGNING_POLICY.md`](./CODE_SIGNING_POLICY.md)），防范非官方篡改分支或二次打包产物。
+5. **用户自带 API Key、费用及自定义素材版权**：当用户自行配置外部 LLM 接口或密钥（如思考转译 `Ch5` 或提示词建议器 `Ch11` 的 BYOK 场景）时，密钥安全、账单费用、配额限制及数据隐私合规均由用户自行承担；用户自行导入的 `custom.css`、自定义字体、图片、视频或 Steam 创意工坊壁纸素材，其版权与许可合规亦由用户自行负责。

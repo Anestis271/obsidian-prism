@@ -38,8 +38,8 @@ function hasHoverCard(el) { return hasAttr(el, 'data-hover-card-popup'); }
 var MODEL_SEL_ATTRS = 'data-effort|data-ag-cs-model-submenu|data-ag-cs-orch-l2|data-ag-cs-orch-l3|data-ces-orch-row'.split('|');
 var STEP_CTL_ROLES = toLookupMap('button|menu|menuitem|tooltip|toolbar|tab|tablist');
 var IGNORED_TAGS = toLookupMap('SCRIPT|STYLE|NOSCRIPT|CODE|PRE|SVG|PATH|CANVAS|INPUT|TEXTAREA|SELECT|OPTION|KBD|IFRAME|VIDEO|AUDIO|TITLE');
-var IGNORED_CLASSES = 'monaco-editor|monaco-diff-editor|diffOverview|view-lines|view-line|cdr|line-insert|line-delete|monaco-mouse-cursor-text|xterm|terminal|token|hljs|shiki|cm-editor|code-block|editor-instance|ag-cs-inline-diff-box|ag-cs-inline-diff-card|diff-editor|diff-view|diff-line|diff-hunk'.split('|');
-var DIFF_CLASS_SUBSTRS = 'diff-editor|diff-view|diff-line|diff-hunk|cm-editor|shiki|hljs'.split('|');
+var IGNORED_CLASSES = 'monaco-editor|monaco-diff-editor|diffOverview|view-lines|view-line|cdr|line-insert|line-delete|monaco-mouse-cursor-text|xterm|terminal|token|hljs|shiki|cm-editor|code-block|editor-instance|ag-cs-inline-diff-box|ag-cs-inline-diff-card|diff-editor|diff-view|diff-line|diff-hunk|prism-code|prismjs|syntax-highlight|code-viewer|file-viewer|code-preview|file-preview|source-viewer|source-code|code-line|code-lines|code-content|file-content|ace_editor|cm-line|cm-content|diff-gutter|diff-table|diff-code|git-diff|blob-code|inline-diff|side-diff'.split('|');
+var DIFF_CLASS_SUBSTRS = 'diff-editor|diff-view|diff-line|diff-hunk|cm-editor|shiki|hljs|prism-code|syntax-highlight|code-viewer|file-viewer|code-preview|file-preview|source-viewer|source-code|diff-gutter|diff-table|diff-code|git-diff|blob-code|inline-diff|side-diff'.split('|');
 var IGNORED_CLASS_MAP = toLookupMap(IGNORED_CLASSES);
 var MODEL_SELECTOR_TESTIDS = toLookupMap('model-selector-trigger|model-selector-effort-option|model-selector-effort-group|orchestrator-effort-bar|orchestrator-picker-effort');
 function getModelPanelRules() { var m = resolveDefaultReverseModule(root); return (m && m.MODEL_PANEL_RULES) || null; }
@@ -423,12 +423,13 @@ function isExternalOwnedElement(el) {
 return hasMatchingAncestor(el, _iepo);
 }
 function _icdc(el, tokens, tid) {
-if (hasAttr(el, 'data-ag-cs-inline-diff')) return true;
-if (tid) { var tl = String(tid).toLowerCase(); if (tl.indexOf('overview-panel-row-') !== 0 && (tl.indexOf('diff') !== -1 || tl.indexOf('code-viewer') !== -1 || tl.indexOf('file-viewer') !== -1 || tl.indexOf('terminal') !== -1 || tl.indexOf('command-output') !== -1)) return true; }
+if (hasAttr(el, 'data-ag-cs-inline-diff') || hasAttr(el, 'data-code')) return true;
+if (tid) { var tl = String(tid).toLowerCase(); if (tl.indexOf('overview-panel-row-') !== 0 && (tl.indexOf('diff') !== -1 || tl.indexOf('code-viewer') !== -1 || tl.indexOf('file-viewer') !== -1 || tl.indexOf('code-preview') !== -1 || tl.indexOf('file-preview') !== -1 || tl.indexOf('source-viewer') !== -1 || tl.indexOf('code-block') !== -1 || tl.indexOf('file-content') !== -1 || tl.indexOf('syntax-') !== -1 || tl.indexOf('terminal') !== -1 || tl.indexOf('command-output') !== -1)) return true; }
 for (var i = 0; i < tokens.length; i++) {
 var tok = tokens[i];
 if (IGNORED_CLASS_MAP[tok]) return true;
 var cl = tok.toLowerCase();
+if (cl.indexOf('language-') === 0 || cl.indexOf('ag-omni-') === 0 || cl.indexOf('ag-cs-diff-') === 0) return true;
 for (var d = 0; d < DIFF_CLASS_SUBSTRS.length; d++) { if (cl.indexOf(DIFF_CLASS_SUBSTRS[d]) !== -1) return true; }
 }
 return false;

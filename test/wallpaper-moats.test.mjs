@@ -1361,3 +1361,17 @@ test('Codex P2-11: :root #ag-prism-wp-vars-css emits --ag-prism-wp-divider and -
   }
   assert.equal(env.doc.getElementById('ag-prism-wp-vars-css'), null, 'destroy() must remove :root stylesheet');
 });
+
+test('PR #407: Markdown table wrappers allow vertical wheel chaining (overscroll-behavior-y:auto) while keeping horizontal contain & 4px scrollbars', () => {
+  const { SECONDARY_CSS_RULES } = require(path.join(WP_DIR, 'optics-css-secondary.js'));
+  const t11Rule = SECONDARY_CSS_RULES[0] || '';
+  assert.ok(
+    t11Rule.includes(':is(.agy-md-table,.agy-md-table.md-table-frame,.md-table-frame,.md-table-host,.md-table-host>.md-table-scroll){overscroll-behavior-x:contain;overscroll-behavior-y:auto;}'),
+    'T1.1 must set overscroll-behavior-x:contain;overscroll-behavior-y:auto; on MD_TBL_WRAP'
+  );
+  const containBlock = t11Rule.match(/& ([^&{}]+)\{overscroll-behavior:contain;\}/);
+  assert.ok(containBlock, 'T1.1 must still scope overscroll-behavior:contain to inner step/thought containers');
+  for (const tblSel of ['.md-table-scroll', '.md-table-host', '.md-table-frame', '.agy-md-table']) {
+    assert.equal(containBlock[1].includes(tblSel), false, `T1.1 overscroll-behavior:contain must NOT trap ${tblSel}`);
+  }
+});

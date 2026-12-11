@@ -399,14 +399,14 @@ function createTestEnv(initialTime = 1000) {
   };
 }
 
-test('dictionary hygiene: vendor/host-i18n/zh-CN.json has 4830 exact + 469 patterns, zero private terms, compact JSON, and safe regexes', () => {
+test('dictionary hygiene: vendor/host-i18n/zh-CN.json has 4833 exact + 469 patterns, zero private terms, compact JSON, and safe regexes', () => {
   const dictPath = path.join(ROOT, 'vendor', 'host-i18n', 'zh-CN.json');
   const raw = fs.readFileSync(dictPath, 'utf8');
   assert.equal(raw.includes('\n  '), false, 'zh-CN.json must be compact JSON without pretty-print indentation');
 
   const dict = JSON.parse(raw);
   const exactKeys = Object.keys(dict.exact || {});
-  assert.equal(exactKeys.length, 4830);
+  assert.equal(exactKeys.length, 4833);
   assert.equal((dict.patterns || []).length, 469);
   assert.equal(dict.exact.Uninstall, '卸载');
   assert.equal(dict.exact['You said'], '你说');
@@ -6030,4 +6030,144 @@ test('Scheme X P0 #1: compatSeeded=true + hostLocalization=off yields TRUE 0 B C
   assert.equal(isoCalls.filter((c) => c.isPause).length, 0, 'inject.js fast broadcaster must NEVER pause isolated world');
   assert.ok(isoCalls.some((c) => c.isResume), 'inject.js fast broadcaster must resume previously paused isolated world');
   assert.equal(injectEntry.isolatedHostI18nPaused, false);
+});
+
+test('Issue #401 + v2.39.0: code/file-preview & diff allowlist blocks identifier corruption while v2.39.0 UI strings translate across zh-CN/tr/vi/pt-BR', () => {
+  const expectedV239 = {
+    'zh-CN': {
+      'hide snow': '隐藏飘雪',
+      'Hide snow': '隐藏飘雪',
+      'Forked from': '派生自',
+      'Request Review': '请求审查',
+      'Customize Sidebar': '自定义侧栏',
+      'Personal Gemini API Keys': '个人 Gemini API 密钥',
+      'Personal Gemini API key': '个人 Gemini API 密钥',
+    },
+    tr: {
+      'hide snow': 'Karı gizle',
+      'Hide snow': 'Karı gizle',
+      'Forked from': 'Çatallandığı yer',
+      'Request Review': 'İnceleme İste',
+      'Customize Sidebar': 'Kenar çubuğunu özelleştir',
+      'Personal Gemini API Keys': 'Kişisel Gemini API Anahtarları',
+      'Personal Gemini API key': 'Kişisel Gemini API Anahtarı',
+    },
+    vi: {
+      'hide snow': 'Ẩn tuyết',
+      'Hide snow': 'Ẩn tuyết',
+      'Forked from': 'Tách nhánh từ',
+      'Request Review': 'Yêu cầu đánh giá',
+      'Customize Sidebar': 'Tùy chỉnh thanh bên',
+      'Personal Gemini API Keys': 'Khóa API Gemini cá nhân',
+      'Personal Gemini API key': 'Khóa API Gemini cá nhân',
+    },
+    'pt-BR': {
+      'hide snow': 'Ocultar neve',
+      'Hide snow': 'Ocultar neve',
+      'Forked from': 'Bifurcada de',
+      'Request Review': 'Solicitar revisão',
+      'Customize Sidebar': 'Personalizar barra lateral',
+      'Personal Gemini API Keys': 'Chaves de API Gemini pessoais',
+      'Personal Gemini API key': 'Chave de API Gemini pessoal',
+    },
+  };
+
+  const cjkRe = /[\u3400-\u9FFF\uF900-\uFAFF]/;
+  const dicts = {};
+  for (const [loc, entries] of Object.entries(expectedV239)) {
+    const dict = JSON.parse(fs.readFileSync(path.join(ROOT, 'vendor', 'host-i18n', `${loc}.json`), 'utf8'));
+    dicts[loc] = dict;
+    const eng = runtime.createHostI18nEngine(dict);
+    for (const [k, want] of Object.entries(entries)) {
+      assert.equal(dict.exact[k], want, `${loc}.json exact["${k}"] mismatch`);
+      assert.equal(eng.translate(k), want, `${loc} translate("${k}") mismatch`);
+      if (loc !== 'zh-CN') {
+        assert.equal(cjkRe.test(want), false, `${loc} v2.39.0 value must contain 0 CJK: ${want}`);
+      }
+    }
+  }
+
+  // DOM verification for #401 code/file-preview & diff protection + v2.39.0 live chrome
+  const env = createTestEnv(1000);
+  const rightPanel = env.makeEl('div', { className: 'right-panel' });
+  const codePreview = env.makeEl('div', { className: 'code-preview' });
+  const codeTokClient = env.makeEl('span', { className: 'font-mono', text: 'client' });
+  codePreview.append(codeTokClient);
+
+  const prismCode = env.makeEl('div', { className: 'prism-code' });
+  const prismTokClient = env.makeEl('span', { text: 'client' });
+  const prismTokSettings = env.makeEl('span', { text: 'Settings' });
+  prismCode.append(prismTokClient, prismTokSettings);
+
+  const filePreviewPanel = env.makeEl('div', { attrs: { 'data-testid': 'file-preview-panel' } });
+  const fpTokClient = env.makeEl('span', { text: 'Client' });
+  const fpTokSearch = env.makeEl('span', { text: 'Search' });
+  filePreviewPanel.append(fpTokClient, fpTokSearch);
+
+  const diffView = env.makeEl('div', { className: 'diff-view' });
+  const diffTokClient = env.makeEl('span', { text: 'client' });
+  diffView.append(diffTokClient);
+
+  const langTs = env.makeEl('div', { className: 'language-ts' });
+  const tsTokClient = env.makeEl('span', { text: 'client' });
+  langTs.append(tsTokClient);
+
+  const dataCode = env.makeEl('div', { attrs: { 'data-code': '1' } });
+  const dcTokClient = env.makeEl('span', { className: 'font-mono', text: 'client' });
+  dataCode.append(dcTokClient);
+
+  const codeBlockTid = env.makeEl('div', { attrs: { 'data-testid': 'code-block' } });
+  const cbTokClient = env.makeEl('span', { text: 'client' });
+  codeBlockTid.append(cbTokClient);
+
+  const sourceViewer = env.makeEl('div', { className: 'source-viewer' });
+  const svTokClient = env.makeEl('span', { text: 'client' });
+  sourceViewer.append(svTokClient);
+
+  const chromeWrap = env.makeEl('div', { className: 'toolbar' });
+  const btnReqReview = env.makeEl('button', { text: 'Request Review' });
+  const btnHideSnow = env.makeEl('button', { attrs: { 'data-testid': 'holiday-frost-dismiss-button' }, text: 'hide snow' });
+  const lblGeminiKeys = env.makeEl('span', { text: 'Personal Gemini API Keys' });
+  const lblForked = env.makeEl('span', { text: 'Forked from' });
+  const lblCustSidebar = env.makeEl('span', { text: 'Customize Sidebar' });
+  chromeWrap.append(btnReqReview, btnHideSnow, lblGeminiKeys, lblForked, lblCustSidebar);
+
+  rightPanel.append(codePreview, prismCode, filePreviewPanel, diffView, langTs, dataCode, codeBlockTid, sourceViewer);
+  env.doc.body.append(rightPanel, chromeWrap);
+
+  const inst = runtime.mountHostI18n({
+    root: env.win,
+    doc: env.doc,
+    dict: dicts['zh-CN'],
+    mode: 'on',
+    nowFn: env.nowFn,
+    setTimeoutFn: env.setTimeoutFn,
+    clearTimeoutFn: env.clearTimeoutFn,
+    rafFn: env.rafFn,
+    cancelRafFn: env.cancelRafFn,
+  });
+
+  // Code preview & diff tokens must stay untouched
+  assert.equal(codeTokClient.textContent, 'client');
+  assert.equal(prismTokClient.textContent, 'client');
+  assert.equal(prismTokSettings.textContent, 'Settings');
+  assert.equal(fpTokClient.textContent, 'Client');
+  assert.equal(fpTokSearch.textContent, 'Search');
+  assert.equal(diffTokClient.textContent, 'client');
+  assert.equal(tsTokClient.textContent, 'client');
+  assert.equal(dcTokClient.textContent, 'client');
+  assert.equal(cbTokClient.textContent, 'client');
+  assert.equal(svTokClient.textContent, 'client');
+
+  // Legitimate v2.39.0 host chrome translates cleanly
+  assert.equal(btnReqReview.textContent, '请求审查');
+  assert.equal(btnHideSnow.textContent, '隐藏飘雪');
+  assert.equal(lblGeminiKeys.textContent, '个人 Gemini API 密钥');
+  assert.equal(lblForked.textContent, '派生自');
+  assert.equal(lblCustSidebar.textContent, '自定义侧栏');
+
+  inst.destroy();
+  assert.equal(btnReqReview.textContent, 'Request Review');
+  assert.equal(btnHideSnow.textContent, 'hide snow');
+  assert.equal(lblGeminiKeys.textContent, 'Personal Gemini API Keys');
 });

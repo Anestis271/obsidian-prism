@@ -27,7 +27,9 @@ test('Issue #257 / beta.4: outer glass shell & inner model panel share unified 3
   assert.match(shellDecls, /(?:^|;)min-width:min\(368px,calc\(100vw - 24px\)\)!important(?:;|$)/);
   assert.match(shellDecls, /(?:^|;)max-width:min\(368px,calc\(100vw - 24px\)\)!important(?:;|$)/);
   assert.match(shellDecls, /(?:^|;)box-sizing:border-box!important(?:;|$)/);
-  assert.match(shellDecls, /(?:^|;)overflow-x:clip!important(?:;|$)/);
+  // Issue #410: outer overlay shell must NOT set overflow-x:clip!important so nested Floating UI submenus (e.g. View Usage) escape freely
+  assert.equal(shellDecls.includes('overflow-x:clip'), false, 'outer model overlay shell must not clip nested Floating UI submenus (#410)');
+  assert.equal(shellDecls.includes('overflow-x:hidden'), false, 'outer model overlay shell must not hide nested Floating UI submenus (#410)');
 
   // 2. Standalone panel fallback keeps the same compact 368px clamp when no separate shell exists
   const panelRule = css.match(/\[data-testid='model-selector-panel'\]\.ces-ag-panel-enhanced\{([^}]+)\}/);
