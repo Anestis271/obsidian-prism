@@ -2552,3 +2552,47 @@ test('Round 7: omni client exports hitTestAtPoint and closes context menu on ag-
     client.destroy();
   }
 });
+
+test('Round 8: omni handleAuxAction close / close-others / close-right closes native tabs and skips main-tab btn', async () => {
+  const env = createFakeDomEnvironment();
+  const { window, document } = env;
+  mountMockHostRoot(document, { withBrowserCtx: true, withV2: true });
+
+  const strip = document.createElement('div');
+  strip.setAttribute('data-side-panel-strip', 'true');
+  const closedLog = [];
+  const mkTab = (id, withCloseOthers = false) => {
+    const t = document.createElement('button');
+    t.setAttribute('data-tab-id', id);
+    const props = { onClose: () => closedLog.push(['close', id]) };
+    if (withCloseOthers) props.onCloseOtherTabs = () => closedLog.push(['close-others', id]);
+    t.__reactFiber$host = { return: { memoizedProps: props } };
+    return t;
+  };
+  const t1 = mkTab('file__1', true);
+  const t2 = mkTab('file__2', false);
+  const t3 = mkTab('file__3', false);
+  const mainBtn = document.createElement('button');
+  mainBtn.setAttribute('role', 'tab');
+  mainBtn.setAttribute('data-ag-ss-main-tab-btn', '1');
+  mainBtn.__reactFiber$host = { return: { memoizedProps: { onClose: () => closedLog.push(['close', 'MAIN']) } } };
+  strip.appendChild(t1); strip.appendChild(t2); strip.appendChild(t3); strip.appendChild(mainBtn);
+  document.body.appendChild(strip);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46810', token: 'tok_r8' });
+    assert.equal(client.handleAuxAction('close', { stripEl: strip, tabEl: t2, tabId: 'file__2' }), true);
+    assert.equal(client.handleAuxAction('close-right', { stripEl: strip, tabEl: t1, tabId: 'file__1' }), true);
+    assert.equal(client.handleAuxAction('close-others', { stripEl: strip, tabEl: t1, tabId: 'file__1' }), true);
+    assert.equal(client.handleAuxAction('close-right', { stripEl: strip, tabEl: t3, tabId: 'file__3' }), false, 'Rightmost native tab must skip mainBtn and return false');
+    assert.deepEqual(closedLog, [
+      ['close', 'file__2'],
+      ['close', 'file__3'],
+      ['close', 'file__2'],
+      ['close-others', 'file__1'],
+    ]);
+  } finally {
+    client.destroy();
+  }
+});

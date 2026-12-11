@@ -157,6 +157,26 @@
     ];
   }
 
+  function findLexCmd(lex, name) {
+    if (!lex || !lex._commands || typeof lex._commands.keys !== 'function') return null;
+    for (const k of lex._commands.keys()) { if (k && k.type === name) return k; }
+    return null;
+  }
+
+  function restoreRangeIntoEditor(doc, win, ed, rng) {
+    if (!rng || !ed) return false;
+    const sel = doc?.getSelection?.() || win?.getSelection?.();
+    if (!sel || typeof sel.removeAllRanges !== 'function' || typeof sel.addRange !== 'function') return false;
+    try {
+      if (typeof ed.contains === 'function' && !ed.contains(rng.startContainer)) return false;
+      sel.removeAllRanges();
+      sel.addRange(rng);
+      const EV = win?.Event || (typeof Event === 'function' ? Event : null);
+      if (EV && typeof doc?.dispatchEvent === 'function') doc.dispatchEvent(new EV('selectionchange'));
+      return true;
+    } catch { return false; }
+  }
+
   function selectAllComposer(ctx, deps) {
     const { doc, win, strictFocus } = deps;
     const ed = ctx?.editor;
@@ -166,7 +186,13 @@
     if (ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') {
       const len = String(ed.value || '').length;
       if (typeof ed.setSelectionRange === 'function') ed.setSelectionRange(0, len);
+      else if (typeof ed.select === 'function') ed.select();
       else { ed.selectionStart = 0; ed.selectionEnd = len; }
+      return true;
+    }
+    const lex = ed.__lexicalEditor;
+    const selAllCmd = findLexCmd(lex, 'SELECT_ALL_COMMAND');
+    if (lex && typeof lex.dispatchCommand === 'function' && selAllCmd && lex.dispatchCommand(selAllCmd, null)) {
       return true;
     }
     if (typeof doc?.createRange === 'function' && typeof win?.getSelection === 'function') {
@@ -184,25 +210,45 @@
     const { doc, win, env, t, copyWithToast, draftDom, strictFocus } = deps;
     const ed = ctx?.editor;
     if (!ed) return false;
-    let selTxt = str(ctx?.selectedText);
     if ((ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') && typeof ed.selectionStart === 'number') {
       const v = String(ed.value || ''), a = ed.selectionStart, b = ed.selectionEnd || a;
-      if (b > a) selTxt = v.slice(a, b);
-    }
-    if (!selTxt) return false;
-    await copyWithToast(win, selTxt, env, t('copied'), t('copyFailedToast'));
-    try { strictFocus?.allowReturnFocus?.(doc, ed, 280); } catch {}
-    try { ed.focus?.({ preventScroll: true }); } catch {}
-    if ((ed.tagName === 'TEXTAREA' || ed.tagName === 'INPUT') && typeof ed.selectionStart === 'number') {
-      const v = String(ed.value || ''), a = ed.selectionStart, b = ed.selectionEnd || a;
-      const next = v.slice(0, a) + v.slice(b);
-      if (typeof draftDom?.writeEditorPlainText === 'function') return Boolean(draftDom.writeEditorPlainText(win, doc, ed, next));
-      ed.value = next;
+      const selTxt = b > a ? v.slice(a, b) : str(ctx?.selectedText);
+      if (!selTxt) return false;
+      try { strictFocus?.allowReturnFocus?.(doc, ed, 280); } catch {}
+      try { ed.focus?.({ preventScroll: true }); } catch {}
+      if (typeof ed.setRangeText === 'function' && b > a) {
+        ed.setRangeText('', a, b, 'start');
+        const EV = win?.Event || (typeof Event === 'function' ? Event : null);
+        if (EV && typeof ed.dispatchEvent === 'function') ed.dispatchEvent(new EV('input', { bubbles: true }));
+      } else {
+        const next = v.slice(0, a) + v.slice(b);
+        if (typeof draftDom?.writeEditorPlainText === 'function') draftDom.writeEditorPlainText(win, doc, ed, next);
+        else ed.value = next;
+      }
+      await copyWithToast(win, selTxt, env, t('cutDone'), t('copyFailedToast'));
       return true;
     }
-    try { if (typeof doc?.execCommand === 'function' && doc.execCommand('delete')) return true; } catch {}
-    try { win?.getSelection?.()?.deleteFromDocument?.(); return true; } catch {}
-    return false;
+    try { strictFocus?.allowReturnFocus?.(doc, ed, 280); } catch {}
+    try { ed.focus?.({ preventScroll: true }); } catch {}
+    if (ctx?.savedRange) restoreRangeIntoEditor(doc, win, ed, ctx.savedRange);
+    const sel = doc?.getSelection?.() || win?.getSelection?.();
+    const selTxt = str(sel?.toString?.()) || str(ctx?.savedRange?.toString?.()) || str(ctx?.selectedText);
+    if (!selTxt) return false;
+    const lex = ed.__lexicalEditor;
+    const insCmd = findLexCmd(lex, 'CONTROLLED_TEXT_INSERTION_COMMAND');
+    let deleted = false;
+    if (lex && typeof lex.dispatchCommand === 'function' && insCmd) {
+      deleted = Boolean(lex.dispatchCommand(insCmd, ''));
+    }
+    if (!deleted) {
+      try { if (typeof doc?.execCommand === 'function' && doc.execCommand('delete')) deleted = true; } catch {}
+    }
+    if (!deleted && sel && !sel.isCollapsed) {
+      try { sel.deleteFromDocument?.(); deleted = true; } catch {}
+    }
+    if (!deleted) return false;
+    await copyWithToast(win, selTxt, env, t('cutDone'), t('copyFailedToast'));
+    return true;
   }
 
   function readFiberFileRef(el) {
@@ -332,12 +378,16 @@
         { id: 'copy', icon: 'copy', label: t('railCopy'), run: () => copyWithToast(win, ctx.tabTitle || copyPayload, env, t('copied'), t('copyFailedToast')) },
         { id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen }
       );
-      items.push(
-        { id: 'closeTab', label: t('closeTab'), run: () => auxAct?.('close', ctx) },
-        { id: 'closeOtherTabs', label: t('closeOtherTabs'), run: () => auxAct?.('close-others', ctx) },
-        { id: 'closeRightTabs', label: t('closeRightTabs'), run: () => auxAct?.('close-right', ctx) }
-      );
-      if (ctx.kind === 'aux-tab') appendLocalFileActions(items, ctx, deps);
+      if (ctx.kind === 'aux-tab') {
+        const stripEl = ctx.stripEl || doc?.querySelector?.('[data-side-panel-strip]');
+        const nativeTabs = stripEl?.querySelectorAll ? Array.from(stripEl.querySelectorAll('[data-tab-id], [role="tab"]')).filter((el) => el && el.getAttribute?.('data-ag-ss-main-tab-btn') !== '1') : [];
+        const tabIdx = ctx.tabEl ? nativeTabs.indexOf(ctx.tabEl) : (ctx.tabId ? nativeTabs.findIndex((el) => el.getAttribute?.('data-tab-id') === ctx.tabId) : -1);
+        const hasTargetTab = Boolean(ctx.tabEl || ctx.tabId || nativeTabs.length > 0);
+        if (hasTargetTab) items.push({ id: 'closeTab', label: t('closeTab'), run: () => auxAct?.('close', ctx) });
+        if (nativeTabs.length > 1) items.push({ id: 'closeOtherTabs', label: t('closeOtherTabs'), run: () => auxAct?.('close-others', ctx) });
+        if (tabIdx >= 0 && tabIdx < nativeTabs.length - 1) items.push({ id: 'closeRightTabs', label: t('closeRightTabs'), run: () => auxAct?.('close-right', ctx) });
+        appendLocalFileActions(items, ctx, deps);
+      }
     } else if (ctx.kind === 'aux-image') {
       qa.push({ id: 'toggleFullscreen', icon: fsIcon, label: fsLabel, run: runFullscreen });
       items.push(

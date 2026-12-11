@@ -1,5 +1,4 @@
-// Obsidian Prism -- Ch16 Unified Four-Zone Context Menu, /btw Side Chat & Turn Bar (context-menu-btw.js)
-// Capture-phase on window, silent Shift+Right-Click passthrough, <=7 rows, 16px Gemini Web optics, 0 innerHTML.
+// Ch16 Context Menu, /btw & Turn Bar
 (function (root) {
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
@@ -97,10 +96,9 @@ const ddMod = () => mod('__agPrismComposerDraftsDom', 'draftDom'), edTxt = (ed) 
 const chkEd = (ed, rootEl, ex) => !ed ? (toast(tr('noComposer', null, 'Composer not found'), 'warn'), { err: fail('no-composer', ex) }) : edTxt(ed) ? (toast(tr('draftBusy', null, 'Draft in composer; send or clear first'), 'warn'), { err: fail('draft-not-empty', ex) }) : { ed, rootEl };
 const findEmp = (ex) => chkEd([qs(BOX + ' ' + CE + ',' + BOX + ' textarea'), qs(CE, doc?.getElementById?.('antigravity.agentSidePanelInputBox')), safe(() => qs('#antigravity\\.agentSidePanelInputBox ' + CE))].find((el) => el && !inSide(el)), null, ex);
 const findActEmp = async (ex) => {
-  const dd = ddMod(), hit = typeof dd?.findActiveComposerEditor === 'function' ? await dd.findActiveComposerEditor(doc, win) : null;
+  const dd = ddMod(), hit = await dd?.findActiveComposerEditor?.(doc, win);
   if (!hit?.editor || inSide(hit.editor)) return findEmp(ex);
-  const cur = dd.readEditorPlainText ? dd.readEditorPlainText(hit.editor) : edTxt(hit.editor);
-  return cur?.trim() ? (toast(tr('draftBusy', null, 'Draft in composer; send or clear first'), 'warn'), { err: fail('draft-not-empty', ex) }) : { ed: hit.editor, rootEl: hit.rootEl };
+  return (dd.readEditorPlainText?.(hit.editor) ?? edTxt(hit.editor)).trim() ? (toast(tr('draftBusy', null, 'Draft in composer; send or clear first'), 'warn'), { err: fail('draft-not-empty', ex) }) : { ed: hit.editor, rootEl: hit.rootEl };
 };
 const fireEvt = (ed, ctor, type, init) => {
   if (!ed?.dispatchEvent) return;
@@ -115,14 +113,13 @@ const insT = (ed, text) => {
   if (typeof dd?.appendEditorPlainText === 'function' && dd.appendEditorPlainText(win, doc, ed, text)) return;
   safe(() => ed.focus?.()); let emit = 0;
   if (isFld(ed)) {
-    const v = String(ed.value || '') + text, p = W['HTML' + (/^I/i.test(ed.tagName) ? 'Input' : 'TextArea') + 'Element']?.prototype;
-    if (!safe(() => (Object.getOwnPropertyDescriptor(p, 'value').set.call(ed, v), 1))) ed.value = v;
-    emit = 1;
+    const v = String(ed.value || '') + text, d = safe(() => Object.getOwnPropertyDescriptor(W['HTML' + (/^I/i.test(ed.tagName) ? 'Input' : 'TextArea') + 'Element']?.prototype, 'value'));
+    if (d?.set) safe(() => d.set.call(ed, v)); else ed.value = v;
+    fireEvt(ed, 'InputEvent', 'input', { bubbles: true, inputType: 'insertText', data: text });
   } else {
-    safe(() => { const s = getSel(); if (s?.removeAllRanges && doc?.createRange) { const r = doc.createRange(); r.selectNodeContents(ed); r.collapse(false); s.removeAllRanges(); s.addRange(r); } });
-    if (safe(() => doc?.execCommand?.('insertText', false, text)) !== true) { ed.textContent = String(ed.textContent || '') + text; emit = 1; }
+    safe(() => { const s = getSel(), r = s?.removeAllRanges && doc?.createRange?.(); if (r) { r.selectNodeContents(ed); r.collapse(false); s.removeAllRanges(); s.addRange(r); } });
+    if (safe(() => doc?.execCommand?.('insertText', false, text)) !== true) { ed.textContent = String(ed.textContent || '') + text; fireEvt(ed, 'InputEvent', 'input', { bubbles: true, inputType: 'insertText', data: text }); }
   }
-  if (emit) fireEvt(ed, 'InputEvent', 'input', { bubbles: true, inputType: 'insertText', data: text });
 };
 const runBtw = (selTxt = '', targetEl = null) => {
   if (dead) return fail('destroyed');
@@ -150,10 +147,7 @@ const runBtw = (selTxt = '', targetEl = null) => {
         const poll = () => {
           if (dead) return;
           const el = fSe();
-          if (el) {
-            safe(() => el.focus?.()); if (edTxt(el)) return;
-            if (seen++ >= 1) { const q = '> ' + clip(text, 1200, 1).split('\n').join('\n> ') + '\n\n', dd = ddMod(); if (typeof dd?.appendEditorPlainText === 'function') dd.appendEditorPlainText(win, doc, el, q); else if (typeof dd?.writeEditorPlainText === 'function') dd.writeEditorPlainText(win, doc, el, q); else insT(el, q); safe(() => el.focus?.()); return; }
-          }
+          if (el) { safe(() => el.focus?.()); if (edTxt(el)) return; if (seen++ >= 1) { const q = '> ' + clip(text, 1200, 1).split('\n').join('\n> ') + '\n\n', dd = ddMod(); (dd?.appendEditorPlainText || dd?.writeEditorPlainText)?.(win, doc, el, q) || insT(el, q); safe(() => el.focus?.()); return; } }
           if (++tries < 15) defer(poll, 40);
         };
         defer(poll, -1);
@@ -232,7 +226,7 @@ const runAct = (fn) => (e) => { stop(e); close(); const r = safe(() => fn?.()); 
 const mkBox = (cls, extra) => { const b = sa(noTr(mk('div')), { class: cls, role: 'menu', 'data-ag-prism-ctx-menu': '1', 'data-ag-cs-prism-box': '1', 'data-ag-cs-prism-reflect': 'bottom', ...extra }); b.addEventListener('mousedown', (e) => e.preventDefault?.()); return b; };
 const mkRowBtn = (row, sz = 14) => { const b = sa(mk('button'), { class: 'ag-cs-ctx-item', role: 'menuitem', 'data-ctx-action': row.id, type: 'button' }); if (row.disabled) b.disabled = true; b.appendChild(mkSvg(infI(row.id, row.icon, iMap()), sz)); const l = mk('span', row.label || row.id); l.className = 'ag-cs-ctx-lbl'; b.appendChild(l); return b; };
 const openSub = (ab, list) => {
-  closeSub(true); if (!menuEl || !Array.isArray(list) || !list.length) return;
+  closeSub(true); if (!menuEl || !list?.length) return;
   const sub = mkBox('ag-cs-ctx-submenu');
   for (const s of list) { const sb = mkRowBtn(s, 14); sb.addEventListener('click', runAct(s.run)); sub.appendChild(sb); }
   (getPo() || doc.body).appendChild(sub);
@@ -241,18 +235,21 @@ const openSub = (ab, list) => {
   subEl = sub; safe(() => win?.__agPrismRim?.mountNewBoxes?.());
 };
 const fbSpec = (sel) => {
-  const hs = !!sel, qaList = hs ? [{ id: 'copy', icon: 'copy', label: tr('copy', null, 'Copy'), run: () => cpSel(sel) }] : [];
+  const hs = !!sel, qa = hs ? [{ id: 'copy', icon: 'copy', label: tr('copy', null, 'Copy'), run: () => cpSel(sel) }] : [];
   const list = [{ id: 'btw', icon: 'btw', label: tr(hs ? 'btwSel' : 'btwPlain', null, hs ? 'Ask /btw on selection' : 'Open side chat'), run: () => runBtw(sel) }, ...(hs ? [{ id: 'plan', icon: 'plan', label: tr('planSel', null, 'Plan selection'), run: () => runCmd('/plan', sel) }] : []), { id: 'compact', label: tr('cmdCompact', null, '/compact'), run: () => runCmd('/compact', '') }, { id: 'learn', label: tr('cmdLearn', null, '/learn'), run: () => runCmd('/learn', sel) }, { id: 'grill-me', label: tr('cmdGrillMe', null, '/grill-me'), run: () => runCmd('/grill-me', sel) }].slice(0, 5);
-  return { zone: 'conversation', kind: hs ? 'selection' : 'plain', lang, quickActions: qaList, items: list, totalRows: (qaList.length ? 1 : 0) + list.length, hasShiftFooter: false };
+  return { zone: 'conversation', kind: hs ? 'selection' : 'plain', lang, quickActions: qa, items: list, totalRows: (qa.length ? 1 : 0) + list.length, hasShiftFooter: false };
 };
+const capRng = (s, t) => safe(() => { const r = s?.rangeCount > 0 ? s.getRangeAt(0) : null; return r && (!t || t.contains?.(r.startContainer) || isEditable(r.startContainer)) ? (r.cloneRange?.() || r) : null; }) || null;
 const openAt = (x, y, opts = {}) => {
 if (dead || !doc?.body) return null;
 close(true); mkSty(); emitOpen(); if (opts.lang) lang = rLg(opts.lang);
-const s = getSel(), autoSel = !s || s.isCollapsed === true || (s.anchorNode && isEditable(s.anchorNode)) ? '' : clip(s.toString?.()), sel = opts.selectedText !== undefined ? clip(opts.selectedText) : autoSel;
+const s = getSel(), sr = opts.savedRange !== undefined ? opts.savedRange : capRng(s, opts.target);
+const autoSel = !s || s.isCollapsed || (s.anchorNode && isEditable(s.anchorNode)) ? '' : clip(s.toString?.()), sel = opts.selectedText !== undefined ? clip(opts.selectedText) : autoSel;
 curSel = sel; rawPos = [x, y]; let spec = opts.spec || null;
 if (!spec) {
-  const zm = zMod(), ctx = opts.ctx || (zm?.detectContextZone && opts.target ? zm.detectContextZone(opts.target, sel, { doc, win }) : null);
-  spec = (ctx && zm?.buildMenuSpec) ? zm.buildMenuSpec(ctx, { doc, win, cfg: { language: lang }, triggerBtw: runBtw, triggerSlash: runCmd, onToast: toast, portal: getPo(), onSidebarAction: env.onSidebarAction, onAuxAction: env.onAuxAction || win?.__agPrismOmni?.handleAuxAction }) : fbSpec(sel);
+  const zm = zMod(), ctx = opts.ctx || (opts.target && zm?.detectContextZone?.(opts.target, sel, { doc, win, savedRange: sr }));
+  if (ctx && sr && !ctx.savedRange) ctx.savedRange = sr;
+  spec = ctx && zm?.buildMenuSpec ? zm.buildMenuSpec(ctx, { doc, win, cfg: { language: lang }, triggerBtw: runBtw, triggerSlash: runCmd, onToast: toast, portal: getPo(), onAuxAction: env.onAuxAction || win?.__agPrismOmni?.handleAuxAction }) : fbSpec(sel);
 }
 if (!spec) return null;
 aZone = spec.zone || 'conversation';
@@ -280,12 +277,12 @@ Object.assign(el.style, { left: left + 'px', top: top + 'px', transformOrigin: (
 lPos = { left, top, width: w, height: h, flipX, flipY }; tOpen(true); safe(() => win?.__agPrismRim?.mountNewBoxes?.()); return el;
 };
 const onCtx = (ev) => safe(() => {
-if (dead || !enabled || !ev || ev.shiftKey === true || ev.defaultPrevented) return;
+if (dead || !enabled || !ev || ev.shiftKey || ev.defaultPrevented) return;
 const el = toEl(ev.target); if (!el) return;
-const zm = zMod(), ctx = zm?.detectContextZone ? zm.detectContextZone(el, getSel(), { doc, win, clientX: ev.clientX, clientY: ev.clientY }) : null;
-  if (zm?.detectContextZone ? !ctx : (!el.closest?.(CONV) || el.isContentEditable === true)) return;
-  ev.preventDefault?.(); ev.stopImmediatePropagation?.(); ev.stopPropagation?.();
-  openAt(ev.clientX, ev.clientY, ctx ? { target: el, ctx, selectedText: ctx.selectedText } : { target: el });
+const s = getSel(), sr = capRng(s, el), zm = zMod(), ctx = zm?.detectContextZone?.(el, s, { doc, win, clientX: ev.clientX, clientY: ev.clientY, savedRange: sr }) || null;
+if (zm?.detectContextZone ? !ctx : (!el.closest?.(CONV) || el.isContentEditable)) return;
+ev.preventDefault?.(); ev.stopImmediatePropagation?.(); ev.stopPropagation?.();
+openAt(ev.clientX, ev.clientY, { target: el, savedRange: sr, ...(ctx ? { ctx, selectedText: ctx.selectedText } : null) });
 });
 const onOut = (ev) => safe(() => { const t = ev?.target; if (menuEl && !(t && (menuEl.contains?.(t) || subEl?.contains?.(t)))) close(); });
 const onScr = (ev) => safe(() => { if (menuEl && ev?.target !== menuEl && ev?.target !== subEl) close(); });
@@ -308,7 +305,7 @@ const getState = () => ({ enabled, destroyed: dead, open: isOpen(), active: isAc
 const sync = (opts = {}) => {
   if (dead) return getState();
   const prev = lang;
-if (opts) { if ('enabled' in opts) enabled = opts.enabled !== false && opts.enabled !== 'off'; if (opts.lang) lang = rLg(opts.lang); if (opts.motionLevel) mLvl = String(opts.motionLevel); }
+  if (opts) { if ('enabled' in opts) enabled = opts.enabled !== false && opts.enabled !== 'off'; if (opts.lang) lang = rLg(opts.lang); if (opts.motionLevel) mLvl = String(opts.motionLevel); }
   if (enabled) { mkSty(); toggleCtx(true); syncTurnBar(); if (menuEl && rawPos && lang !== prev) openAt(rawPos[0], rawPos[1], { selectedText: curSel }); } else { close(); toggleCtx(false); syncTurnBar(); }
   return getState();
 };
@@ -320,12 +317,10 @@ const destroy = () => {
 };
 if (doc && enabled) { mkSty(); toggleCtx(true); syncTurnBar(); }
 return { sync, destroy, isOpen, isActive, getState, openAt, close, triggerBtw: runBtw, triggerSlashCommand: runCmd };
-  }
-
-  safe(() => G.__agPrismContextMenu?.destroy?.());
-  const api = Object.assign(createContextMenuController(), { createContextMenuController });
-  G.__agPrismContextMenu = api;
-  G.__agPrismContextMenuBtw = api;
-  if (G.window && G.window !== G) { G.window.__agPrismContextMenu = api; G.window.__agPrismContextMenuBtw = api; }
-  if (typeof module === 'object' && module.exports) module.exports = api;
+}
+safe(() => G.__agPrismContextMenu?.destroy?.());
+const api = Object.assign(createContextMenuController(), { createContextMenuController });
+G.__agPrismContextMenu = G.__agPrismContextMenuBtw = api;
+if (G.window && G.window !== G) G.window.__agPrismContextMenu = G.window.__agPrismContextMenuBtw = api;
+if (typeof module === 'object' && module.exports) module.exports = api;
 })(typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);

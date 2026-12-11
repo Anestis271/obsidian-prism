@@ -128,42 +128,13 @@
         zone: 'composer', kind: 'composer', target, editor: ce,
         isLexical: ce.getAttribute?.('contenteditable') === 'true',
         selectedText, hasSelection: Boolean(selectedText), hasText: Boolean(val),
+        savedRange: env.savedRange || null,
         ...meta,
       };
     }
 
-    // Zone 2: Left conversation sidebar
-    const sb = target.closest?.(SIDEBAR_BOX);
-    if (sb) {
-      const row = target.closest?.('[data-testid="conversation-row-sidebar"], .ag-prism-part-conv-row');
-      if (row) {
-        return {
-          zone: 'sidebar', kind: 'session-item', target, rowEl: row, selectedText,
-          cascadeId: str(row.getAttribute?.('data-cascade-id')) || meta.cascadeId,
-          title: str(row.getAttribute?.('data-title') || row.textContent),
-          pinned: row.getAttribute?.('data-pinned') === 'true',
-          stepIndex: meta.stepIndex,
-        };
-      }
-      const part = target.closest?.('.ag-prism-part-section, .ag-prism-part-sec-head, [data-ag-partition-id]');
-      if (part) {
-        return {
-          zone: 'sidebar', kind: 'partition-group', target, partitionEl: part, selectedText,
-          partitionId: str(part.getAttribute?.('data-ag-partition-id') || part.dataset?.partitionId),
-          title: str(part.textContent), cascadeId: meta.cascadeId, stepIndex: meta.stepIndex,
-        };
-      }
-      const proj = target.closest?.('[data-sidebar-section-drop-id], .ag-prism-part-project, .ag-prism-part-proj-row');
-      if (proj) {
-        return {
-          zone: 'sidebar', kind: 'project-row', target, projectEl: proj, selectedText,
-          projectId: str(proj.getAttribute?.('data-sidebar-section-drop-id') || proj.getAttribute?.('data-project-id')),
-          filePath: readFileRef(proj), title: str(proj.textContent),
-          cascadeId: meta.cascadeId, stepIndex: meta.stepIndex,
-        };
-      }
-      return { zone: 'sidebar', kind: 'sidebar-empty', target, selectedText, cascadeId: meta.cascadeId, stepIndex: meta.stepIndex };
-    }
+    // Zone 2: Left conversation sidebar — yield completely to host native menus/kebab
+    if (target.closest?.(SIDEBAR_BOX)) return null;
 
     // Zone 4 (Tabs): Right aux tab strip
     const strip = target.closest?.(AUX_STRIP);
@@ -234,40 +205,6 @@
     return null;
   }
 
-  function buildForkPayload(ctx, mode, env = {}) {
-    const doc = getDoc(ctx?.target, env);
-    const win = getWin(doc, env);
-    const bridge = getBridge(win, env);
-    const sourceCascadeId = str(ctx?.cascadeId) || str(bridge?.readCascadeId?.(ctx?.target));
-    const forkAtStepIndex = Number.isFinite(ctx?.stepIndex) ? ctx.stepIndex : undefined;
-    const targetForkWorkspace = mode === 'worktree' ? 'worktree' : mode === 'new-workspace' ? 'new-workspace' : 'current';
-    return { sourceCascadeId, forkAtStepIndex, targetForkWorkspace };
-  }
-
-  async function executeFork(ctx, mode, env = {}) {
-    const doc = getDoc(ctx?.target, env);
-    const win = getWin(doc, env);
-    const lang = resolveLang(doc, win, env);
-    const bridge = getBridge(win, env);
-    const toast = env.onToast;
-    const payload = buildForkPayload(ctx, mode, env);
-    if (!payload.sourceCascadeId || typeof bridge?.callLs !== 'function') {
-      toast?.(txt(lang, 'forkUnavailable', null, env, win), 'warn');
-      return { ok: false, reason: 'unavailable', payload };
-    }
-    try {
-      const res = await bridge.callLs('forkConversation', payload);
-      if (!res) {
-        toast?.(txt(lang, 'forkUnavailable', null, env, win), 'warn');
-        return { ok: false, reason: 'null-result', payload };
-      }
-      return { ok: true, result: res, payload };
-    } catch {
-      toast?.(txt(lang, 'forkUnavailable', null, env, win), 'warn');
-      return { ok: false, reason: 'error', payload };
-    }
-  }
-
   async function openTurnAllDiffs(ctx, env = {}) {
     const doc = getDoc(ctx?.target, env);
     const win = getWin(doc, env);
@@ -289,7 +226,7 @@
     return { ok: false, opened: 0 };
   }
 
-  function pastePlainIntoComposer(editor, text, env = {}) {
+  function pastePlainIntoComposer(editor, text, env = {}, savedRange = null) {
     const doc = getDoc(editor, env);
     const win = getWin(doc, env);
     if (!editor) return false;
@@ -299,8 +236,8 @@
     if (typeof editor.focus === 'function') {
       try { editor.focus({ preventScroll: true }); } catch { try { editor.focus(); } catch {} }
     }
-    if (typeof draftDom?.appendEditorPlainText === 'function') {
-      return Boolean(draftDom.appendEditorPlainText(win, doc, editor, text));
+    if (typeof draftDom?.insertOrReplaceEditorPlainText === 'function') {
+      return Boolean(draftDom.insertOrReplaceEditorPlainText(win, doc, editor, text, savedRange));
     }
     if (typeof draftDom?.writeEditorPlainText === 'function') {
       const cur = draftDom.readEditorPlainText ? draftDom.readEditorPlainText(editor) : '';
@@ -313,18 +250,6 @@
     }
     editor.textContent = String(editor.textContent || '') + String(text || '');
     return true;
-  }
-
-  function makeForkItem(ctx, doc, win, lang, env) {
-    const t = (k) => txt(lang, k, null, env, win);
-    return {
-      id: 'forkSubmenu', label: t('forkSubmenu'), icon: 'git-fork',
-      submenu: [
-        { id: 'forkHere', label: t('forkHere'), run: () => executeFork(ctx, 'here', env) },
-        { id: 'forkWorktree', label: t('forkWorktree'), run: () => executeFork(ctx, 'worktree', env) },
-        { id: 'forkNewWorkspace', label: t('forkNewWorkspace'), run: () => executeFork(ctx, 'new-workspace', env) },
-      ],
-    };
   }
 
   function findEditorForQuote(doc) {
@@ -345,7 +270,7 @@
       ok = Boolean(dd.insertNativeQuotePill(win, doc, ed, raw, label || 'Quote'));
     } else {
       const payload = rawOverride != null ? String(rawOverride) : raw.split('\n').map((l) => '> ' + l).join('\n') + '\n\n';
-      ok = pastePlainIntoComposer(ed, payload, env);
+      ok = typeof dd?.appendEditorPlainText === 'function' ? Boolean(dd.appendEditorPlainText(win, doc, ed, payload)) : pastePlainIntoComposer(ed, payload, env);
     }
     if (ok && targetInfo?.target === 'main-hidden') {
       const lang = resolveLang(doc, win, env);
@@ -387,7 +312,6 @@
     const actMod = win?.__agPrismContextMenuActions || G.__agPrismContextMenuActions || null;
     const actDeps = { doc, win, env, t, copyWithToast, quoteToComposer, openTurnAllDiffs, draftDom: getDraftDom(win, env), strictFocus: getStrictFocus(win, env) };
     const copyPayload = ctx.selectedText || ctx.codeText || ctx.uri || ctx.filePath || ctx.href || ctx.messageText || ctx.tabTitle || ctx.title || ctx.previewText || '';
-    const forkItem = makeForkItem(ctx, doc, win, lang, env);
     const qa = [];
     const items = [];
     const isFlatKind = ctx.kind === 'diff-chip' || ctx.kind === 'file-chip' || ctx.kind === 'link' || ctx.kind === 'aux-link';
@@ -401,14 +325,14 @@
           { id: 'openTurnDiff', label: t('openTurnDiff'), run: () => openTurnAllDiffs(ctx, env) },
           { id: 'toggleDiff', label: ctx.isExpanded ? t('collapseDiff') : t('expandDiff'), run: () => ctx.node?.click?.() },
           { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
-          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) }, forkItem,
+          { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
         ]));
       } else if (ctx.kind === 'file-chip') {
         items.push(...(actMod?.buildFileChipFlatMenu ? actMod.buildFileChipFlatMenu(ctx, actDeps) : [
           { id: 'openInSidebar', label: t('openInSidebar'), run: () => ctx.node?.click?.() },
           { id: 'copyFilePath', label: t('copyFilePath'), run: () => copyWithToast(win, ctx.uri, env, t('copied'), t('copyFailedToast')) },
           { id: 'quote', icon: 'quote', label: t('quoteReply'), run: () => quoteToComposer(copyPayload, env, doc) },
-          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) }, forkItem,
+          { id: 'askBtw', icon: 'btw', label: t('railAskBtw'), run: () => btwTrigger(copyPayload, ctx.target) },
         ]));
       } else if (ctx.kind === 'link') {
         const safeL = actMod?.safeHttpUrl ? actMod.safeHttpUrl(ctx.href) : (/^https?:\/\//i.test(str(ctx.href)) ? str(ctx.href) : '');
@@ -432,8 +356,7 @@
               try { clipText = String((await win?.navigator?.clipboard?.readText?.()) || ''); } catch {}
               return share?.openClipboardDiffModal?.({ doc, win, portal, codeText: ctx.codeText, clipText, lang, onToast: env.onToast });
             },
-          },
-          forkItem
+          }
         );
       } else {
         items.push(
@@ -450,30 +373,14 @@
             ],
           });
         }
-        items.push(forkItem);
       }
     } else if (ctx.zone === 'sidebar') {
-      qa.push(
-        { id: 'newSession', icon: 'plus', label: t('newSession'), run: () => doc?.querySelector?.('[data-testid="new-conversation-button"]')?.click?.() },
-        { id: 'copy', icon: 'copy', label: t('railCopy'), run: () => writeClipboard(win, ctx.title || ctx.filePath) }
-      );
-      if (ctx.kind === 'session-item') {
-        items.push(
-          forkItem,
-          { id: 'renameSession', label: t('renameSession'), run: () => env.onSidebarAction?.('rename', ctx) },
-          { id: 'pinSession', label: t('pinSession'), run: () => env.onSidebarAction?.('pin', ctx) },
-          { id: 'togglePartition', label: t('togglePartition'), run: () => env.onSidebarAction?.('partition', ctx) },
-          { id: 'deleteSession', label: t('deleteSession'), run: () => env.onSidebarAction?.('delete', ctx) }
-        );
-      } else {
-        items.push({ id: 'togglePartition', label: t('togglePartition'), run: () => env.onSidebarAction?.('partition', ctx) });
-        if (ctx.filePath) items.push({ id: 'copyFilePath', label: t('copyFilePath'), run: () => writeClipboard(win, ctx.filePath) });
-      }
+      return null;
     } else if (ctx.zone === 'composer') {
       const ed = ctx.editor;
       const pasteFromClip = async () => {
         const s = await win?.navigator?.clipboard?.readText?.().catch(() => '');
-        if (s) pastePlainIntoComposer(ed, s, env);
+        if (s) pastePlainIntoComposer(ed, s, env, ctx.savedRange);
       };
       qa.push({ id: 'pastePlain', icon: 'clipboard', label: t('railPaste'), run: pasteFromClip });
       if (ctx.hasSelection) {
@@ -494,10 +401,10 @@
         {
           id: 'slashCommands', label: t('slashCommands'),
           submenu: [
-            { id: 'cmdCompact', label: t('cmdCompact'), run: () => pastePlainIntoComposer(ed, '/compact ', env) },
-            { id: 'cmdLearn', label: t('cmdLearn'), run: () => pastePlainIntoComposer(ed, '/learn ', env) },
-            { id: 'cmdGrillMe', label: t('cmdGrillMe'), run: () => pastePlainIntoComposer(ed, '/grill-me ', env) },
-            { id: 'cmdPlan', label: t('cmdPlan'), run: () => pastePlainIntoComposer(ed, '/plan ', env) },
+            { id: 'cmdCompact', label: t('cmdCompact'), run: () => pastePlainIntoComposer(ed, '/compact ', env, ctx.savedRange) },
+            { id: 'cmdLearn', label: t('cmdLearn'), run: () => pastePlainIntoComposer(ed, '/learn ', env, ctx.savedRange) },
+            { id: 'cmdGrillMe', label: t('cmdGrillMe'), run: () => pastePlainIntoComposer(ed, '/grill-me ', env, ctx.savedRange) },
+            { id: 'cmdPlan', label: t('cmdPlan'), run: () => pastePlainIntoComposer(ed, '/plan ', env, ctx.savedRange) },
           ],
         }
       );
@@ -517,7 +424,7 @@
     const totalRows = (quickActions.length > 0 ? 1 : 0) + boundedItems.length;
     return { zone: ctx.zone, kind: ctx.kind, lang, quickActions, items: boundedItems, totalRows, hasShiftFooter: false };
   }
-  const api = { isBrowserHoleTarget, detectContextZone, buildMenuSpec, buildForkPayload, executeFork, openTurnAllDiffs, pastePlainIntoComposer };
+  const api = { isBrowserHoleTarget, detectContextZone, buildMenuSpec, openTurnAllDiffs, pastePlainIntoComposer };
   G.__agPrismContextMenuZones = api;
   if (typeof window !== 'undefined' && window && window !== G) window.__agPrismContextMenuZones = api;
   if (typeof module === 'object' && module.exports) module.exports = api;

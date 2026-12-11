@@ -234,9 +234,10 @@ test('3. Zone 2 (sidebar), Zone 3 (composer) & Zone 4 (aux) detection + browser-
   auxBody.appendChild(holeEl);
   root.appendChild(iframeEl);
 
-  assert.equal(zones.detectContextZone(row, '', { doc }).kind, 'session-item');
-  assert.equal(zones.detectContextZone(part, '', { doc }).kind, 'partition-group');
-  assert.equal(zones.detectContextZone(proj, '', { doc }).kind, 'project-row');
+  // Zone 2 (sidebar) yields completely to native host context menus / conversation-kebab
+  assert.equal(zones.detectContextZone(row, '', { doc }), null);
+  assert.equal(zones.detectContextZone(part, '', { doc }), null);
+  assert.equal(zones.detectContextZone(proj, '', { doc }), null);
 
   const cComp = zones.detectContextZone(compEd, 'hello', { doc });
   assert.equal(cComp.zone, 'composer');
@@ -271,14 +272,14 @@ test('4. buildMenuSpec enforces <=4 quickActions, compact limits & 0 Shift foote
     { zone: 'conversation', kind: 'image', src: 'file:///img.png', target: doc.body },
     { zone: 'conversation', kind: 'code-block', codeText: 'x=1', codeLang: 'py', target: doc.body },
     { zone: 'conversation', kind: 'message-bubble', messageText: 'hi', turns: [{ role: 'user', text: 'hi' }], cascadeId: 'c1', stepIndex: 1, target: doc.body },
-    { zone: 'sidebar', kind: 'session-item', cascadeId: 'c1', title: 'S1', target: doc.body },
-    { zone: 'sidebar', kind: 'project-row', filePath: 'C:/repo', target: doc.body },
     { zone: 'composer', kind: 'composer', editor: makeNode('textarea', { value: 'abc' }), hasSelection: true, hasText: true, target: doc.body },
     { zone: 'aux', kind: 'aux-tab', tabId: 't1', tabTitle: 'Doc', target: doc.body },
     { zone: 'aux', kind: 'aux-preview', previewText: 'body', target: doc.body },
   ];
+  assert.equal(zones.buildMenuSpec({ zone: 'sidebar', kind: 'session-item', cascadeId: 'c1', title: 'S1', target: doc.body }, { doc }), null);
   for (const ctx of sampleCtxs) {
     const spec = zones.buildMenuSpec(ctx, { doc });
+    assert.equal(spec.items.some((x) => x.id === 'forkSubmenu'), false, `${ctx.zone}/${ctx.kind} must not expose forkSubmenu`);
     const isFlat = ctx.kind === 'diff-chip' || ctx.kind === 'file-chip' || ctx.kind === 'link' || ctx.kind === 'aux-link';
     const actCount = spec.items.filter((x) => !x.separator).length;
     if (isFlat) {
@@ -294,13 +295,11 @@ test('4. buildMenuSpec enforces <=4 quickActions, compact limits & 0 Shift foote
   }
 });
 
-test('5. forkConversation payload assembly, graceful toast fallback, turnDiff & composer safe paste', async () => {
+test('5. forkSubmenu retired, turnDiff & composer safe paste', async () => {
   const calls = [];
-  const toasts = [];
   const bridge = {
     async callLs(method, payload) {
       calls.push({ method, payload });
-      if (method === 'forkConversation' && payload.targetForkWorkspace === 'fail') return null;
       return { ok: true };
     },
     readCascadeId: () => 'cid-fallback',
@@ -308,35 +307,12 @@ test('5. forkConversation payload assembly, graceful toast fallback, turnDiff & 
   const zones = loadZones();
   const { doc } = makeDoc();
 
-  const resWt = await zones.executeFork(
-    { cascadeId: 'cid-99', stepIndex: 7, target: doc.body },
-    'worktree',
-    { doc, bridge, onToast: (m, lvl) => toasts.push({ m, lvl }) }
-  );
-  assert.equal(resWt.ok, true);
-  assert.equal(calls[0].method, 'forkConversation');
-  assert.deepEqual({ ...calls[0].payload }, {
-    sourceCascadeId: 'cid-99',
-    forkAtStepIndex: 7,
-    targetForkWorkspace: 'worktree',
-  });
-
-  const resNew = await zones.executeFork(
-    { cascadeId: 'cid-99', stepIndex: undefined, target: doc.body },
-    'new-workspace',
-    { doc, bridge }
-  );
-  assert.equal(resNew.payload.targetForkWorkspace, 'new-workspace');
-
-  // Unavailable LS -> graceful warn toast
-  const resFail = await zones.executeFork(
-    { cascadeId: 'cid-99', target: doc.body },
-    'here',
-    { doc, bridge: { async callLs() { return null; } }, onToast: (m, lvl) => toasts.push({ m, lvl }) }
-  );
-  assert.equal(resFail.ok, false);
-  assert.equal(toasts.length, 1);
-  assert.equal(toasts[0].lvl, 'warn');
+  assert.equal(zones.executeFork, undefined, 'executeFork must be retired');
+  assert.equal(zones.buildForkPayload, undefined, 'buildForkPayload must be retired');
+  for (const kind of ['diff-chip', 'file-chip', 'code-block', 'message-bubble']) {
+    const sp = zones.buildMenuSpec({ zone: 'conversation', kind, uri: 'file:///a.js', codeText: 'x', messageText: 'm', target: doc.body }, { doc });
+    assert.equal(sp.items.some((i) => i.id === 'forkSubmenu'), false, `${kind} must omit forkSubmenu`);
+  }
 
   // openTurnAllDiffs clicks unopened chips and calls getTurnDiff
   const chip1 = makeNode('div', { 'data-ag-diff-chip': '1' });
@@ -472,8 +448,6 @@ test('7. Global 0-duplicate quickActions vs items across all 4 zones & MD aux 4-
   const allCtxs = [
     { zone: 'conversation', kind: 'message-bubble', messageText: 'hi', turns: [{ role: 'user', text: 'hi' }], target: doc.body },
     { zone: 'conversation', kind: 'code-block', codeText: 'const a = 1;', codeLang: 'js', target: doc.body },
-    { zone: 'sidebar', kind: 'session-item', cascadeId: 'c1', title: 'S1', target: doc.body },
-    { zone: 'sidebar', kind: 'project-row', filePath: 'C:/repo', target: doc.body },
     { zone: 'composer', kind: 'composer', editor: makeNode('textarea', { value: 'abc' }), hasSelection: true, hasText: true, target: doc.body },
     { zone: 'aux', kind: 'aux-tab', tabId: 't1', tabTitle: 'Doc.md', target: doc.body },
     { zone: 'aux', kind: 'aux-preview', isArtifact: true, previewText: 'Body', target: doc.body },
@@ -799,4 +773,131 @@ test('9. Round 7: bare hitTestAtPoint routing, expanded FILE_SEL, composer Cut/S
       assert.notEqual(inferIcon(item.id, item.icon, ICONS), 'sparkle', `unexpected sparkle fallback on ${item.id}`);
     }
   }
+});
+
+test('10. Round 8: Lexical SELECT_ALL+Cut sync delete + cutDone toast, in-place replace/insert paste, and conditional aux-tab close items', async () => {
+  const zones = loadZones();
+  const { doc, root } = makeDoc();
+  const DRAFT_DOM_PATH = path.join(ROOT, 'vendor', 'composer-drafts', 'composer-drafts-dom.js');
+  const draftSb = { console, Event: class { constructor(t, i) { this.type = t; Object.assign(this, i); } }, InputEvent: class { constructor(t, i) { this.type = t; Object.assign(this, i); } } };
+  draftSb.globalThis = draftSb; draftSb.window = draftSb;
+  vm.runInNewContext(fs.readFileSync(DRAFT_DOM_PATH, 'utf8'), draftSb);
+  const draftDom = draftSb.__agPrismComposerDraftsDom;
+
+  // 1) cutDone in all 11 locales with 0 CJK leaks
+  const i18nSb = { console };
+  i18nSb.globalThis = i18nSb; i18nSb.window = i18nSb;
+  vm.runInNewContext(fs.readFileSync(I18N_PATH, 'utf8'), i18nSb);
+  const i18n = i18nSb.__agPrismContextMenuI18n;
+  for (const loc of i18n.SUPPORTED_LOCALES) {
+    assert.ok(i18n.DICT[loc].cutDone && i18n.DICT[loc].cutDone !== 'cutDone', `missing ${loc}.cutDone`);
+    if (!['zh-CN', 'zh-TW', 'ja'].includes(loc)) {
+      assert.equal(/[\u3400-\u9FFF\uF900-\uFAFF]/.test(i18n.DICT[loc].cutDone), false, `CJK leak in ${loc}.cutDone`);
+    }
+  }
+
+  // 2) Lexical SELECT_ALL_COMMAND + CONTROLLED_TEXT_INSERTION_COMMAND('') deletes synchronously before async clipboard write & toasts cutDone
+  const cmdSelectAll = { type: 'SELECT_ALL_COMMAND' };
+  const cmdInsert = { type: 'CONTROLLED_TEXT_INSERTION_COMMAND' };
+  const cmdLog = [];
+  let lexText = 'alpha beta';
+  let selRange = [0, 0];
+  const fakeSel = {
+    get rangeCount() { return 1; },
+    get isCollapsed() { return selRange[0] === selRange[1]; },
+    toString() { return lexText.slice(selRange[0], selRange[1]); },
+    removeAllRanges() {},
+    addRange() {},
+  };
+  doc.getSelection = () => fakeSel;
+  doc.dispatchEvent = () => true;
+  const lexEd = makeNode('div', { contenteditable: 'true', 'data-lexical-editor': 'true' }, lexText);
+  lexEd.focus = () => {};
+  lexEd.contains = () => true;
+  lexEd.__lexicalEditor = {
+    _commands: new Map([[cmdSelectAll, []], [cmdInsert, []]]),
+    dispatchCommand(cmd, payload) {
+      cmdLog.push([cmd.type, payload]);
+      if (cmd === cmdSelectAll) { selRange = [0, lexText.length]; return true; }
+      if (cmd === cmdInsert) {
+        lexText = lexText.slice(0, selRange[0]) + String(payload) + lexText.slice(selRange[1]);
+        selRange = [selRange[0] + String(payload).length, selRange[0] + String(payload).length];
+        lexEd.textContent = lexText;
+        return true;
+      }
+      return false;
+    },
+  };
+  const clipLog = [];
+  const toastLog = [];
+  const fakeWin = {
+    Event: draftSb.Event,
+    getSelection: () => fakeSel,
+    navigator: {
+      clipboard: {
+        writeText: async (s) => {
+          assert.equal(lexText, '', 'Lexical selection must already be deleted synchronously before clipboard promise resolves');
+          clipLog.push(s);
+        },
+        readText: async () => 'REPLACED',
+      },
+    },
+  };
+
+  // Select All -> Cut
+  const compAll = zones.buildMenuSpec(
+    { zone: 'composer', kind: 'composer', editor: lexEd, hasSelection: true, hasText: true, selectedText: 'alpha beta', target: lexEd },
+    { doc, win: fakeWin, cfg: { language: 'zh-CN' }, onToast: (m) => toastLog.push(m), draftDom }
+  );
+  compAll.items.find((x) => x.id === 'selectAll').run();
+  assert.deepEqual(selRange, [0, 10]);
+  await compAll.quickActions.find((q) => q.id === 'cutSelection').run();
+  assert.equal(lexText, '');
+  assert.deepEqual(clipLog, ['alpha beta']);
+  assert.equal(toastLog[0], '已剪切', 'Cut must toast cutDone rather than Copied');
+
+  // 3) insertOrReplaceEditorPlainText: replace selection & mid-caret insert without \n\n
+  lexText = 'hello world';
+  lexEd.textContent = lexText;
+  selRange = [6, 11]; // 'world'
+  const savedSelRange = { startContainer: lexEd, toString: () => 'world' };
+  const pasteSpec = zones.buildMenuSpec(
+    { zone: 'composer', kind: 'composer', editor: lexEd, hasSelection: true, hasText: true, selectedText: 'world', savedRange: savedSelRange, target: lexEd },
+    { doc, win: fakeWin, draftDom }
+  );
+  await pasteSpec.quickActions.find((q) => q.id === 'pastePlain').run();
+  assert.equal(lexText, 'hello REPLACED', 'Paste with selection must replace selected text in place without jumping to end');
+
+  // Caret mid-insert
+  selRange = [6, 6];
+  assert.equal(draftDom.insertOrReplaceEditorPlainText(fakeWin, doc, lexEd, 'NEW ', { startContainer: lexEd }), true);
+  assert.equal(lexText, 'hello NEW REPLACED', 'Paste with caret must insert in place without trailing \\n\\n');
+
+  // Textarea replace via setRangeText
+  const ta2 = makeNode('textarea', { value: 'one two three' });
+  ta2.selectionStart = 4; ta2.selectionEnd = 7;
+  ta2.setRangeText = (rep, a, b) => { ta2.value = ta2.value.slice(0, a) + rep + ta2.value.slice(b); };
+  assert.equal(draftDom.insertOrReplaceEditorPlainText(fakeWin, doc, ta2, 'TWO'), true);
+  assert.equal(ta2.value, 'one TWO three');
+
+  // 4) aux-tab conditional closeTab / closeOtherTabs / closeRightTabs skipping main tab btn
+  const strip3 = makeNode('div', { 'data-side-panel-strip': '1' });
+  const tA = makeNode('button', { 'data-tab-id': 'file__a' }, 'a.ts');
+  const tB = makeNode('button', { 'data-tab-id': 'file__b' }, 'b.ts');
+  const tC = makeNode('button', { 'data-tab-id': 'file__c' }, 'c.ts');
+  const mainBtn = makeNode('button', { role: 'tab', 'data-ag-ss-main-tab-btn': '1' }, '主会话');
+  strip3.appendChild(tA); strip3.appendChild(tB); strip3.appendChild(tC); strip3.appendChild(mainBtn);
+  root.appendChild(strip3);
+
+  const specA = zones.buildMenuSpec(zones.detectContextZone(tA, '', { doc, win: fakeWin }), { doc, win: fakeWin });
+  assert.deepEqual([...specA.items.filter((i) => i.id.startsWith('close')).map((i) => i.id)], ['closeTab', 'closeOtherTabs', 'closeRightTabs']);
+  const specC = zones.buildMenuSpec(zones.detectContextZone(tC, '', { doc, win: fakeWin }), { doc, win: fakeWin });
+  assert.deepEqual([...specC.items.filter((i) => i.id.startsWith('close')).map((i) => i.id)], ['closeTab', 'closeOtherTabs'], 'Rightmost native tab must hide closeRightTabs even if main tab sits after it');
+
+  const strip1 = makeNode('div', { 'data-side-panel-strip': '1' });
+  const tOnly = makeNode('button', { 'data-tab-id': 'file__only' }, 'only.ts');
+  strip1.appendChild(tOnly);
+  root.appendChild(strip1);
+  const specOnly = zones.buildMenuSpec(zones.detectContextZone(tOnly, '', { doc, win: fakeWin }), { doc, win: fakeWin });
+  assert.deepEqual([...specOnly.items.filter((i) => i.id.startsWith('close')).map((i) => i.id)], ['closeTab'], 'Single native tab must only show closeTab');
 });

@@ -1351,7 +1351,70 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
       return Array.from(mountedAuxSwitches).find((r) => r.activeMode === 'workbench' && r.iframe?.isConnected) || null;
     }
 
+    function listStripNativeTabs(ctx) {
+      const strip = ctx?.stripEl?.isConnected ? ctx.stripEl : D?.querySelector?.('[data-side-panel-strip]');
+      if (!strip || typeof strip.querySelectorAll !== 'function') return { strip: null, tabs: [], targetTab: null, targetIdx: -1 };
+      const tabs = Array.from(strip.querySelectorAll('[data-tab-id], [role="tab"]')).filter(
+        (el) => el && el.getAttribute?.('data-ag-ss-main-tab-btn') !== '1'
+      );
+      let targetTab = ctx?.tabEl && tabs.includes(ctx.tabEl) ? ctx.tabEl : null;
+      if (!targetTab && ctx?.tabId) targetTab = tabs.find((el) => el.getAttribute?.('data-tab-id') === ctx.tabId) || null;
+      if (!targetTab) {
+        const aid = strip.getAttribute?.('data-active-tab-id');
+        if (aid) targetTab = tabs.find((el) => el.getAttribute?.('data-tab-id') === aid) || null;
+      }
+      return { strip, tabs, targetTab, targetIdx: targetTab ? tabs.indexOf(targetTab) : -1 };
+    }
+
+    function readTabFiberHandlers(tabEl) {
+      if (!tabEl || typeof Object.keys !== 'function') return null;
+      try {
+        const fk = Object.keys(tabEl).find((k) => k.startsWith('__reactFiber$') || k.startsWith('__reactProps$'));
+        let f = fk ? tabEl[fk] : null;
+        for (let d = 0; f && d < 8; d++, f = f.return) {
+          const p = f.memoizedProps || f.pendingProps;
+          if (p && (typeof p.onClose === 'function' || typeof p.onCloseOtherTabs === 'function')) return p;
+        }
+      } catch (_) {}
+      return null;
+    }
+
+    function closeSingleStripTab(tabEl) {
+      if (!tabEl) return false;
+      const fp = readTabFiberHandlers(tabEl);
+      if (typeof fp?.onClose === 'function') {
+        try { fp.onClose(); return true; } catch (_) {}
+      }
+      const innerBtn = tabEl.querySelector?.('button[aria-label*="Close" i], button[aria-label*="关闭"], [data-testid*="close"]');
+      if (innerBtn?.click) { innerBtn.click(); return true; }
+      const sibBtns = Array.from(tabEl.parentElement?.querySelectorAll?.('button') || []);
+      const sibClose = sibBtns.find((b) => b !== tabEl && /close|关闭/i.test(String(b.getAttribute?.('aria-label') || b.getAttribute?.('title') || '')));
+      if (sibClose?.click) { sibClose.click(); return true; }
+      return false;
+    }
+
     function handleAuxAction(action, ctx) {
+      if (action === 'close' || action === 'close-others' || action === 'close-right') {
+        const { tabs, targetTab, targetIdx } = listStripNativeTabs(ctx);
+        if (!targetTab || targetIdx < 0) return false;
+        if (action === 'close') return closeSingleStripTab(targetTab);
+        if (action === 'close-others') {
+          const others = tabs.filter((_, i) => i !== targetIdx);
+          if (!others.length) return false;
+          const fp = readTabFiberHandlers(targetTab);
+          if (typeof fp?.onCloseOtherTabs === 'function') {
+            try { fp.onCloseOtherTabs(); return true; } catch (_) {}
+          }
+          let closed = 0;
+          for (let i = others.length - 1; i >= 0; i--) { if (closeSingleStripTab(others[i])) closed++; }
+          return closed > 0;
+        }
+        const rightTabs = tabs.slice(targetIdx + 1);
+        if (!rightTabs.length) return false;
+        let closed = 0;
+        for (let i = rightTabs.length - 1; i >= 0; i--) { if (closeSingleStripTab(rightTabs[i])) closed++; }
+        return closed > 0;
+      }
       if (action === 'toggle-fullscreen') {
         D?.querySelector?.('[data-testid="toggle-maximize-pane"]')?.click?.();
         return true;

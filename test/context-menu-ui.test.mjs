@@ -165,8 +165,8 @@ test('1. M4 CSS & file hygiene: pure ASCII, 0 :has, 16px Gemini Web tokens, 0 co
   assertCssHygiene(css, 'CONTEXT_MENU_CSS');
   assertFileHygiene([STYLES_PATH, TURN_BAR_PATH, BTW_PATH]);
 
-  assert.ok(css.includes('border-radius:16px !important'), 'Must enforce Gemini Web 16px outer radius');
-  assert.ok(css.includes('min-height:36px !important'), 'Must enforce 36px comfortable row height');
+  assert.ok(css.includes('border-radius:12px !important'), 'Must enforce compact 12px outer radius');
+  assert.ok(css.includes('min-height:28px !important'), 'Must enforce 28px compact row height');
   assert.ok(css.includes('var(--ag-prism-bg-popover)'), 'Must consume --ag-prism-bg-popover token');
   assert.ok(css.includes('.ag-cs-ctx-rail'), 'Must define top quick-action icon rail');
   assert.ok(css.includes('.ag-cs-turn-diff-btn'), 'Must style per-turn [Turn Diff] button');
@@ -258,15 +258,16 @@ test('2. Unified Ch16 binds capture contextmenu on window, silent Shift passthro
   assert.ok(mainItems.length >= 1 && mainItems.length <= 5, `main items=${mainItems.length}`);
   assert.ok((railBtns.length ? 1 : 0) + mainItems.length <= 7, 'Total rows must stay <= 7');
 
-  // Opening fork submenu mounts .ag-cs-ctx-submenu with prism-reflect="bottom"
-  const forkBtn = menu.querySelector('[data-ctx-action="forkSubmenu"]');
-  assert.ok(forkBtn, 'Conversation menu must include forkSubmenu');
-  forkBtn.click();
+  // forkSubmenu retired; shareCard submenu mounts .ag-cs-ctx-submenu with prism-reflect="bottom"
+  assert.equal(menu.querySelector('[data-ctx-action="forkSubmenu"]'), null, 'Conversation menu must retire forkSubmenu');
+  const shareBtn = menu.querySelector('[data-ctx-action="shareCard"]');
+  assert.ok(shareBtn, 'Conversation menu must include shareCard');
+  shareBtn.click();
   const sub = doc.querySelector('.ag-cs-ctx-submenu');
-  assert.ok(sub, 'Clicking forkSubmenu must open submenu');
+  assert.ok(sub, 'Clicking shareCard must open submenu');
   assert.equal(sub.getAttribute('data-ag-cs-prism-box'), '1');
   assert.equal(sub.getAttribute('data-ag-cs-prism-reflect'), 'bottom');
-  assert.equal(sub.querySelectorAll('[role="menuitem"]').length, 3, 'Fork submenu must expose 3 workspace targets');
+  assert.equal(sub.querySelectorAll('[role="menuitem"]').length, 2, 'Share submenu must expose 2 actions');
 
   // sync({ enabled: false }) deactivates cleanly and detaches window listener
   ctl.sync({ enabled: false });
