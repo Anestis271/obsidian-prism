@@ -12,6 +12,7 @@ const i18nMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-i1
 const stylesMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-styles.js'));
 const clientMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-client.js'));
 const basketMod = require(path.join(ROOT, 'src', 'runtime', 'annotation-basket.js'));
+const syntaxMod = require(path.join(ROOT, 'vendor', 'inline-diff', 'inline-diff-syntax.js'));
 
 const CANONICAL_11_LOCALES = ['zh-CN', 'zh-TW', 'en', 'ja', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
 const NON_CJK_8_LOCALES = ['en', 'ko', 'es', 'fr', 'de', 'tr', 'vi', 'pt-BR'];
@@ -52,6 +53,11 @@ function createDiffEnv() {
       });
     }
     if (!el.matches) el.matches = (sel) => el.closest(sel) === el;
+    const origSetAttr = el.setAttribute.bind(el);
+    el.setAttribute = (k, v) => {
+      if (k === 'class') el.className = String(v ?? '');
+      return origSetAttr(k, v);
+    };
     return el;
   };
   doc.createElement = (tag) => enhance(origCreate(tag));
@@ -109,7 +115,9 @@ test('M3 CSS/file hygiene: pure ASCII, 0 :has, 0 cold-blue, 0 neon green glow, 0
   assert.equal(css.includes('text-shadow:0 0 9px'), false, 'Neon text-shadow glow must be removed');
   assert.ok(css.includes('.ag-cs-inline-diff-card.is-new-file .ag-cs-inline-diff-line.is-add{background:transparent !important;'), 'New file must use transparent neutral background (0 green flood)');
   assert.ok(css.includes('var(--ag-prism-bg-card)'), 'Must consume --ag-prism-* semantic tokens');
-  assert.ok(css.includes('border-radius:12px') && css.includes('#131418'), 'Outer diff card uses 12px radius & warm charcoal #131418');
+  assert.ok(css.includes('border-radius:10px') && css.includes('#111216') && css.includes('box-shadow:none'), 'Outer diff card uses Direction A 10px radius, #111216 surface & box-shadow:none');
+  assert.ok(css.includes('.ag-cs-inline-diff-plus{') && css.includes('&[hidden]{display:none !important;}'), 'Annotated line must force hide + hover button to avoid + ① collision');
+  assert.ok(css.includes('.ag-dt-word-add{') && css.includes('.ag-dt-word-del{'), 'Word-level diff micro-pill CSS classes must exist');
   assert.ok(css.includes('height:34px;min-height:34px') && css.includes('width:28px;height:28px'), 'Topbar uses 34px precision bar & 28x28 frameless buttons');
   assert.equal(basketMod.ANNOTATION_BASKET_CSS.includes('border:1px') && basketMod.ANNOTATION_BASKET_CSS.includes('.ag-ab-btn{appearance:none;height:28px;padding:0 11px;border-radius:8px;border:1px'), false, 'Annotation basket buttons must be borderless');
   assert.ok(basketMod.ANNOTATION_BASKET_CSS.includes('.ag-ab-btn.is-send{background:#F4F4F6;color:#111216;}'), 'Annotation basket primary Send button uses pure monochrome dark');
@@ -406,6 +414,102 @@ test('M3 Overhaul: 8900L Hunk jump (L5152), fold gap, 3-hunk cap, pure post-edit
     r0.querySelector('.ag-cs-inline-diff-ann-badge').click();
     box.querySelector('.ag-cs-inline-diff-ann-btn.is-del').click();
     assert.equal(basket.list('c:11111111-2222-3333-4444-555555555555').length, 0, 'Delete button removes annotation');
+  } finally {
+    client.destroy();
+  }
+});
+
+test('M3 Step 3 (A1/A2/A3): word-level micro-pills (>75% & 320B/160tok guards), dual line numbers, + ① mutex, and left ↕ expand rail', async () => {
+  // 1) computeInlineWordDiff surgical spans + guards
+  const wOk = syntaxMod.computeInlineWordDiff(
+    'const opts = { mode: "raw", pollMs: 120, keepAlive: false };',
+    'const opts = { mode: "raw", pollMs: 16, warmPool: true };'
+  );
+  assert.equal(wOk.ok, true);
+  assert.ok(wOk.delSpans.length >= 2 && wOk.addSpans.length >= 2);
+  assert.equal(wOk.delSpans.some((sp) => 'const opts = { mode: "raw", pollMs: 120, keepAlive: false };'.slice(sp.start, sp.end).includes('120')), true);
+  assert.equal(wOk.addSpans.some((sp) => 'const opts = { mode: "raw", pollMs: 16, warmPool: true };'.slice(sp.start, sp.end).includes('16')), true);
+
+  const wRewrite = syntaxMod.computeInlineWordDiff('const alphaOldName = computeLegacyValue(x, y);', 'return await fetchModernPayload(endpointUrl);');
+  assert.equal(wRewrite.ok, false, '>75% line rewrite must fall back to full-row mist without word pills');
+
+  const longA = 'a'.repeat(325);
+  const longB = 'b'.repeat(325);
+  assert.equal(syntaxMod.computeInlineWordDiff(longA, longB).ok, false, '>320 chars must fall back safely');
+  const manyTokA = Array.from({ length: 165 }, (_, i) => 'x' + i).join(' ');
+  const manyTokB = Array.from({ length: 165 }, (_, i) => 'y' + i).join(' ');
+  assert.equal(syntaxMod.computeInlineWordDiff(manyTokA, manyTokB).ok, false, '>160 tokens must fall back safely');
+
+  // 2) Full DOM render check: word pills preserve Vitesse syntax, dual line nums, ↕ SVG rail, + ① hidden attr, borderless chip Edit/Delete
+  const { doc, win, mk } = createDiffEnv();
+  doc.createElementNS = (ns, tag) => {
+    const el = doc.createElement(tag);
+    el.namespaceURI = ns;
+    return el;
+  };
+  const basket = basketMod.createAnnotationBasket({ win, doc, getLang: () => 'zh-CN' });
+  win.__agPrismAnnotationBasket = basket;
+  win.__agPrismHostLsBridge = {
+    getLs: () => ({ ok: true }),
+    callLs: async () => ({
+      structuredLines: [
+        { type: 'ctx', oldLine: 10, newLine: 10, text: '// gap anchor top' },
+        { type: 'ctx', oldLine: 11, newLine: 11, text: 'export const base = 1;' },
+        ...Array.from({ length: 12 }, (_, i) => ({ type: 'ctx', oldLine: 12 + i, newLine: 12 + i, text: `// ctx ${12 + i}` })),
+        { type: 'del', oldLine: 24, newLine: null, text: 'const opts = { pollMs: 120, keepAlive: false };' },
+        { type: 'add', oldLine: null, newLine: 24, text: 'const opts = { pollMs: 16, warmPool: true };' },
+        { type: 'ctx', oldLine: 25, newLine: 25, text: 'return opts;' },
+      ],
+      fileName: 'term.ts',
+    }),
+    readStepMeta: () => ({ cascadeId: '11111111-2222-3333-4444-555555555555', stepIndex: 2, uri: 'file:///C:/repo/term.ts' }),
+    readCascadeId: () => '11111111-2222-3333-4444-555555555555',
+  };
+
+  const col = mk('div'); col.className = 'flex flex-col';
+  const row = mk('div'); row.setAttribute('data-ag-tool-row', '1');
+  const badge = mk('span'); badge.setAttribute('data-testid', 'diff-line-count'); badge.textContent = '+1 -1';
+  row.appendChild(badge); col.appendChild(row); doc.body.appendChild(col);
+
+  const client = clientMod.createInlineDiffClient({ win, doc, getLang: () => 'zh-CN' });
+  try {
+    assert.equal(client.toggleInlineDiffPreview(badge, { noAnim: true }), true);
+    await new Promise((r) => setTimeout(r, 30));
+    const box = row.nextElementSibling;
+
+    // A3: left ↕ SVG fold rail without dots
+    const foldRow = box.querySelector('.ag-cs-inline-diff-fold-row');
+    assert.ok(foldRow, 'Must render fold rail for skipped context lines');
+    assert.equal(foldRow.textContent.includes('···'), false, 'Centered dots must be abolished');
+    assert.ok(foldRow.querySelector('.ag-cs-inline-diff-fold-ico')?.tagName?.toLowerCase() === 'svg', 'Fold rail must contain ↕ SVG');
+    assert.equal(foldRow.querySelector('.ag-cs-inline-diff-fold-lbl')?.textContent, '展开 11 行');
+
+    // Dual line number columns on edit diff
+    const delRow = box.querySelector('.ag-cs-inline-diff-line.is-del');
+    const addRow = box.querySelector('.ag-cs-inline-diff-line.is-add');
+    const ctxRows = box.querySelectorAll('.ag-cs-inline-diff-line.is-ctx');
+    const ctxRow = ctxRows[ctxRows.length - 1];
+    assert.equal(delRow.querySelector('.ag-cs-inline-diff-ln.is-old')?.textContent, '24');
+    assert.equal(delRow.querySelector('.ag-cs-inline-diff-ln.is-new')?.textContent, '');
+    assert.equal(addRow.querySelector('.ag-cs-inline-diff-ln.is-old')?.textContent, '');
+    assert.equal(addRow.querySelector('.ag-cs-inline-diff-ln.is-new')?.textContent, '24');
+    assert.equal(ctxRow.querySelector('.ag-cs-inline-diff-ln.is-old')?.textContent, '25');
+    assert.equal(ctxRow.querySelector('.ag-cs-inline-diff-ln.is-new')?.textContent, '25');
+
+    // A2: word-level micro-pills preserve nested Vitesse syntax & full text equality
+    assert.ok(delRow.querySelector('.ag-dt-word-del')?.querySelector('.ag-dt-num'), 'Word del micro-pill must wrap numeric token cleanly');
+    assert.ok(addRow.querySelector('.ag-dt-word-add')?.querySelector('.ag-dt-num'), 'Word add micro-pill must wrap numeric token cleanly');
+    assert.equal(addRow.querySelector('.ag-cs-inline-diff-code')?.textContent, 'const opts = { pollMs: 16, warmPool: true };');
+
+    // + ① mutex: adding annotation sets hidden attribute on plusBtn & renders borderless chip with 编辑/删除 text
+    const plusBtn = addRow.querySelector('[data-ag-diff-ann-plus="1"]');
+    plusBtn.click();
+    const ta = box.querySelector('.ag-cs-inline-diff-ann-input');
+    ta.value = '确认 16ms 轮询上限';
+    box.querySelector('.ag-cs-inline-diff-ann-btn.is-save').click();
+    assert.equal(plusBtn.hidden, true);
+    assert.equal(plusBtn.hasAttribute('hidden'), true, 'Annotated row must carry hidden attr so + never collides with ①');
+    assert.equal(box.querySelector('.ag-cs-inline-diff-ann-chip-rm')?.textContent, '删除');
   } finally {
     client.destroy();
   }

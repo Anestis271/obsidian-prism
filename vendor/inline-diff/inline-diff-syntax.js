@@ -3,7 +3,7 @@
   'use strict';
   const G = root || (typeof globalThis !== 'undefined' ? globalThis : typeof window !== 'undefined' ? window : null);
   if (!G) return;
-  if (G.__agPrismInlineDiffSyntax && G.__agPrismInlineDiffSyntax.__rev === 1) return;
+  if (G.__agPrismInlineDiffSyntax && G.__agPrismInlineDiffSyntax.__rev === 2) return;
 
   const KW_SET = new Set([
     'async', 'await', 'break', 'case', 'catch', 'class', 'const', 'continue',
@@ -299,7 +299,126 @@
     return out;
   }
 
-  function renderSyntaxCode(doc, el, text, lang) {
+  function tokenizeWordPieces(line) {
+    const s = String(line || ''), n = s.length, out = [];
+    let i = 0;
+    while (i < n) {
+      const ch = s[i], st = i;
+      if (isWordChar(ch)) {
+        i++;
+        while (i < n && isWordChar(s[i])) i++;
+      } else if (ch === ' ' || ch === '\t') {
+        i++;
+        while (i < n && (s[i] === ' ' || s[i] === '\t')) i++;
+      } else {
+        i++;
+      }
+      out.push({ start: st, end: i, text: s.slice(st, i) });
+    }
+    return out;
+  }
+
+  function collectWordSpans(pieces, matchedIdxSet, rawLine) {
+    const spans = [];
+    let curStart = -1, curEnd = -1;
+    const flush = () => {
+      if (curStart >= 0 && curEnd > curStart && /\S/.test(rawLine.slice(curStart, curEnd))) {
+        spans.push({ start: curStart, end: curEnd });
+      }
+      curStart = -1; curEnd = -1;
+    };
+    for (let i = 0; i < pieces.length; i++) {
+      if (matchedIdxSet.has(i)) { flush(); continue; }
+      const p = pieces[i];
+      if (curStart < 0) {
+        if (!/\S/.test(p.text)) continue;
+        curStart = p.start; curEnd = p.end;
+      } else {
+        curEnd = p.end;
+      }
+    }
+    flush();
+    for (let i = 0; i < spans.length; i++) {
+      const sub = rawLine.slice(spans[i].start, spans[i].end);
+      const leadWs = sub.length - sub.replace(/^[ \t]+/, '').length;
+      const trailWs = sub.length - sub.replace(/[ \t]+$/, '').length;
+      spans[i].start += leadWs;
+      spans[i].end -= trailWs;
+    }
+    return spans.filter((sp) => sp.end > sp.start);
+  }
+
+  function computeInlineWordDiff(delLine, addLine) {
+    const empty = { ok: false, delSpans: [], addSpans: [] };
+    const sA = String(delLine ?? ''), sB = String(addLine ?? '');
+    if (!sA || !sB || sA === sB || sA.length > 320 || sB.length > 320) return empty;
+    const a = tokenizeWordPieces(sA), b = tokenizeWordPieces(sB);
+    if (!a.length || !b.length || a.length > 160 || b.length > 160) return empty;
+
+    let p = 0;
+    while (p < a.length && p < b.length && a[p].text === b[p].text) p++;
+    let s = 0;
+    while (p + s < a.length && p + s < b.length && a[a.length - 1 - s].text === b[b.length - 1 - s].text) s++;
+
+    const mA = new Set(), mB = new Set();
+    for (let i = 0; i < p; i++) { mA.add(i); mB.add(i); }
+    for (let i = 0; i < s; i++) { mA.add(a.length - 1 - i); mB.add(b.length - 1 - i); }
+
+    const lenA = a.length - p - s, lenB = b.length - p - s;
+    if (lenA > 0 && lenB > 0) {
+      const cols = lenB + 1;
+      const dp = new Uint16Array((lenA + 1) * cols);
+      for (let i = lenA - 1; i >= 0; i--) {
+        const rowOff = i * cols, nextOff = (i + 1) * cols, txtA = a[p + i].text;
+        for (let j = lenB - 1; j >= 0; j--) {
+          dp[rowOff + j] = txtA === b[p + j].text ? dp[nextOff + j + 1] + 1 : Math.max(dp[nextOff + j], dp[rowOff + j + 1]);
+        }
+      }
+      let i = 0, j = 0;
+      while (i < lenA && j < lenB) {
+        if (a[p + i].text === b[p + j].text) { mA.add(p + i); mB.add(p + j); i++; j++; }
+        else if (dp[(i + 1) * cols + j] >= dp[i * cols + j + 1]) i++;
+        else j++;
+      }
+    }
+
+    const delSpans = collectWordSpans(a, mA, sA);
+    const addSpans = collectWordSpans(b, mB, sB);
+    if (!delSpans.length && !addSpans.length) return empty;
+
+    const delTrim = sA.trim().length, addTrim = sB.trim().length;
+    const delChanged = delSpans.reduce((acc, sp) => acc + (sp.end - sp.start), 0);
+    const addChanged = addSpans.reduce((acc, sp) => acc + (sp.end - sp.start), 0);
+    if ((delTrim > 0 && delChanged / delTrim > 0.75) || (addTrim > 0 && addChanged / addTrim > 0.75)) return empty;
+    return { ok: true, delSpans, addSpans };
+  }
+
+  function buildWordDiffMap(items) {
+    const map = new Map();
+    if (!Array.isArray(items) || !items.length) return map;
+    let i = 0;
+    while (i < items.length) {
+      if (items[i]?.type !== 'line' || items[i].row?.kind !== 'del') { i++; continue; }
+      const delRun = [];
+      while (i < items.length && items[i]?.type === 'line' && items[i].row?.kind === 'del') { delRun.push(items[i]); i++; }
+      const addRun = [];
+      while (i < items.length && items[i]?.type === 'line' && items[i].row?.kind === 'add') { addRun.push(items[i]); i++; }
+      if (!addRun.length) continue;
+      if (delRun.length === addRun.length || (delRun.length === 1 && addRun.length <= 3)) {
+        const pairs = Math.min(delRun.length, addRun.length);
+        for (let k = 0; k < pairs; k++) {
+          const dRow = delRun[k].row, aRow = addRun[k].row;
+          const res = computeInlineWordDiff(dRow.text, aRow.text);
+          if (!res.ok) continue;
+          if (res.delSpans.length) map.set(delRun[k].idx, { spans: res.delSpans, cls: 'ag-dt-word-del' });
+          if (res.addSpans.length) map.set(addRun[k].idx, { spans: res.addSpans, cls: 'ag-dt-word-add' });
+        }
+      }
+    }
+    return map;
+  }
+
+  function renderSyntaxCode(doc, el, text, lang, wordSpans, wordCls) {
     el.textContent = '';
     const tokens = tokenizeCodeLine(text, lang);
     if (!tokens.length) return;
@@ -309,17 +428,45 @@
     }
     const useFrag = typeof doc.createDocumentFragment === 'function';
     const target = useFrag ? doc.createDocumentFragment() : el;
-    for (let i = 0; i < tokens.length; i++) {
-      const tk = tokens[i];
-      if (!tk.t) {
-        target.appendChild(doc.createTextNode(tk.v));
-      } else {
-        const sp = doc.createElement('span');
-        sp.className = 'ag-dt-' + tk.t;
-        sp.textContent = tk.v;
-        target.appendChild(sp);
+    const hasWord = Array.isArray(wordSpans) && wordSpans.length > 0 && wordCls;
+    if (!hasWord) {
+      for (let i = 0; i < tokens.length; i++) {
+        const tk = tokens[i];
+        if (!tk.t) target.appendChild(doc.createTextNode(tk.v));
+        else { const sp = doc.createElement('span'); sp.className = 'ag-dt-' + tk.t; sp.textContent = tk.v; target.appendChild(sp); }
       }
+      if (useFrag) el.appendChild(target);
+      return;
     }
+    let pos = 0, wIdx = 0, wWrap = null;
+    const appendPiece = (parent, tokType, sliceStr) => {
+      if (!sliceStr) return;
+      if (!tokType) parent.appendChild(doc.createTextNode(sliceStr));
+      else { const sp = doc.createElement('span'); sp.className = 'ag-dt-' + tokType; sp.textContent = sliceStr; parent.appendChild(sp); }
+    };
+    const flushWrap = () => { if (wWrap) { target.appendChild(wWrap); wWrap = null; } };
+    for (let i = 0; i < tokens.length; i++) {
+      const tk = tokens[i], val = tk.v, endPos = pos + val.length;
+      let cursor = pos;
+      while (cursor < endPos) {
+        while (wIdx < wordSpans.length && wordSpans[wIdx].end <= cursor) { flushWrap(); wIdx++; }
+        const sp = wIdx < wordSpans.length ? wordSpans[wIdx] : null;
+        if (sp && cursor >= sp.start && cursor < sp.end) {
+          if (!wWrap) { wWrap = doc.createElement('span'); wWrap.className = wordCls; }
+          const next = Math.min(endPos, sp.end);
+          appendPiece(wWrap, tk.t, val.slice(cursor - pos, next - pos));
+          cursor = next;
+          if (cursor >= sp.end) { flushWrap(); wIdx++; }
+        } else {
+          flushWrap();
+          const next = sp && sp.start > cursor && sp.start < endPos ? sp.start : endPos;
+          appendPiece(target, tk.t, val.slice(cursor - pos, next - pos));
+          cursor = next;
+        }
+      }
+      pos = endPos;
+    }
+    flushWrap();
     if (useFrag) el.appendChild(target);
   }
 
@@ -381,19 +528,21 @@
       try { ta.focus?.(); } catch {}
     }
 
-    function bindRow(rn, annSlot, plusBtn, lnEl, curLn, kind, rawText) {
+    function bindRow(rn, annSlot, plusBtn, lnEls, curLn, kind, rawText) {
       plusBtn.addEventListener('click', (ev) => {
         stopEv(ev);
         const startLn = ev?.shiftKey && lastClickedLine !== null ? lastClickedLine : curLn;
         lastClickedLine = curLn;
         openAnnEditor(rn, startLn, curLn, kind, rawText);
       });
-      lnEl.addEventListener('pointerdown', (ev) => {
+      const onLnDown = (ev) => {
         if (ev?.button !== undefined && ev.button !== 0) return;
         stopEv(ev);
         dragStartLn = curLn; dragEndLn = curLn; dragging = true;
         paintRange(curLn, curLn);
-      });
+      };
+      const lnList = Array.isArray(lnEls) ? lnEls : [lnEls];
+      for (let i = 0; i < lnList.length; i++) lnList[i]?.addEventListener?.('pointerdown', onLnDown);
       rn.addEventListener('pointerenter', () => {
         if (!dragging || dragStartLn === null) return;
         dragEndLn = curLn;
@@ -433,6 +582,7 @@
         const matched = allAnns.filter((it) => { const s = Number(it.meta?.lineStart) || 0, e = Number(it.meta?.lineEnd) || s; return lineNum >= s && lineNum <= e; });
         if (matched.length) {
           plusBtn.hidden = true;
+          sa(plusBtn, 'hidden', '');
           const first = matched[0];
           const badge = mk('button', P + 'ann-badge', first.badge);
           badge.type = 'button';
@@ -442,13 +592,14 @@
           for (const it of matched.filter((x) => (Number(x.meta?.lineEnd) || Number(x.meta?.lineStart)) === lineNum)) {
             const edB = mk('button', P + 'ann-chip-edit', tr('annotateEdit')); edB.type = 'button';
             edB.addEventListener('click', (ev) => { stopEv(ev); openAnnEditor(rn, Number(it.meta?.lineStart) || lineNum, Number(it.meta?.lineEnd) || lineNum, ga(rn, 'data-ag-diff-side') || 'ctx', '', it); });
-            const rm = mk('button', P + 'ann-chip-rm', '×'); rm.type = 'button';
+            const rm = mk('button', P + 'ann-chip-rm', tr('annotateDelete')); rm.type = 'button';
             rm.addEventListener('click', (ev) => { stopEv(ev); b?.remove?.(it.id); });
             const chip = mk('div', P + 'ann-chip', null, mk('span', P + 'ann-badge', it.badge), mk('span', P + 'ann-chip-txt', it.note), edB, rm);
             if (rn.parentNode === bodyEl && isFn(bodyEl.insertBefore)) bodyEl.insertBefore(chip, rn.nextElementSibling || null);
           }
         } else {
           plusBtn.hidden = false;
+          plusBtn.removeAttribute?.('hidden');
         }
       }
     }
@@ -457,12 +608,14 @@
   }
 
   G.__agPrismInlineDiffSyntax = {
-    __rev: 1,
+    __rev: 2,
     inferLang,
     clusterHunks,
     buildHunkView,
     extractPostEditCode,
     tokenizeCodeLine,
+    computeInlineWordDiff,
+    buildWordDiffMap,
     renderSyntaxCode,
     createAnnotationController,
   };

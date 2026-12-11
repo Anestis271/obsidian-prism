@@ -13,6 +13,7 @@
     check: ['M20 6L9 17l-5-5'],
     external: ['M15 3h6v6', 'M10 14L21 3', 'M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6'],
     close: ['M18 6L6 18', 'M6 6l12 12'],
+    fold: ['M12 4v16', 'M8 8l4-4 4 4', 'M8 16l4 4 4-4'],
   };
 
   function createInlineDiffParser(isStr, isFn, isObj, ga, trunc, MAX_BYTES, MAX_CLIENT_LINES) {
@@ -294,10 +295,11 @@
     }
 
     // --- DOM Rendering Helpers (32px precision topbar + line '+' annotations + zero jagged dashes) ---
-    function mkSvg(doc, kind, sz = 13) {
+    function mkSvg(doc, kind, sz = 13, cls = '') {
       const NS = 'http://www.w3.org/2000/svg';
-      if (!isFn(doc?.createElementNS)) { const sp = doc.createElement('span'); sa(sp, 'aria-hidden', 'true'); return sp; }
+      if (!isFn(doc?.createElementNS)) { const sp = doc.createElement('span'); if (cls) sa(sp, 'class', cls); sa(sp, 'aria-hidden', 'true'); return sp; }
       const svg = doc.createElementNS(NS, 'svg');
+      if (cls) sa(svg, 'class', cls);
       for (const [k, v] of [['width', sz], ['height', sz], ['viewBox', '0 0 24 24'], ['fill', 'none'], ['stroke', 'currentColor'], ['stroke-width', '1.65'], ['stroke-linecap', 'round'], ['stroke-linejoin', 'round'], ['aria-hidden', 'true']]) sa(svg, k, v);
       if (SVG_P[kind]) for (const d of SVG_P[kind]) { const n = doc.createElementNS(NS, 'path'); sa(n, 'd', d); svg.appendChild(n); }
       return svg;
@@ -363,8 +365,10 @@
         if (gap) { gap = false; hi++; allRows.push({ kind: 'hunk', ln: '', sign: '', text: gapTitle, nextHi: hi }); gapTitle = ''; }
         seen = true;
         const numLn = kind === 'del' ? (r.oldLine ?? r.ln) : (r.newLine ?? r.ln);
+        const oldLn = r.oldLine != null && r.oldLine !== '' ? String(r.oldLine) : (kind === 'del' ? String(r.ln ?? '') : '');
+        const newLn = r.newLine != null && r.newLine !== '' ? String(r.newLine) : (kind === 'add' || kind === 'ctx' ? String(r.ln ?? '') : '');
         const rawTxt = r.rawText !== undefined ? String(r.rawText) : String(r.text ?? '');
-        allRows.push({ kind, ln: String(numLn ?? ''), lineNum: Number(numLn) || 0, sign: String(r.sign ?? (kind === 'add' ? '+' : kind === 'del' ? '-' : ' ')), text: trunc(rawTxt), rawText: rawTxt, hi });
+        allRows.push({ kind, ln: String(numLn ?? ''), oldLn, newLn, lineNum: Number(numLn) || 0, sign: String(r.sign ?? (kind === 'add' ? '+' : kind === 'del' ? '-' : ' ')), text: trunc(rawTxt), rawText: rawTxt, hi });
       }
       const expanded = Boolean(opts?.expanded), expandedGaps = opts?.expandedGaps || {};
       const Syntax = G.__agPrismInlineDiffSyntax || (typeof require === 'function' ? (() => { try { return require('./inline-diff-syntax.js'); } catch { return null; } })() : null);
@@ -388,13 +392,14 @@
       }
       const uri = opts?.uri || '', fileName = opts?.fileName || 'file', scopeKey = opts?.scopeKey;
       const lang = Syntax && isFn(Syntax.inferLang) ? Syntax.inferLang(fileName || uri) : 'txt';
+      const wordMap = Syntax && isFn(Syntax.buildWordDiffMap) ? Syntax.buildWordDiffMap(view.items) : null;
       const annCtrl = Syntax && isFn(Syntax.createAnnotationController)
         ? Syntax.createAnnotationController({ doc, bodyEl, tr, getBasket, uri, fileName, scopeKey, P, _C, mk, sa, ga, qa, stopEv, isFn })
         : { bindRow: () => {}, attachPointerUp: () => {}, syncLineAnnotations: () => {} };
       for (let i = 0; i < view.items.length; i++) {
         const it = view.items[i];
         if (it.type === 'gap') {
-          const gb = mk('button', P + 'fold-row', tr('expandContext', { n: it.count }));
+          const gb = mk('button', P + 'fold-row', null, mk('span', P + 'fold-gutter'), mk('span', P + 'fold-ico-slot', null, mkSvg(doc, 'fold', 13, P + 'fold-ico')), mk('span', P + 'fold-lbl', tr('expandContext', { n: it.count })));
           gb.type = 'button'; sa(gb, 'data-ag-diff-gap', it.gapId);
           gb.addEventListener('click', (ev) => { stopEv(ev); expandedGaps[it.gapId] = true; opts?.onExpandGap?.(it.gapId); });
           bodyEl.appendChild(gb); continue;
@@ -408,16 +413,16 @@
         }
         const isF = fh >= 0 && r.hi === fh, fc = isF ? ` is-focus${i === f0 ? ' is-focus-start' : ''}${i === f1 ? ' is-focus-end' : ''}` : '';
         const plusBtn = mk('button', P + 'plus', '+'); plusBtn.type = 'button'; sa(plusBtn, 'data-ag-diff-ann-plus', '1'); sa(plusBtn, 'title', tr('annotateLine')); sa(plusBtn, 'aria-label', tr('annotateLine'));
-        const lnEl = mk('span', P + 'ln', r.ln);
-        const annSlot = mk('span', P + 'ann-slot', null, plusBtn), gutter = mk('span', P + 'gutter', null, annSlot, lnEl);
-        const codeEl = mk('span', P + 'code');
-        if (Syntax && isFn(Syntax.renderSyntaxCode) && r.text) Syntax.renderSyntaxCode(doc, codeEl, r.text, lang);
+        const lnNodes = isNewFile ? [mk('span', P + 'ln is-new-only', r.newLn || r.ln)] : [mk('span', P + 'ln is-old', r.oldLn), mk('span', P + 'ln is-new', r.newLn)];
+        const annSlot = mk('span', P + 'ann-slot', null, plusBtn), gutter = mk('span', P + 'gutter', null, annSlot, ...lnNodes);
+        const codeEl = mk('span', P + 'code'), wm = wordMap?.get?.(it.idx);
+        if (Syntax && isFn(Syntax.renderSyntaxCode) && r.text) Syntax.renderSyntaxCode(doc, codeEl, r.text, lang, wm?.spans, wm?.cls);
         else codeEl.textContent = r.text;
         const signEl = isNewFile ? null : mk('span', P + 'sign', r.sign);
         const rn = mk('div', `${P}line is-${r.kind}${fc}`, null, gutter, signEl, codeEl, r.text.endsWith('…') ? mk('span', P + 'wrap-tag', llbl) : null);
         if (uri) sa(rn, 'data-ag-diff-uri', uri); if (r.ln) sa(rn, 'data-ag-diff-line', r.ln); sa(rn, 'data-ag-diff-side', r.kind);
         const curLn = r.lineNum || (it.idx + 1);
-        annCtrl.bindRow(rn, annSlot, plusBtn, lnEl, curLn, r.kind, r.rawText || r.text);
+        annCtrl.bindRow(rn, annSlot, plusBtn, lnNodes, curLn, r.kind, r.rawText || r.text);
         if (isF) { sa(rn, 'data-ag-diff-focus', '1'); if (!focusAnchor && i === f0) focusAnchor = rn; }
         bodyEl.appendChild(rn);
       }
