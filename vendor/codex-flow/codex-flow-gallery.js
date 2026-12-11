@@ -270,9 +270,9 @@
       if (item.fullBlobUrl) return item.fullBlobUrl;
       const url = item.httpUrl;
       if (!url || !/^http:\/\/127\.0\.0\.1/i.test(url)) return item.fullUrl || item.thumbUrl || '';
-      const u = createTrackedBlobUrl(await fetchBlob(url));
-      if (u) { item.fullBlobUrl = u; item.fullUrl = u; }
-      return item.fullUrl || item.thumbUrl || '';
+      const u = createTrackedBlobUrl(await fetchBlob(url)) || url;
+      item.fullBlobUrl = u; item.fullUrl = u;
+      return u;
     }
 
     async function compressToSafeThumbBlobUrl(srcUrl, isSvg, inlineBlob) {
