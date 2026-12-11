@@ -269,14 +269,25 @@
       return items;
     }
 
+    async function fetchBlob(url) {
+      const f = win?.fetch || (typeof fetch === 'function' ? fetch : null);
+      if (!url || !isFn(f)) return null;
+      try { const r = await f(url, { credentials: 'omit' }); return r?.ok ? await r.blob() : null; } catch { return null; }
+    }
+
+    async function ensureFullBlobUrl(item) {
+      if (!item) return '';
+      if (item.fullBlobUrl) return item.fullBlobUrl;
+      const url = item.httpUrl;
+      if (!url || !/^http:\/\/127\.0\.0\.1/i.test(url)) return item.fullUrl || item.thumbUrl || '';
+      const u = createTrackedBlobUrl(await fetchBlob(url));
+      if (u) { item.fullBlobUrl = u; item.fullUrl = u; }
+      return item.fullUrl || item.thumbUrl || '';
+    }
+
     async function compressToSafeThumbBlobUrl(srcUrl, isSvg, inlineBlob) {
-      if (isSvg) return srcUrl || (inlineBlob ? createTrackedBlobUrl(inlineBlob) : '');
-      let blob = inlineBlob || null;
-      if (!blob && srcUrl) {
-        const fetchFn = win?.fetch || (typeof fetch === 'function' ? fetch : null);
-        if (!isFn(fetchFn)) return srcUrl;
-        try { const r = await fetchFn(srcUrl, { credentials: 'omit' }); if (r?.ok) blob = await r.blob(); } catch { return srcUrl; }
-      }
+      let blob = inlineBlob || (srcUrl ? await fetchBlob(srcUrl) : null);
+      if (isSvg) return (blob ? createTrackedBlobUrl(blob) : '') || srcUrl || '';
       if (!blob) return srcUrl || '';
       const createBmp = win?.createImageBitmap || (typeof createImageBitmap === 'function' ? createImageBitmap : null);
       if (!isFn(createBmp) || !isFn(doc?.createElement)) return createTrackedBlobUrl(blob) || srcUrl;
@@ -320,7 +331,7 @@
       const effCid = item.cascadeId || cascadeId || '';
       const cacheKey = effCid + '|' + item.path;
       const hit = mediaCache.get(cacheKey);
-      if (hit) { Object.assign(item, { mediaId: hit.mediaId, fullUrl: hit.url, thumbUrl: hit.thumbUrl || hit.url, isSvg: hit.isSvg, hydrated: true }); return item; }
+      if (hit) { Object.assign(item, { mediaId: hit.mediaId, httpUrl: hit.url, fullUrl: hit.thumbUrl || hit.url, thumbUrl: hit.thumbUrl || hit.url, isSvg: hit.isSvg, hydrated: true }); return item; }
       const rpcReq = { action: 'register', paths: [item.path], cascadeId: effCid };
       const wsRoot = item.workspaceRoot || resolveFallbackWsRoot(item.sourceEl);
       if (wsRoot) rpcReq.workspaceRoot = wsRoot;
@@ -332,7 +343,7 @@
       if (mediaCache.size >= MAX_CACHE) { const fk = mediaCache.keys().next().value; if (fk !== undefined) mediaCache.delete(fk); }
       mediaCache.set(cacheKey, { mediaId: rec.mediaId, url: rec.url, mimeType: rec.mimeType, isSvg, thumbUrl });
       registeredIds.add(rec.mediaId);
-      Object.assign(item, { mediaId: rec.mediaId, fullUrl: rec.url, thumbUrl, isSvg, hydrated: true });
+      Object.assign(item, { mediaId: rec.mediaId, httpUrl: rec.url, fullUrl: thumbUrl || rec.url, thumbUrl: thumbUrl || rec.url, isSvg, hydrated: true });
       return item;
     }
 
@@ -376,16 +387,12 @@
     }
 
     async function copyImageBitmap(item) {
-      const src = item?.fullUrl || item?.thumbUrl || '';
-      const navClip = win?.navigator?.clipboard;
-      const ClipItem = win?.ClipboardItem || (typeof ClipboardItem === 'function' ? ClipboardItem : null);
+      const src = item?.fullBlobUrl || item?.httpUrl || item?.fullUrl || item?.thumbUrl || '';
+      const navClip = win?.navigator?.clipboard, ClipItem = win?.ClipboardItem || (typeof ClipboardItem === 'function' ? ClipboardItem : null);
       if (!src || !isFn(navClip?.write) || !ClipItem) return false;
       try {
-        const fetchFn = win?.fetch || (typeof fetch === 'function' ? fetch : null);
-        if (!isFn(fetchFn)) return false;
-        const resp = await fetchFn(src, { credentials: 'omit' });
-        if (!resp?.ok) return false;
-        let blob = await resp.blob();
+        let blob = await fetchBlob(src);
+        if (!blob) return false;
         if (blob.type !== 'image/png' && isFn(doc?.createElement)) {
           const createBmp = win?.createImageBitmap || (typeof createImageBitmap === 'function' ? createImageBitmap : null);
           if (isFn(createBmp)) {
@@ -502,12 +509,17 @@
           cmpBtn.textContent = tr(compareMode === 'split' ? 'compareSplit' : compareMode === 'wipe' ? 'compareWipe' : 'compareOff');
           cmpBtn.setAttribute('data-active', compareMode === 'off' ? '0' : '1');
         }
-        const sA = cur?.fullUrl || cur?.thumbUrl || '', sB = nxt?.fullUrl || nxt?.thumbUrl || '';
+        const sA = cur?.fullBlobUrl || cur?.fullUrl || cur?.thumbUrl || '', sB = nxt?.fullBlobUrl || nxt?.fullUrl || nxt?.thumbUrl || '';
+        const upgradeImg = (imEl, it) => {
+          if (!imEl || !it || it.fullBlobUrl || !it.httpUrl) return;
+          ensureFullBlobUrl(it).then((u) => { if (!dead && u && imEl.isConnected !== false) imEl.src = u; });
+        };
         if (compareMode === 'split' && items.length >= 2) {
           const w = mk('div', 'ag-cf-lb-split');
           for (const [it, src] of [[cur, sA], [nxt, sB]]) {
             const p = mk('div', 'ag-cf-lb-split-pane'), im = mk('img', '');
             im.src = src; im.alt = it?.displayName || 'image'; p.appendChild(im); w.appendChild(p);
+            upgradeImg(im, it);
           }
           stage.appendChild(w);
           return;
@@ -516,6 +528,7 @@
           const wipe = mk('div', 'ag-cf-lb-wipe');
           const bImg = mk('img', 'ag-cf-lb-wipe-base'), oImg = mk('img', 'ag-cf-lb-wipe-over'), rail = mk('div', 'ag-cf-lb-wipe-rail');
           bImg.src = sB; bImg.alt = nxt?.displayName || 'B'; oImg.src = sA; oImg.alt = cur?.displayName || 'A';
+          upgradeImg(bImg, nxt); upgradeImg(oImg, cur);
           rail.appendChild(mk('div', 'ag-cf-lb-wipe-knob', '↔'));
           const syncW = (pct) => {
             wipePct = Math.max(4, Math.min(96, pct));
@@ -532,6 +545,7 @@
         }
         const im = mk('img', 'ag-cf-lb-img');
         im.src = sA; im.alt = cur?.displayName || 'image';
+        upgradeImg(im, cur);
         if (cur?.mediaId) im.setAttribute('data-ag-cf-media-id', cur.mediaId);
         im.addEventListener('pointerdown', (ev) => {
           if (zoom <= 1) return;
@@ -674,8 +688,7 @@
       getStats: () => ({ trackedBlobs: trackedBlobs.size, cachedMedia: mediaCache.size, registeredMedia: registeredIds.size, lightboxOpen: Boolean(lightboxCleanup) }),
     };
     const openSingleFromInst = (spec = {}) => {
-      const s = isStr(spec) ? { src: spec } : (spec || {});
-      const src = String(s.src || s.node?.currentSrc || s.node?.src || s.node?.getAttribute?.('src') || '').trim();
+      const s = isStr(spec) ? { src: spec } : (spec || {}), src = String(s.src || s.node?.currentSrc || s.node?.src || s.node?.getAttribute?.('src') || '').trim();
       if (!src || dead) return false;
       ensureFlowCss(doc, win);
       openLightbox([{ fullUrl: src, thumbUrl: src, displayName: String(s.alt || s.node?.alt || safeBasename(src)), sourceEl: s.node || null }], 0);
@@ -687,8 +700,7 @@
 
   let activeLightboxOpener = null;
   function ensureFlowCss(doc, win) {
-    const css = win?.__agPrismCodexFlowCss || G.__agPrismCodexFlowCss;
-    const sid = win?.__agPrismCodexFlowStyleId || G.__agPrismCodexFlowStyleId || 'ag-prism-codex-flow-css';
+    const css = win?.__agPrismCodexFlowCss || G.__agPrismCodexFlowCss, sid = win?.__agPrismCodexFlowStyleId || G.__agPrismCodexFlowStyleId || 'ag-prism-codex-flow-css';
     if (!css || !doc?.createElement || doc.getElementById?.(sid)) return;
     const st = markOwned(doc.createElement('style'));
     st.id = sid; st.textContent = css;
@@ -697,17 +709,15 @@
   function openSingle(spec = {}) {
     const s = isStr(spec) ? { src: spec } : (spec || {});
     if (isFn(activeLightboxOpener) && activeLightboxOpener(s)) return true;
-    const win = s.win || (typeof window !== 'undefined' ? window : G);
-    const doc = s.doc || win?.document || (typeof document !== 'undefined' ? document : null);
+    const win = s.win || (typeof window !== 'undefined' ? window : G), doc = s.doc || win?.document || (typeof document !== 'undefined' ? document : null);
     const src = String(s.src || s.node?.currentSrc || s.node?.src || s.node?.getAttribute?.('src') || '').trim();
     if (!doc || !src) return false;
     ensureFlowCss(doc, win);
     const inst = createCodexFlowGallery({ win, doc });
-    activeLightboxOpener = (next) => {
-      const n = isStr(next) ? { src: next } : (next || {});
-      const u = String(n.src || n.node?.currentSrc || n.node?.src || n.node?.getAttribute?.('src') || '').trim();
+    activeLightboxOpener = (n) => {
+      const o = isStr(n) ? { src: n } : (n || {}), u = String(o.src || o.node?.currentSrc || o.node?.src || o.node?.getAttribute?.('src') || '').trim();
       if (!u) return false;
-      inst.openLightbox([{ fullUrl: u, thumbUrl: u, displayName: String(n.alt || n.node?.alt || safeBasename(u)), sourceEl: n.node || null }], 0);
+      inst.openLightbox([{ fullUrl: u, thumbUrl: u, displayName: String(o.alt || o.node?.alt || safeBasename(u)), sourceEl: o.node || null }], 0);
       return true;
     };
     return activeLightboxOpener(s);
