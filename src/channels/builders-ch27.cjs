@@ -24,6 +24,7 @@ const CH27_FILES = Object.freeze([
   'vendor/codex-flow/codex-flow-i18n.js',
   'vendor/codex-flow/codex-flow-styles.js',
   'vendor/codex-flow/codex-flow-gallery.js',
+  'vendor/codex-flow/codex-flow-inline.js',
   'vendor/codex-flow/codex-flow-antifrustration.js',
   'vendor/codex-flow/codex-flow-customizations-nav.js',
   'vendor/codex-flow/codex-flow-client.js',
@@ -52,7 +53,13 @@ const CODEX_FLOW_CLEANUP_SNIPPET = `
       } catch {}
       try { document.querySelectorAll?.('.ag-af-perm-item-hidden')?.forEach?.((n) => n.classList?.remove('ag-af-perm-item-hidden')); } catch {}
       try {
-        document.querySelectorAll?.('[data-ag-prism-codex-flow-owned="1"],.ag-cf-group-bar,.ag-af-new-out-pill,.ag-af-recall-btn,.ag-af-perm-toggle,.ag-af-side-bar,.ag-af-outline-pop,.ag-af-subagent-badge,.ag-cf-cust-back')?.forEach?.((n) => n.remove?.());
+        document.querySelectorAll?.('[data-ag-cf-mini]')?.forEach?.((n) => {
+          n.removeAttribute?.('data-ag-cf-mini');
+          try { n.style?.removeProperty?.('--ag-cf-mini-thumb'); } catch {}
+        });
+      } catch {}
+      try {
+        document.querySelectorAll?.('[data-ag-prism-codex-flow-owned="1"],[data-ag-cf-inline="1"],.ag-cf-hover-pop,.ag-cf-group-bar,.ag-af-new-out-pill,.ag-af-recall-btn,.ag-af-perm-toggle,.ag-af-side-bar,.ag-af-outline-pop,.ag-af-subagent-badge,.ag-cf-cust-back')?.forEach?.((n) => n.remove?.());
       } catch {}
       try { document.documentElement?.removeAttribute?.('data-ag-prism-codex-flow'); } catch {}
       for (const k of [
@@ -62,6 +69,7 @@ const CODEX_FLOW_CLEANUP_SNIPPET = `
         '__agPrismCodexFlowI18n',
         '__agPrismCodexFlowStyles',
         '__agPrismCodexFlowGallery',
+        '__agPrismCodexFlowInline',
         '__agPrismCodexFlowAntiFrustration',
         '__agPrismCodexFlowCustNav',
         '__agPrismCodexMediaResolve',

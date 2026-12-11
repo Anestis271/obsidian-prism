@@ -49,6 +49,7 @@
     const i18n = opts.i18n || G.__agPrismCodexFlowI18n || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-i18n.js') : null);
     const stylesMod = opts.styles || (G.__agPrismCodexFlowCss ? { STYLE_ID: G.__agPrismCodexFlowStyleId || 'ag-prism-codex-flow-css', CODEX_FLOW_CSS: G.__agPrismCodexFlowCss } : (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-styles.js') : null));
     const galleryMod = opts.galleryMod || G.__agPrismCodexFlowGallery || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-gallery.js') : null);
+    const inlineMod = opts.inlineMod || G.__agPrismCodexFlowInline || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-inline.js') : null);
     const antiMod = opts.antiFrustrationMod || win?.__agPrismCodexFlowAntiFrustration || G.__agPrismCodexFlowAntiFrustration || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-antifrustration.js') : null);
     const custNavMod = opts.custNavMod || win?.__agPrismCodexFlowCustNav || G.__agPrismCodexFlowCustNav || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-customizations-nav.js') : null);
 
@@ -56,6 +57,7 @@
 
     const getLang = () => (i18n ? i18n.resolveLang(doc, win, cfg) : 'en');
     const gallery = galleryMod?.createCodexFlowGallery ? galleryMod.createCodexFlowGallery({ win, doc, i18n, config: cfg, getLang }) : null;
+    const inlineCtl = inlineMod?.createCodexFlowInline ? inlineMod.createCodexFlowInline({ win, doc, i18n, galleryMod, gallery, config: cfg, getLang }) : null;
     const anti = antiMod?.createAntiFrustrationController ? antiMod.createAntiFrustrationController({ win, doc, getLang, config: cfg }) : null;
     const custNav = custNavMod?.createCustomizationsNavController ? custNavMod.createCustomizationsNavController({ win, doc, getLang, config: cfg }) : null;
 
@@ -107,7 +109,8 @@
       ensureStyle();
       sa(doc.documentElement, ATTR_FLOW_ON, 'on');
       const turns = findTurnElements();
-      if (gallery) gallery.syncTurns(turns);
+      const inlineMap = inlineCtl ? inlineCtl.syncTurns(turns) : null;
+      if (gallery) gallery.syncTurns(turns, inlineMap ? { excludeMap: inlineMap, processOnly: true } : undefined);
       if (anti) anti.sync();
       if (custNav) custNav.sync();
     }
@@ -142,6 +145,7 @@
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; }
       if (syncRaf) { try { win?.cancelAnimationFrame?.(syncRaf); } catch {} syncRaf = 0; }
       if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+      if (inlineCtl) inlineCtl.destroy();
       if (gallery) gallery.destroy();
       if (anti) anti.destroy();
       if (custNav) custNav.destroy();
@@ -156,7 +160,7 @@
       sync(nextCfg) { if (dead) return; if (isObj(nextCfg)) cfg = { ...cfg, ...nextCfg }; syncNow(); },
       destroy,
       findTurnElements,
-      getDebugState: () => ({ destroyed: dead, legacyFoldRetired: true, styleMounted: Boolean(doc?.getElementById?.(stylesMod?.STYLE_ID || 'ag-prism-codex-flow-css')), gallery: gallery?.getStats?.() || null, antiFrustration: anti?.getDebugState?.() || null, custNav: custNav?.getDebugState?.() || null }),
+      getDebugState: () => ({ destroyed: dead, legacyFoldRetired: true, styleMounted: Boolean(doc?.getElementById?.(stylesMod?.STYLE_ID || 'ag-prism-codex-flow-css')), inline: inlineCtl?.getStats?.() || null, gallery: gallery?.getStats?.() || null, antiFrustration: anti?.getDebugState?.() || null, custNav: custNav?.getDebugState?.() || null }),
     };
 
     ensureStyle();

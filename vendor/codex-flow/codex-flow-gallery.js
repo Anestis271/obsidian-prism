@@ -165,30 +165,21 @@
     function extractMetaCandidates(meta) {
       const out = [];
       if (!isObj(meta)) return out;
-      const wsRoot = isStr(meta.workspaceRoot) ? meta.workspaceRoot : '';
-      const cid = isStr(meta.cascadeId) ? meta.cascadeId : '';
-      for (const k of ['absolutePathUri', 'uri', 'filePath', 'path', 'screenshotUri', 'screenshotPath']) {
-        if (isLocalImagePath(meta[k])) out.push({ kind: 'path', path: normalizePathUri(meta[k]), workspaceRoot: wsRoot, cascadeId: cid });
-      }
-      if (Array.isArray(meta.uris)) {
-        for (const u of meta.uris) if (isLocalImagePath(u)) out.push({ kind: 'path', path: normalizePathUri(u), workspaceRoot: wsRoot, cascadeId: cid });
-      }
+      const wsRoot = isStr(meta.workspaceRoot) ? meta.workspaceRoot : '', cid = isStr(meta.cascadeId) ? meta.cascadeId : '';
+      const pushP = (u) => { if (isLocalImagePath(u)) out.push({ kind: 'path', path: normalizePathUri(u), workspaceRoot: wsRoot, cascadeId: cid }); };
+      for (const k of ['absolutePathUri', 'uri', 'filePath', 'path', 'screenshotUri', 'screenshotPath']) pushP(meta[k]);
+      if (Array.isArray(meta.uris)) for (const u of meta.uris) pushP(u);
       if (Array.isArray(meta.media)) {
         for (const m of meta.media) {
           if (!isObj(m)) continue;
-          if (isLocalImagePath(m.uri)) out.push({ kind: 'path', path: normalizePathUri(m.uri), workspaceRoot: wsRoot, cascadeId: cid });
+          if (isLocalImagePath(m.uri)) pushP(m.uri);
           else if (isStr(m.data) && m.data.length > 16) out.push({ kind: 'inline', mimeType: String(m.mimeType || 'image/png'), data: m.data, name: safeBasename(m.uri || 'generated.png') });
         }
       }
       const gm = meta.generatedMedia;
-      if (isObj(gm)) {
-        if (isLocalImagePath(gm.uri)) out.push({ kind: 'path', path: normalizePathUri(gm.uri), workspaceRoot: wsRoot, cascadeId: cid });
-        if (Array.isArray(gm.uris)) for (const u of gm.uris) if (isLocalImagePath(u)) out.push({ kind: 'path', path: normalizePathUri(u), workspaceRoot: wsRoot, cascadeId: cid });
-      }
+      if (isObj(gm)) { pushP(gm.uri); if (Array.isArray(gm.uris)) for (const u of gm.uris) pushP(u); }
       const inl = meta.inlineData || gm?.inlineData;
-      if (isObj(inl) && isStr(inl.data) && inl.data.length > 16) {
-        out.push({ kind: 'inline', mimeType: String(inl.mimeType || 'image/png'), data: inl.data, name: String(inl.name || 'generated.png') });
-      }
+      if (isObj(inl) && isStr(inl.data) && inl.data.length > 16) out.push({ kind: 'inline', mimeType: String(inl.mimeType || 'image/png'), data: inl.data, name: String(inl.name || 'generated.png') });
       return out;
     }
 
@@ -205,18 +196,14 @@
 
     function collectTurnImages(turnEl) {
       if (!turnEl || !isFn(turnEl.querySelectorAll)) return [];
-      const items = [], seen = new Set();
-      const addUniq = (key, entry) => { if (key && !seen.has(key)) { seen.add(key); items.push(entry); } };
-      const bridge = win?.__agPrismHostLsBridge;
+      const items = [], seen = new Set(), bridge = win?.__agPrismHostLsBridge;
+      const addUniq = (key, entry) => { if (key && !seen.has(key)) { seen.add(key); entry.canonKey = key; items.push(entry); } };
       let turnCid = '';
       try { turnCid = String(bridge?.readTurnMeta?.(turnEl)?.cascadeId || '').trim(); } catch {}
       const fallbackWs = resolveFallbackWsRoot(turnEl);
       const addLocalPath = (rawPath, wsRoot, sourceEl, itemCid) => {
         if (!isLocalImagePath(rawPath)) return;
-        let p = normalizePathUri(rawPath);
-        if (!/^(?:[A-Za-z]:[\\/]|\/)/.test(p) && win?.__agPrismOmni?.resolvePath) {
-          try { const r = win.__agPrismOmni.resolvePath(p); if (r?.filePath) p = r.filePath; } catch {}
-        }
+        const p = normalizePathUri(rawPath);
         addUniq('p:' + canonPathKey(p), { kind: 'path', path: p, workspaceRoot: wsRoot || '', cascadeId: itemCid || turnCid || '', displayName: safeBasename(p), isSvg: SVG_EXT_RE.test(p), sourceEl });
       };
       const stepSel = '[data-testid="view-file-step"],[data-testid="tool-call-row"],[data-ag-tool-row="1"],[data-testid="entity-pill"],button.inline-pill,.inline-pill[data-uri],.inline-pill[title],a[href]';
@@ -569,17 +556,11 @@
       };
       overlay.addEventListener('click', (ev) => { if (ev.target === overlay || ev.target === stage) closeLightbox(); });
       overlay.addEventListener('wheel', onWheel, { passive: false });
-      win?.addEventListener?.('pointermove', onPtrMove);
-      win?.addEventListener?.('pointerup', onPtrUp);
-      win?.addEventListener?.('keydown', onKey, true);
-      renderStage();
-      portal.appendChild(overlay);
+      win?.addEventListener?.('pointermove', onPtrMove); win?.addEventListener?.('pointerup', onPtrUp); win?.addEventListener?.('keydown', onKey, true);
+      renderStage(); portal.appendChild(overlay);
       try { win?.__agPrismRim?.mountNewBoxes?.(); } catch {}
-
       lightboxCleanup = () => {
-        win?.removeEventListener?.('pointermove', onPtrMove);
-        win?.removeEventListener?.('pointerup', onPtrUp);
-        win?.removeEventListener?.('keydown', onKey, true);
+        win?.removeEventListener?.('pointermove', onPtrMove); win?.removeEventListener?.('pointerup', onPtrUp); win?.removeEventListener?.('keydown', onKey, true);
         try { overlay.remove(); } catch {}
       };
     }
@@ -600,7 +581,8 @@
         state.expanded = !state.expanded; state.userTouched = true;
         renderTurnGallery(turnEl, state, cascadeId);
       });
-      const countLbl = mk('span', '', tr('galleryCount', { n: items.filter((it) => !it.failed).length }));
+      const lblKey = state.processOnly ? 'processImages' : 'galleryCount';
+      const countLbl = mk('span', '', tr(lblKey, { n: items.filter((it) => !it.failed).length }));
       toggleBtn.setAttribute('aria-expanded', state.expanded ? 'true' : 'false');
       toggleBtn.appendChild(countLbl);
       const chev = mkSvg(doc, ICONS.chev, 13); chev.setAttribute('class', 'ag-cf-gal-chev');
@@ -614,7 +596,7 @@
       let mBtn = null;
       const syncRootVis = () => {
         const alive = items.filter((it) => !it.failed), vis = items.slice(0, limit);
-        countLbl.textContent = tr('galleryCount', { n: alive.length });
+        countLbl.textContent = tr(lblKey, { n: alive.length });
         if (mBtn) { const rem = alive.length - MAX_VISIBLE_THUMBS; mBtn.hidden = rem <= 0; if (!state.showAll && rem > 0) mBtn.textContent = '··· +' + rem; }
         rootEl.hidden = Boolean(vis.length && vis.every((it) => it.hydrated) && !vis.some((it) => !it.failed && (it.thumbUrl || it.fullUrl)));
       };
@@ -658,39 +640,34 @@
       rootEl.appendChild(body);
     }
 
-    function syncTurns(turns) {
+    function syncTurns(turns, opts) {
       if (dead || !Array.isArray(turns)) return;
-      const cid = checkConversationSwitch();
+      const cid = checkConversationSwitch(), excl = opts?.excludeMap, procOnly = Boolean(opts?.processOnly);
       for (let i = 0; i < turns.length; i++) {
-        const turnEl = turns[i], fromEnd = turns.length - 1 - i;
-        const collected = collectTurnImages(turnEl), prev = turnState.get(turnEl);
+        const turnEl = turns[i], fromEnd = turns.length - 1 - i, exSet = excl?.get?.(turnEl);
+        const raw = collectTurnImages(turnEl), collected = exSet?.size ? raw.filter((c) => !exSet.has(c.canonKey)) : raw, prev = turnState.get(turnEl);
         if (!collected.length) { if (prev?.rootEl) { try { prev.rootEl.remove(); } catch {} prev.rootEl = null; prev.items = []; prev.sig = ''; } continue; }
-        const sig = String(getLang() || 'en') + '::' + collected.map((c) => c.path || c.directUrl || (c.data ? c.data.slice(0, 24) : '')).join('|');
-        const defExp = fromEnd < AUTO_EXPAND_RECENT_TURNS;
+        const sig = (procOnly ? 'P::' : '') + String(getLang() || 'en') + '::' + collected.map((c) => c.path || c.directUrl || (c.data ? c.data.slice(0, 24) : '')).join('|');
+        const defExp = procOnly ? false : (fromEnd < AUTO_EXPAND_RECENT_TURNS);
         if (prev && prev.sig === sig && prev.rootEl?.isConnected !== false) {
           if (!prev.userTouched && prev.expanded !== defExp) { prev.expanded = defExp; renderTurnGallery(turnEl, prev, cid); }
           continue;
         }
-        const next = { expanded: prev?.userTouched ? prev.expanded : defExp, showAll: Boolean(prev?.showAll), userTouched: Boolean(prev?.userTouched), sig, rootEl: prev?.rootEl || null, items: collected };
+        const next = { expanded: prev?.userTouched ? prev.expanded : defExp, showAll: Boolean(prev?.showAll), userTouched: Boolean(prev?.userTouched), processOnly: procOnly, sig, rootEl: prev?.rootEl || null, items: collected };
         turnState.set(turnEl, next);
         renderTurnGallery(turnEl, next, cid);
       }
     }
-
     function destroy() {
       if (dead) return;
-      dead = true;
-      closeLightbox();
+      dead = true; closeLightbox();
       for (const e of pendingRpc.values()) { if (e?.timer) clearTimeout(e.timer); try { e?.resolve?.(null); } catch {} }
-      pendingRpc.clear();
-      revokeAllBlobs();
-      revokeRegisteredMedia();
+      pendingRpc.clear(); revokeAllBlobs(); revokeRegisteredMedia();
       if (win && win.__agPrismCodexMediaResolve === onRpcResolve) try { delete win.__agPrismCodexMediaResolve; } catch {}
       try { doc?.querySelectorAll?.('.ag-cf-gallery')?.forEach?.((n) => n.remove()); } catch {}
     }
-
     const apiObj = {
-      syncTurns, collectTurnImages, openLightbox, closeLightbox, destroy,
+      syncTurns, collectTurnImages, hydrateItem, openLightbox, closeLightbox, ensurePortal, resolveFallbackWsRoot, destroy,
       getStats: () => ({ trackedBlobs: trackedBlobs.size, cachedMedia: mediaCache.size, registeredMedia: registeredIds.size, lightboxOpen: Boolean(lightboxCleanup) }),
     };
     activeLightboxOpener = (spec = {}) => {
@@ -721,7 +698,7 @@
   }
 
   const lightboxApi = { openSingle };
-  const api = { createCodexFlowGallery, openSingle, safeBasename, isLocalImagePath, MAX_VISIBLE_THUMBS, AUTO_EXPAND_RECENT_TURNS, MAX_THUMB_PIXELS };
+  const api = { createCodexFlowGallery, openSingle, safeBasename, isLocalImagePath, normalizePathUri, canonPathKey, BARE_IMG_RE, MAX_VISIBLE_THUMBS, AUTO_EXPAND_RECENT_TURNS, MAX_THUMB_PIXELS };
   G.__agPrismCodexFlowGallery = api;
   G.__agPrismGalleryLightbox = lightboxApi;
   if (typeof window !== 'undefined' && window && window !== G) {
