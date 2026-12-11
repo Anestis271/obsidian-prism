@@ -178,92 +178,150 @@ test('CSS hygiene (ASCII, 0 :has, 0 short vars), 0 innerHTML/DOMParser, file <=8
   }
 });
 
-test('M1 Dynamic Aggregation: folds completed tool runs, keeps live tail while running, NEVER folds errors or approval cards', () => {
+test('M1 Turn Discovery & Legacy Fold Retirement: ignores 6px nav dots, unwraps 2.39.0 flex-row wrappers, retires ag-cf-group-bar', () => {
   const { doc, win, makeEl } = createTestEnv();
   doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
 
-  const conv = makeEl('div');
-  conv.setAttribute('data-testid', 'conversation-view');
-  doc.body.appendChild(conv);
+  // Host 2.39.0 navigator sidebar dots (must be ignored by findTurnElements)
+  const nav = makeEl('div');
+  nav.setAttribute('data-testid', 'conversation-navigator');
+  for (let i = 0; i < 4; i += 1) {
+    const dot = makeEl('button');
+    dot.setAttribute('data-testid', 'conversation-navigator-turn');
+    dot.setAttribute('data-turn-index', String(i));
+    nav.appendChild(dot);
+  }
+  doc.body.appendChild(nav);
 
-  // Turn 1: Completed turn with 3 normal steps + 1 permission card + 1 error step + 2 normal steps + prose
-  const turn1 = makeEl('div');
-  turn1.setAttribute('data-testid', 'conversation-turn');
+  // Host 2.39.0 autoscroll-viewport > .flex.flex-col.gap-y-3 > div.flex.items-start > div.flex.flex-col
+  const viewport = makeEl('div');
+  viewport.setAttribute('data-testid', 'autoscroll-viewport');
+  const feed = makeEl('div');
+  feed.className = 'relative flex flex-col gap-y-3';
+  const srHeading = makeEl('h1');
+  srHeading.className = 'sr-only';
+  srHeading.textContent = 'Conversation';
+  feed.appendChild(srHeading);
 
-  const mkStep = (tid, txt, extra = {}) => {
-    const el = makeEl('div');
-    el.setAttribute('data-testid', tid);
-    el.textContent = txt;
-    for (const [k, v] of Object.entries(extra)) el.setAttribute(k, v);
-    return el;
-  };
-
-  const s1 = mkStep('view-file-step', 'Read a.js');
-  const s2 = mkStep('view-file-step', 'Read b.js');
-  const s3 = mkStep('run-command-step', 'Ran npm test');
-  const permStep = mkStep('tool-call-row', 'Need approval');
-  const permCard = makeEl('div');
-  permCard.setAttribute('data-testid', 'inline-permission-card');
-  permStep.appendChild(permCard);
-
-  const errStep = mkStep('run-command-step', 'Command failed', { 'data-status': 'error' });
-  const trustStep = mkStep('tool-call-row', 'Workspace trust');
-  const trustBanner = makeEl('div');
-  trustBanner.setAttribute('data-testid', 'workspace-trust-banner');
-  trustStep.appendChild(trustBanner);
-
-  const s4 = mkStep('grep-search-step', 'Searched foo');
-  const s5 = mkStep('code-action-step', 'Edited c.js');
+  const row1 = makeEl('div');
+  row1.className = 'flex items-start';
+  const col1 = makeEl('div');
+  col1.className = 'flex flex-col gap-0.5 w-full';
+  const s1 = makeEl('div');
+  s1.setAttribute('data-testid', 'view-file-step');
+  s1.textContent = 'Read a.js';
   const prose = makeEl('div');
   prose.setAttribute('data-testid', 'planner-response-text');
-  prose.textContent = 'Done refactoring.';
-
-  for (const n of [s1, s2, s3, permStep, errStep, trustStep, s4, s5, prose]) turn1.appendChild(n);
-  conv.appendChild(turn1);
-
-  // Turn 2: Running turn with 3 steps and NO prose yet -> last step MUST remain exposed live!
-  const turn2 = makeEl('div');
-  turn2.setAttribute('data-testid', 'conversation-turn');
-  turn2.setAttribute('data-ag-turn-running', '1');
-  const r1 = mkStep('view-file-step', 'Read x.js');
-  const r2 = mkStep('view-file-step', 'Read y.js');
-  const r3 = mkStep('run-command-step', 'Running build...');
-  for (const n of [r1, r2, r3]) turn2.appendChild(n);
-  conv.appendChild(turn2);
+  prose.textContent = 'Done.';
+  col1.appendChild(s1);
+  col1.appendChild(prose);
+  row1.appendChild(col1);
+  feed.appendChild(row1);
+  viewport.appendChild(feed);
+  doc.body.appendChild(viewport);
 
   const client = clientMod.createCodexFlowClient({ win, doc });
+  const discovered = client.findTurnElements();
+  assert.deepEqual(discovered, [col1]);
+  assert.equal(discovered.some((n) => n.getAttribute('data-testid') === 'conversation-navigator-turn'), false);
 
-  // Verify Turn 1 first run (s1,s2,s3) folded into summary bar
-  assert.equal(s1.getAttribute('data-ag-cf-hidden'), '1');
-  assert.equal(s2.getAttribute('data-ag-cf-hidden'), '1');
-  assert.equal(s3.getAttribute('data-ag-cf-hidden'), '1');
-  const bars = turn1.querySelectorAll('.ag-cf-group-bar');
-  assert.equal(bars.length, 2);
-  assert.ok(bars[0].textContent.includes('已读取 2 个文件') && bars[0].textContent.includes('运行了 1 条命令'));
-
-  // Hard Safety Invariant: permission card, error step, and trust banner MUST NEVER be hidden!
-  assert.equal(permStep.getAttribute('data-ag-cf-hidden'), null);
-  assert.equal(errStep.getAttribute('data-ag-cf-hidden'), null);
-  assert.equal(trustStep.getAttribute('data-ag-cf-hidden'), null);
-  assert.equal(clientMod.isProtectedStep(permStep), true);
-  assert.equal(clientMod.isProtectedStep(errStep), true);
-  assert.equal(clientMod.isProtectedStep(trustStep), true);
-
-  // Clicking bar expands in-place
-  bars[0].click();
+  const dbg = client.getDebugState();
+  assert.equal(dbg.legacyFoldRetired, true);
+  assert.equal(doc.querySelectorAll('.ag-cf-group-bar').length, 0);
   assert.equal(s1.getAttribute('data-ag-cf-hidden'), null);
-  assert.equal(bars[0].getAttribute('aria-expanded'), 'true');
 
-  // Verify Turn 2 (running): r1 & r2 folded, live tail r3 EXPOSED!
-  assert.equal(r1.getAttribute('data-ag-cf-hidden'), '1');
-  assert.equal(r2.getAttribute('data-ag-cf-hidden'), '1');
-  assert.equal(r3.getAttribute('data-ag-cf-hidden'), null);
-
-  // Destroy cleans up all bars & restores hidden attributes
   client.destroy();
-  assert.equal(s4.getAttribute('data-ag-cf-hidden'), null);
-  assert.equal(conv.querySelectorAll('.ag-cf-group-bar').length, 0);
   assert.equal(doc.documentElement.getAttribute('data-ag-cs-codex-flow'), null);
+});
+
+test('M1 Inline Gallery v2: scans inline-pill/a/bare-paths, skips user bubbles, dedupes Windows/URI, basename pill & lightbox actions', async () => {
+  const { doc, win, makeEl } = createTestEnv();
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+  const openedFiles = [];
+  const revealedFiles = [];
+  win.__agPrismOmni = {
+    getState: () => ({ workspaceRoot: 'C:\\secret-proj' }),
+    openFile: (uri) => openedFiles.push(uri),
+    revealInFolder: (uri) => revealedFiles.push(uri),
+  };
+
+  const turn = makeEl('div');
+  turn.setAttribute('data-testid', 'conversation-turn');
+
+  // User attachment media scroll (MUST be skipped)
+  const userMedia = makeEl('div');
+  userMedia.setAttribute('data-testid', 'user-message-media-scroll');
+  const userPill = makeEl('span');
+  userPill.className = 'inline-pill';
+  userPill.setAttribute('data-uri', 'file:///C:/secret-proj/user_only.png');
+  userMedia.appendChild(userPill);
+  turn.appendChild(userMedia);
+
+  // AI inline-pill + duplicate Windows bare path + <a> file link + .bmp bare path
+  const aiPill = makeEl('span');
+  aiPill.className = 'inline-pill';
+  aiPill.setAttribute('data-uri', 'file:///C:/secret-proj/shot_a.png');
+  turn.appendChild(aiPill);
+
+  const aiLink = makeEl('a');
+  aiLink.setAttribute('href', 'file:///C:/secret-proj/shot_b.webp');
+  turn.appendChild(aiLink);
+
+  const prose = makeEl('div');
+  prose.setAttribute('data-testid', 'planner-response-text');
+  prose.textContent = 'Compare C:\\secret-proj\\shot_a.png with C:\\secret-proj\\preview_c.bmp please.';
+  turn.appendChild(prose);
+  doc.body.appendChild(turn);
+
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  gal.syncTurns([turn]);
+  for (let w = 0; w < 30; w += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+    if (turn.querySelectorAll('.ag-cf-thumb').length === 3 &&
+        turn.querySelectorAll('.ag-cf-thumb').every((th) => th.getAttribute('data-ag-cf-media-id'))) break;
+  }
+
+  const thumbs = turn.querySelectorAll('.ag-cf-thumb');
+  assert.equal(thumbs.length, 3, 'user_only.png skipped, duplicate shot_a.png deduped -> 3 thumbs');
+  const names = turn.querySelectorAll('.ag-cf-thumb-name').map((n) => n.textContent);
+  assert.deepEqual(names, ['shot_a.png', 'shot_b.webp', 'preview_c.bmp']);
+  assert.equal(names.some((s) => s.includes('secret-proj')), false);
+
+  // Mock fetch + ClipboardItem + navigator.clipboard.write for PNG copy verification
+  const copiedPayloads = [];
+  win.fetch = async () => ({ ok: true, blob: async () => new globalThis.Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' }) });
+  win.ClipboardItem = class MockClipboardItem { constructor(map) { this.map = map; } };
+  win.navigator.clipboard = { write: async (arr) => { copiedPayloads.push(arr); } };
+
+  // Open lightbox -> wait microtask for Promise.all(hydrate) -> check title + A/B split -> wipe + copyImage + revealInFolder + openFile
+  thumbs[0].click();
+  for (let w = 0; w < 20; w += 1) {
+    await new Promise((r) => setTimeout(r, 5));
+    if (doc.querySelector('.ag-cf-lightbox')) break;
+  }
+  const lb = doc.querySelector('.ag-cf-lightbox');
+  assert.ok(lb && lb.querySelector('.ag-cf-lb-title')?.textContent.includes('shot_a.png'));
+  const cmpBtn = lb.querySelectorAll('.ag-cf-lb-btn').find((b) => b.hasAttribute('data-active'));
+  assert.ok(cmpBtn, 'compare toggle button must exist when >= 2 images');
+  cmpBtn.click();
+  assert.ok(lb.querySelector('.ag-cf-lb-split'));
+  cmpBtn.click();
+  assert.ok(lb.querySelector('.ag-cf-lb-wipe-rail'));
+
+  const btns = lb.querySelectorAll('.ag-cf-lb-btn');
+  for (const b of btns) {
+    if (b.querySelector('.ag-cf-lb-cp-lbl')) b.click();
+  }
+  await new Promise((r) => setTimeout(r, 15));
+  assert.equal(copiedPayloads.length, 1);
+
+  for (const b of btns) {
+    if (b.textContent === '打开文件位置' || b.textContent === '侧栏打开') b.click();
+  }
+  assert.equal(revealedFiles.length, 1);
+  assert.equal(openedFiles.length, 1);
+
+  gal.destroy();
 });
 
 test('M1 Inline Gallery: recent 2 turns auto-expand first 6 thumbs + overflow pill, older collapsed, 0 path leak in DOM', async () => {

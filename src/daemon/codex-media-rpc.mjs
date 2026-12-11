@@ -85,8 +85,13 @@ export async function handleCodexMediaBinding(
     } else if (action === 'register') {
       const paths = Array.isArray(parsed.paths) ? parsed.paths : [];
       const cascadeId = typeof parsed.cascadeId === 'string' ? parsed.cascadeId : '';
-      const workspaceRoot = typeof parsed.workspaceRoot === 'string' ? parsed.workspaceRoot : '';
-      result = await svc.registerPaths({ paths, cascadeId, workspaceRoot });
+      const workspaceRoot = (typeof parsed.workspaceRoot === 'string' && parsed.workspaceRoot.trim())
+        ? parsed.workspaceRoot
+        : (typeof entry?.workspaceRoot === 'string' ? entry.workspaceRoot : '');
+      const extraRoots = Array.isArray(readableCfg?.codexMediaWorkspaceRoots)
+        ? readableCfg.codexMediaWorkspaceRoots
+        : (Array.isArray(readableCfg?.workspaceRoots) ? readableCfg.workspaceRoots : []);
+      result = await svc.registerPaths({ paths, cascadeId, workspaceRoot, workspaceRoots: extraRoots });
     } else {
       const mediaIds = Array.isArray(parsed.mediaIds) ? parsed.mediaIds : [];
       result = svc.revokeMediaIds(mediaIds);

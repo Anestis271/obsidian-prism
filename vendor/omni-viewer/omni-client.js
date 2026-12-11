@@ -2184,6 +2184,7 @@ broadcastThemeAndLocaleSync();
         linkTarget,
         hasServerMeta: Boolean(serverMeta?.baseUrl && serverMeta?.token),
         serverMeta: serverMeta ? { ...serverMeta } : null,
+        workspaceRoot: cachedWorkspaceRoot || discoverWorkspaceRoot() || '',
         dockOpen: false,
         lastOpenedTab: lastOpenedTab ? { ...lastOpenedTab } : null,
         openedTabsCount: openedNativeTabs.length,

@@ -140,6 +140,15 @@ function validateSvgFile(realPath) {
   });
 }
 
+function validateBmpFile(realPath) {
+  return readSingleFdWithInodeCheck(realPath, MAX_IMAGE_FILE_BYTES, (fd, stat) => {
+    const header = Buffer.alloc(16);
+    const n = fs.readSync(fd, header, 0, header.length, 0);
+    if (n < 14 || header[0] !== 0x42 || header[1] !== 0x4d) return { ok: false, code: 'invalid-magic-bytes' };
+    return { ok: true, realPath, ext: '.bmp', mimeType: 'image/bmp', isSvg: false, size: stat.size, ino: stat.ino, dev: stat.dev };
+  });
+}
+
 function validateRasterSingleFd(realPath, ext, spec) {
   return readSingleFdWithInodeCheck(realPath, MAX_IMAGE_FILE_BYTES, (fd, stat) => {
     const header = Buffer.alloc(64);
@@ -166,21 +175,29 @@ export class CodexMediaService {
   get running() { return Boolean(this.server?.listening && this.port > 0); }
   _redact(msg) { return redactUserHome(msg, this._homeDir); }
 
-  _resolveAuthorizedRoots({ workspaceRoot = '', cascadeId = '' } = {}) {
+  _resolveAuthorizedRoots({ workspaceRoot = '', workspaceRoots = [], cascadeId = '' } = {}) {
     const roots = [];
-    if (typeof workspaceRoot === 'string' && workspaceRoot.trim() && !isHardBlockedRawPath(workspaceRoot)) {
+    const seen = new Set();
+    const tryAddWorkspaceRoot = (rawWs) => {
+      if (typeof rawWs !== 'string' || !rawWs.trim() || isHardBlockedRawPath(rawWs)) return;
       try {
-        const cand = path.resolve(workspaceRoot.trim());
+        const cand = path.resolve(rawWs.trim());
         const lst = fs.lstatSync(cand);
         if (!lst.isSymbolicLink() && lst.isDirectory() && !hasSymlinkInChain(cand)) {
           const realRoot = realpathNativeCleanSync(cand);
+          if (seen.has(realRoot)) return;
           const candidateMeta = { kind: 'workspace', realRoot };
           if (!isUncOrDevicePath(realRoot) && !hasWindowsShortNameSegment(realRoot) &&
             isAuthorizedGeminiPathAllowed(path.join(realRoot, 'probe.png'), candidateMeta)) {
+            seen.add(realRoot);
             roots.push(candidateMeta);
           }
         }
       } catch {}
+    };
+    tryAddWorkspaceRoot(workspaceRoot);
+    if (Array.isArray(workspaceRoots)) {
+      for (const extraWs of workspaceRoots.slice(0, 16)) tryAddWorkspaceRoot(extraWs);
     }
     const cid = typeof cascadeId === 'string' ? cascadeId.trim() : '';
     if (cid && SAFE_CASCADE_ID_RE.test(cid)) {
@@ -222,6 +239,7 @@ export class CodexMediaService {
 
     const ext = path.extname(realPath).toLowerCase();
     if (ext === '.svg') return validateSvgFile(realPath);
+    if (ext === '.bmp') return validateBmpFile(realPath);
 
     const rasterSpec = ALLOWED_IMAGE_EXTENSIONS.has(ext) && Object.prototype.hasOwnProperty.call(ALLOWED_MEDIA_EXTENSIONS, ext)
       ? ALLOWED_MEDIA_EXTENSIONS[ext]
@@ -245,11 +263,11 @@ export class CodexMediaService {
     this._entries.set(entry.mediaId, entry);
   }
 
-  async registerPaths({ paths = [], cascadeId = '', workspaceRoot = '' } = {}) {
+  async registerPaths({ paths = [], cascadeId = '', workspaceRoot = '', workspaceRoots = [] } = {}) {
     if (!Array.isArray(paths)) return { ok: false, error: 'invalid_paths', items: [] };
     const info = await this.start();
     if (!info.ok) return { ok: false, error: 'media_server_unavailable', items: [] };
-    const roots = this._resolveAuthorizedRoots({ workspaceRoot, cascadeId });
+    const roots = this._resolveAuthorizedRoots({ workspaceRoot, workspaceRoots, cascadeId });
     const items = paths.slice(0, MAX_REGISTER_PATHS).map((rawPath, index) => {
       if (roots.length === 0) return { index, ok: false, code: 'no-authorized-root' };
       const res = this._validateMediaCandidate(rawPath, roots);

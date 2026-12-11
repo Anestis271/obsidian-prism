@@ -358,3 +358,44 @@ test('5. Ch27 off-state is 0 B and host-ls-bridge.js enforces allowlist and non-
   assert.equal(bridge.readStepMeta(null), null);
   assert.equal(bridge.readTurnMeta(null), null);
 });
+
+test('codex-media-service: workspaceRoots array fallback + valid .bmp magic-byte allow vs spoofed .bmp/outsideDir block', async (t) => {
+  const root = makeTmpDir('prism-codex-bmp-');
+  t.after(() => fs.rmSync(root, { recursive: true, force: true }));
+  const homeDir = path.join(root, 'home');
+  const insideDir = path.join(root, 'ws-a');
+  const extraRoot = path.join(root, 'extra-ws');
+  const outsideDir = path.join(root, 'outside');
+  fs.mkdirSync(homeDir, { recursive: true });
+  fs.mkdirSync(insideDir, { recursive: true });
+  fs.mkdirSync(extraRoot, { recursive: true });
+  fs.mkdirSync(outsideDir, { recursive: true });
+
+  const bmpPath = path.join(extraRoot, 'shot.bmp');
+  const fakeBmpPath = path.join(extraRoot, 'fake.bmp');
+  const outsideBmp = path.join(outsideDir, 'leak.bmp');
+
+  // Minimal valid BM header ('BM' + 22 zero bytes)
+  const validBmp = Buffer.alloc(24, 0);
+  validBmp[0] = 0x42;
+  validBmp[1] = 0x4d;
+  fs.writeFileSync(bmpPath, validBmp);
+  fs.writeFileSync(fakeBmpPath, Buffer.from('NOT_A_BMP_HEADER', 'utf8'));
+  fs.writeFileSync(outsideBmp, validBmp);
+
+  const svc = new CodexMediaService({ homeDir });
+  t.after(() => svc.close());
+  const reg = await svc.registerPaths({
+    workspaceRoot: '',
+    workspaceRoots: [insideDir, extraRoot],
+    paths: [bmpPath, fakeBmpPath, outsideBmp],
+  });
+
+  assert.equal(reg.ok, true);
+  assert.equal(reg.items.length, 3);
+  assert.equal(reg.items[0].ok, true);
+  assert.equal(reg.items[0].mimeType, 'image/bmp');
+  assert.equal(reg.items[0].isSvg, false);
+  assert.equal(reg.items[1].ok, false);
+  assert.equal(reg.items[2].ok, false);
+});
