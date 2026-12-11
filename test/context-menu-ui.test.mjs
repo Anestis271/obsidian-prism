@@ -413,3 +413,138 @@ test('4. Legacy Ch2 omni-client and Ch18 vtabs yield cleanly when Ch16 __agPrism
     'vtabs-collapsed-ux.js#onStripContextMenu must yield when __agPrismContextMenu.isActive() is true'
   );
 });
+
+test('5. Wave 4-B: turn-bar reads rect before appendChild, uses __agDomBus incremental sync, gates hidden visibility, and host-ls-bridge caches fiber keys O(1)', async () => {
+  const env = createCtxUiEnv({ lang: 'en' });
+  const { doc, win, mk } = env;
+  const turnBarMod = require(TURN_BAR_PATH);
+
+  const busSubs = [];
+  let busHandler = null;
+  let busUnsubbed = 0;
+  win.__agDomBus = {
+    subscribe(id, cb, opts) {
+      busSubs.push({ id, opts });
+      busHandler = cb;
+      return () => { busUnsubbed++; };
+    },
+  };
+
+  const conv = mk('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  const bars = [];
+  for (let i = 0; i < 6; i++) {
+    const turn = mk('div');
+    turn.setAttribute('data-testid', 'conversation-turn');
+    const bar = mk('div');
+    bar.setAttribute('data-testid', 'cascade-system-message-toolbar');
+    turn.appendChild(bar);
+    conv.appendChild(turn);
+    bars.push(bar);
+  }
+  doc.body.appendChild(conv);
+
+  const visBefore = env.docListeners.filter((r) => r.type === 'visibilitychange').length;
+  const tb = turnBarMod.createTurnBarController({ doc, win });
+  try {
+    assert.equal(busSubs.length, 1);
+    assert.equal(busSubs[0].id, 'ctx-turn-bar');
+    assert.equal(busSubs[0].opts.priority, 'low');
+    assert.equal(busSubs[0].opts.throttleMs, 200);
+    assert.equal(busSubs[0].opts.ignoreEditor, true);
+
+    // 1) openUpwardMenu reads triggerBtn.getBoundingClientRect BEFORE portal.appendChild(menu)
+    const opOrder = [];
+    const portal = mk('div');
+    portal.id = 'ag-prism-overlay-portal';
+    portal.setAttribute('id', 'ag-prism-overlay-portal');
+    doc.body.appendChild(portal);
+    const origAppend = portal.appendChild.bind(portal);
+    portal.appendChild = (ch) => { opOrder.push('write:appendMenu'); return origAppend(ch); };
+    const moreBtn0 = bars[0].querySelector('[data-ag-turn-act="more"]');
+    moreBtn0.getBoundingClientRect = () => {
+      opOrder.push('read:triggerRect');
+      return { left: 100, top: 300, right: 126, bottom: 326, width: 26, height: 26 };
+    };
+    tb.openUpwardMenu(bars[0], moreBtn0);
+    assert.ok(opOrder.indexOf('read:triggerRect') >= 0 && opOrder.indexOf('write:appendMenu') > opOrder.indexOf('read:triggerRect'), `Expected read before write, got ${JSON.stringify(opOrder)}`);
+    tb.closeMenu();
+
+    // 2) Incremental mutation syncs ONLY the affected turn's toolbar (0 full doc.querySelectorAll(TOOLBAR_SEL))
+    let fullToolbarScans = 0;
+    const origDocQsa = doc.querySelectorAll.bind(doc);
+    doc.querySelectorAll = (sel) => {
+      if (sel === turnBarMod.TOOLBAR_SEL) fullToolbarScans++;
+      return origDocQsa(sel);
+    };
+    const newTurn = mk('div');
+    newTurn.setAttribute('data-testid', 'conversation-turn');
+    const newChip = mk('div');
+    newChip.setAttribute('data-ag-diff-chip', '1');
+    const newBar = mk('div');
+    newBar.setAttribute('data-testid', 'cascade-system-message-toolbar');
+    newTurn.appendChild(newChip);
+    newTurn.appendChild(newBar);
+    conv.appendChild(newTurn);
+    busHandler([{ type: 'childList', target: conv, addedNodes: [newTurn], removedNodes: [] }]);
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(fullToolbarScans, 0, 'Incremental turn-bar mutation must NOT trigger full doc.querySelectorAll(TOOLBAR_SEL)');
+    assert.ok(newBar.querySelector('[data-ag-turn-act="turn-diff"]'), 'Newly added turn toolbar must still mount [Turn Diff]');
+    assert.ok(newBar.querySelector('[data-ag-turn-act="more"]'), 'Newly added turn toolbar must still mount [...]');
+
+    // 3) doc.hidden === true suspends scheduleSync and coalesces 1 flush on visibilitychange
+    const hiddenTurn = mk('div');
+    hiddenTurn.setAttribute('data-testid', 'conversation-turn');
+    const hiddenBar = mk('div');
+    hiddenBar.setAttribute('data-testid', 'cascade-system-message-toolbar');
+    hiddenTurn.appendChild(hiddenBar);
+    conv.appendChild(hiddenTurn);
+    doc.hidden = true;
+    busHandler([{ type: 'childList', target: conv, addedNodes: [hiddenTurn], removedNodes: [] }]);
+    await new Promise((r) => setTimeout(r, 180));
+    assert.equal(hiddenBar.querySelector('[data-ag-turn-act="more"]'), null, 'Must suspend turn-bar sync while doc.hidden === true');
+    doc.hidden = false;
+    const visRecs = env.docListeners.filter((r) => r.type === 'visibilitychange');
+    assert.equal(visRecs.length, visBefore + 1, 'Must register visibilitychange listener');
+    for (const r of visRecs) r.fn({ type: 'visibilitychange' });
+    assert.ok(hiddenBar.querySelector('[data-ag-turn-act="more"]'), 'Becoming visible must coalesce 1 flush for pending dirty toolbars');
+    assert.equal(fullToolbarScans, 0, 'Visibility flush must stay incremental');
+  } finally {
+    tb.destroy();
+  }
+  assert.equal(busUnsubbed, 1, 'destroy() must unsubscribe __agDomBus');
+  assert.equal(env.docListeners.filter((r) => r.type === 'visibilitychange').length, visBefore, 'destroy() must remove visibilitychange listener');
+
+  // 4) host-ls-bridge findFiber caches __reactFiber$ key for O(1) lookup without repeated Object.keys
+  let keysCalls = 0;
+  const origKeys = Object.keys;
+  const sb = {
+    window: null,
+    globalThis: null,
+    Set,
+    Object: new Proxy(Object, {
+      get(t, p) {
+        if (p === 'keys') return (o) => { keysCalls++; return origKeys(o); };
+        return Reflect.get(t, p);
+      },
+    }),
+    Number,
+    Array,
+    Boolean,
+    String,
+    Date,
+  };
+  sb.window = sb;
+  sb.globalThis = sb;
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'src', 'runtime', 'host-ls-bridge.js'), 'utf8'), sb);
+  const bridge = sb.__agPrismHostLsBridge;
+  const makeFiberEl = (cid) => ({ '__reactFiber$xyz': { memoizedProps: { cascadeId: cid, steps: [] } }, extra1: 1, extra2: 2 });
+  const el1 = makeFiberEl('cid-1');
+  const el2 = makeFiberEl('cid-2');
+  const el3 = makeFiberEl('cid-3');
+  assert.equal(bridge.readTurnMeta(el1)?.cascadeId, 'cid-1');
+  const afterFirst = keysCalls;
+  assert.equal(bridge.readTurnMeta(el2)?.cascadeId, 'cid-2');
+  assert.equal(bridge.readTurnMeta(el3)?.cascadeId, 'cid-3');
+  assert.equal(keysCalls, afterFirst, 'Subsequent findFiber calls must hit cachedFiberKey in O(1) with 0 Object.keys calls');
+});

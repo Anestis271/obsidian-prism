@@ -536,3 +536,101 @@ test('6. Round 6: click-to-pin 24px badge, stage rect clamp, hover echo, and [Ma
     ctl.destroy();
   }
 });
+
+test('7. Wave 4 Slice 4-A: side-stage two-tier DOM Bus observation, maximized-only local MO & doc.hidden visibility coalescing', async () => {
+  const { doc, win, mk } = createWave2Env('zh-CN');
+  const docListeners = new Map();
+  doc.hidden = false;
+  doc.addEventListener = (t, fn) => { if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); };
+  doc.removeEventListener = (t, fn) => { const a = docListeners.get(t); if (a) docListeners.set(t, a.filter((f) => f !== fn)); };
+  doc.dispatchEvent = (ev) => { for (const fn of [...(docListeners.get(ev.type) || [])]) fn(ev); };
+
+  const moList = [];
+  class MockMO {
+    constructor(cb) { this.cb = cb; this.observed = []; this.disconnected = false; moList.push(this); }
+    observe(target, opts) { this.observed.push({ target, opts }); }
+    disconnect() { this.disconnected = true; }
+    trigger(recs) { this.cb(recs); }
+  }
+  win.MutationObserver = MockMO;
+
+  const busSubs = [];
+  let busUnsubbed = false;
+  win.__agDomBus = {
+    subscribe(id, cb, opts) {
+      busSubs.push({ id, cb, opts });
+      return () => { busUnsubbed = true; };
+    },
+  };
+
+  const sheet = mk('div');
+  sheet.className = 'agy-sheet';
+  const strip = mk('div'); strip.setAttribute('data-side-panel-strip', '1');
+  const panelBody = mk('div'); panelBody.setAttribute('data-side-panel-body', '1');
+  sheet.appendChild(strip);
+  sheet.appendChild(panelBody);
+  doc.body.appendChild(sheet);
+
+  const ctl = ssClient.createSideStageController({ win, doc });
+  try {
+    assert.equal(busSubs.length, 1);
+    assert.equal(busSubs[0].id, 'side-stage-root');
+    assert.equal(busSubs[0].opts.priority, 'high');
+    assert.deepEqual(busSubs[0].opts.observeOptions, {
+      childList: false, subtree: false, attributes: true,
+      attributeFilter: ['data-side-panel-maximized', 'data-has-browser-hole', 'data-has-drawer-browser-hole', 'data-ag-cs-lang'],
+    });
+    assert.equal(ctl.getDebugState().usingDomBus, true);
+    assert.equal(ctl.getDebugState().hasMaxObserver, false, 'Scoped local MO must NOT attach when not maximized');
+
+    // Entering maximized attaches scoped local MO ({ childList: true }) ONLY on strip & body
+    sheet.setAttribute('data-side-panel-maximized', 'true');
+    ctl.syncStageNow();
+    assert.equal(ctl.getDebugState().hasMaxObserver, true);
+    const localMo = moList.find((m) => m.observed.some((o) => o.target === strip));
+    assert.ok(localMo);
+    assert.deepEqual(localMo.observed.map((o) => [o.target, o.opts]), [
+      [strip, { childList: true }],
+      [panelBody, { childList: true }],
+    ]);
+
+    // Exiting maximized disconnects scoped local MO immediately
+    sheet.removeAttribute('data-side-panel-maximized');
+    ctl.syncStageNow();
+    assert.equal(localMo.disconnected, true, 'Exiting maximized must immediately disconnect scoped local MO');
+    assert.equal(ctl.getDebugState().hasMaxObserver, false);
+
+    // doc.hidden === true defers scheduleSync() and coalesces 1 sync on visibilitychange
+    doc.hidden = true;
+    sheet.setAttribute('data-side-panel-maximized', 'true');
+    busSubs[0].cb([{ type: 'attributes', target: doc.body, attributeName: 'data-has-browser-hole' }]);
+    busSubs[0].cb([{ type: 'attributes', target: doc.documentElement, attributeName: 'data-ag-cs-lang' }]);
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(ctl.getDebugState().hasMaxObserver, false, 'Hidden document must defer scheduled sync');
+
+    doc.hidden = false;
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    await new Promise((r) => setTimeout(r, 70));
+    assert.equal(ctl.getDebugState().hasMaxObserver, true, 'Returning visible must flush coalesced sync once');
+  } finally {
+    ctl.destroy();
+  }
+  assert.equal(busUnsubbed, true, 'destroy() must unsubscribe __agDomBus');
+  assert.equal(docListeners.get('visibilitychange')?.length || 0, 0, 'destroy() must remove visibilitychange listener');
+
+  // Fallback MO when __agDomBus is unavailable observes doc.documentElement with childList:false, subtree:false
+  delete win.__agDomBus;
+  moList.length = 0;
+  sheet.removeAttribute('data-side-panel-maximized');
+  const ctlFb = ssClient.createSideStageController({ win, doc });
+  try {
+    const rootFbMo = moList.find((m) => m.observed.some((o) => o.target === doc.documentElement));
+    assert.ok(rootFbMo, 'Fallback MO must observe doc.documentElement when __agDomBus is absent');
+    assert.deepEqual(rootFbMo.observed[0].opts, {
+      childList: false, subtree: false, attributes: true,
+      attributeFilter: ['data-side-panel-maximized', 'data-has-browser-hole', 'data-has-drawer-browser-hole', 'data-ag-cs-lang'],
+    });
+  } finally {
+    ctlFb.destroy();
+  }
+});

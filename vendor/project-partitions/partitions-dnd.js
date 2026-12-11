@@ -126,25 +126,26 @@
     const btn = hdr.querySelector?.('button[aria-expanded]');
     return Boolean(btn && btn.getAttribute?.('aria-expanded') === 'false');
   }
+  const rootHeightCache = new WeakMap();
   function applyProjectsCollapseState(rootEl, collapsed) {
     if (!rootEl) return false;
-    rootEl.hidden = Boolean(collapsed);
-    if (rootEl.style) rootEl.style.display = collapsed ? 'none' : (rootEl.style.display === 'none' ? '' : rootEl.style.display);
-    if (collapsed) rootEl.setAttribute?.('data-ag-projects-collapsed', '1');
-    else rootEl.removeAttribute?.('data-ag-projects-collapsed');
-    return Boolean(collapsed);
+    const c = Boolean(collapsed), nd = c ? 'none' : (rootEl.style?.display === 'none' ? '' : rootEl.style?.display);
+    if (rootEl.hidden !== c) rootEl.hidden = c;
+    if (rootEl.style && rootEl.style.display !== nd) rootEl.style.display = nd;
+    if (c) { if (rootEl.getAttribute?.('data-ag-projects-collapsed') !== '1') rootEl.setAttribute?.('data-ag-projects-collapsed', '1'); } else if (rootEl.hasAttribute?.('data-ag-projects-collapsed')) rootEl.removeAttribute?.('data-ag-projects-collapsed');
+    return c;
   }
   function syncVirtualCanvasShift(canvas, rootEl, anchorY) {
     if (!canvas || !rootEl) return;
     const collapsed = rootEl.getAttribute?.('data-ag-projects-collapsed') === '1' || isNativeProjectsCollapsed(canvas.parentElement, rootEl.ownerDocument);
-    applyProjectsCollapseState(rootEl, collapsed);
+    const cachedH = collapsed ? 0 : (rootHeightCache.get(rootEl) || 0), wasHid = rootEl.hidden || rootEl.style?.display === 'none';
     const y = Number.isFinite(anchorY) ? anchorY : measureVirtualAnchorY(canvas);
-    rootEl.style?.setProperty?.('--ag-pp-anchor-y', y + 'px');
-    if (rootEl.style) rootEl.style.top = y + 'px';
-    const boxH = collapsed ? 0 : Math.ceil(Number(rootEl.offsetHeight) || Number(rootEl.getBoundingClientRect?.().height) || 0);
+    if (wasHid && !collapsed) applyProjectsCollapseState(rootEl, false);
+    const boxH = collapsed ? 0 : (cachedH > 0 ? cachedH : Math.ceil(Number(rootEl.offsetHeight) || Number(rootEl.getBoundingClientRect?.().height) || 0));
+    if (!wasHid || collapsed) applyProjectsCollapseState(rootEl, collapsed);
+    rootEl.style?.setProperty?.('--ag-pp-anchor-y', y + 'px'); if (rootEl.style) rootEl.style.top = y + 'px';
     const shiftH = !collapsed && boxH > 0 ? boxH + 4 : 0;
-    canvas.setAttribute?.('data-ag-pp-virtual-host', '1');
-    canvas.style?.setProperty?.('--ag-pp-shift-y', shiftH + 'px');
+    canvas.setAttribute?.('data-ag-pp-virtual-host', '1'); canvas.style?.setProperty?.('--ag-pp-shift-y', shiftH + 'px');
     const items = [...(canvas.children || [])];
     for (let i = 0; i < items.length; i++) {
       const ch = items[i];
@@ -422,7 +423,7 @@
       if (vCanvasMo) { try { vCanvasMo.disconnect(); } catch {} vCanvasMo = null; }
       if (vRootRo) { try { vRootRo.disconnect(); } catch {} vRootRo = null; }
       if (vCanvasEl) { clearVirtualCanvasShift(vCanvasEl); vCanvasEl = null; }
-      vRootEl = null;
+      if (vRootEl) { rootHeightCache.delete(vRootEl); vRootEl = null; }
     }
     function detachProjectsHeaderObserver() {
       if (vProjMo) { try { vProjMo.disconnect(); } catch {} vProjMo = null; }
@@ -461,7 +462,7 @@
         try { vCanvasMo.observe(canvas, { childList: true, attributes: true, subtree: false, attributeFilter: ['style'] }); } catch {}
       }
       if (isFn(RO)) {
-        vRootRo = new RO(() => { if (!dead && vCanvasEl && vRootEl?.isConnected !== false) syncVirtualCanvasShift(vCanvasEl, vRootEl); });
+        vRootRo = new RO((entries) => { if (dead || !vCanvasEl || vRootEl?.isConnected === false) return; const e = Array.isArray(entries) ? entries[entries.length - 1] : null, bs = e?.borderBoxSize ? (Array.isArray(e.borderBoxSize) ? e.borderBoxSize[0] : e.borderBoxSize) : null, h = Number(bs?.blockSize) || Number(e?.contentRect?.height) || 0; if (h > 0) rootHeightCache.set(vRootEl, Math.ceil(h)); syncVirtualCanvasShift(vCanvasEl, vRootEl); });
         try { vRootRo.observe(rootEl); } catch {}
       }
     }

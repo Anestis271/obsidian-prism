@@ -223,7 +223,7 @@
     `.ag-omni-autolink:hover{background:color-mix(in srgb,${ACC} 16%,transparent);text-decoration-color:${ACC}}`,
     'html[data-ag-cs-motion="off"] .ag-omni-autolink,html[data-ag-cs-motion="off"] .ag-omni-menu,html[data-ag-cs-motion="off"] .ag-omni-mermaid-zoom-btn{transition:none!important;animation:none!important}',
     '.ag-omni-menu{position:fixed;z-index:2147483640;min-width:208px;max-width:300px;padding:5px;border-radius:var(--ag-cs-r-lg,10px);background:var(--ag-cs-popover-bg,var(--card,rgba(23,24,30,.95)));color:var(--foreground,#F2F2F5);border:1px solid var(--ag-cs-border-2,var(--card-border,rgba(255,255,255,.12)));box-shadow:var(--ag-cs-surface-sh,0 14px 36px rgba(0,0,0,.38));backdrop-filter:blur(16px) saturate(140%);-webkit-backdrop-filter:blur(16px) saturate(140%);font-family:system-ui,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif;font-size:12.5px;line-height:1.35;user-select:none;outline:none}',
-    'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-perf-mode="eco"],[data-ag-cs-motion="off"]) :is(.ag-omni-menu,.ag-prism-omni-menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
+    'html[data-ag-cs-style]:is([data-ag-cs-perf-mode="performance"],[data-ag-cs-motion="off"]) :is(.ag-omni-menu,.ag-prism-omni-menu){backdrop-filter:none!important;-webkit-backdrop-filter:none!important}',
     `.ag-omni-menu-header{padding:4px 8px 5px;font-size:11px;color:var(--muted-foreground,rgba(148,163,184,.85));white-space:nowrap;overflow:hidden;text-overflow:ellipsis;border-bottom:1px solid var(--ag-cs-border-1,var(--border,rgba(148,163,184,.14)));margin-bottom:4px;font-family:${MONO}}`,
     '.ag-omni-menu-sep{height:1px;margin:4px;background:var(--ag-cs-border-1,var(--border,rgba(148,163,184,.15)))}',
     '.ag-omni-menu-item{display:flex;align-items:center;justify-content:space-between;gap:10px;width:100%;padding:6px 9px;border:0;border-radius:var(--ag-cs-r-sm,4px);background:transparent;color:inherit;font:inherit;text-align:left;cursor:pointer}',
@@ -278,6 +278,7 @@
     let hoverTokenActive = false;
     let hoverTokenEl = null;
     let pointerMoveRaf = null, pendingPointerTarget = null, pendingPointerX = 0, pendingPointerY = 0;
+    let pointerMoveBound = false, windowBlurred = false;
     let lastPtrEvalX = -9999, lastPtrEvalY = -9999, lastPtrEvalTarget = null, lastHitCache = null;
     let domObserver = null, rootAttrObserver = null, scanTimer = null, textScanTimer = null, scanSliceTimer = null;
     const pendingScanRoots = new Set(), pendingTextNodes = new Set(), scanWorkQueue = [], scanWorkSet = new Set();
@@ -1337,9 +1338,37 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
       pendingPointerTarget = null; lastHitCache = null; lastPtrEvalTarget = null; lastPtrEvalX = lastPtrEvalY = -9999;
     }
 
+    function shouldBindPointerMove() {
+      if (!mounted || !enabled || !D || windowBlurred || D.hidden) return false;
+      if (typeof D.hasFocus === 'function' && D.hasFocus() === false) return false;
+      return ((urlHighlight?.size || 0) + (pathHighlight?.size || 0)) > 0;
+    }
+
+    function syncPointerMoveBinding() {
+      const want = shouldBindPointerMove();
+      if (want === pointerMoveBound) return;
+      if (!D) { pointerMoveBound = false; return; }
+      if (want) {
+        D.addEventListener('mousemove', onDocPointerMove, { passive: true });
+        pointerMoveBound = true;
+      } else {
+        D.removeEventListener('mousemove', onDocPointerMove, { passive: true });
+        pointerMoveBound = false;
+        cancelPendingPointerRaf();
+        if (hoverTokenActive) setHoverTokenCursor(false);
+      }
+    }
+
+    function onWindowFocus() {
+      windowBlurred = false;
+      syncPointerMoveBinding();
+    }
+
     function onWindowBlurOrScroll(ev) {
       if (activeMenuEl) { if (ev?.type === 'scroll' && findClosest(ev.target, '.ag-omni-menu')) return; closeContextMenu(); }
       cancelPendingPointerRaf(); if (hoverTokenActive) setHoverTokenCursor(false);
+      if (ev?.type === 'blur') { windowBlurred = true; syncPointerMoveBinding(); }
+      else if (ev?.type === 'visibilitychange') syncPointerMoveBinding();
       if (mountedAuxSwitches.size > 0) {
         if (ev?.type === 'resize') scheduleAuxLayoutSync(false);
         else if (ev?.type === 'scroll') scheduleAuxLayoutSync(true);
@@ -1609,6 +1638,7 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
       }
       textNodeTokenMap.delete(textNode);
       trackedHighlightNodes.delete(textNode);
+      syncPointerMoveBinding();
     }
 
     let lastPruneAt = 0;
@@ -1730,8 +1760,11 @@ openContextMenuAt(ev.clientX || 0, ev.clientY || 0, built.header, built.entries)
         }
         textNodeTokenMap.set(textNode, { rawValue: raw, spans, parentEl: curParent, ancestors });
         trackedHighlightNodes.add(textNode);
+        syncPointerMoveBinding();
       } else if (existing) {
         clearHighlightEntryForNode(textNode);
+      } else {
+        syncPointerMoveBinding();
       }
     }
 
@@ -1989,6 +2022,7 @@ for (const tn of Array.from(trackedHighlightNodes)) clearHighlightEntryForNode(t
 trackedHighlightNodes.clear();
 if (urlHighlight) { try { urlHighlight.clear(); } catch (_) {} urlHighlight = null; }
 if (pathHighlight) { try { pathHighlight.clear(); } catch (_) {} pathHighlight = null; }
+syncPointerMoveBinding();
 try { W?.CSS?.highlights?.delete?.(HL_URL_NAME); W?.CSS?.highlights?.delete?.(HL_PATH_NAME); } catch (_) {}
 setHoverTokenCursor(false);
 const parentsToNormalize = new Set();
@@ -2039,11 +2073,11 @@ rootAttrObserver.observe(D.documentElement, { attributes: true, attributeFilter:
 }
 function attachRuntime() {
 if (mounted || !D || !W) return;
-mounted = true; installRpcResolver(); ensureStyleInjected(); ensureRootAttrObserver();
+mounted = true; windowBlurred = false; installRpcResolver(); ensureStyleInjected(); ensureRootAttrObserver();
 D.addEventListener('click', onDocClickCapture, true); D.addEventListener('contextmenu', onDocContextMenu, true);
-D.addEventListener('keydown', onDocKeyDown, true); D.addEventListener('mousemove', onDocPointerMove, { passive: true });
+D.addEventListener('keydown', onDocKeyDown, true);
 D.addEventListener('visibilitychange', onWindowBlurOrScroll); D.addEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
-W.addEventListener?.('blur', onWindowBlurOrScroll); W.addEventListener?.('resize', onWindowBlurOrScroll); W.addEventListener?.('message', onWindowMessage);
+W.addEventListener?.('blur', onWindowBlurOrScroll); W.addEventListener?.('focus', onWindowFocus); W.addEventListener?.('resize', onWindowBlurOrScroll); W.addEventListener?.('message', onWindowMessage);
 const domAttrFilter = ['data-ag-cs-spark-streaming', 'data-ag-cs-thought-streaming', 'data-active-file-uri', 'data-file-uri', 'data-uri', 'data-file-path', 'data-split-transition', 'data-side-panel-maximized'];
 const onDomMutations = (mutations) => {
 const batchIgnored = typeof WeakMap === 'function' ? new WeakMap() : null;
@@ -2091,6 +2125,7 @@ const obsRoot = D.body || D.documentElement;
 if (obsRoot) domObserver.observe(obsRoot, { childList: true, subtree: true, attributes: true, attributeFilter: domAttrFilter });
 }
 runScanNow(D.body || D.documentElement);
+syncPointerMoveBinding();
 }
 function detachRuntime(removeRootAttrs = false) {
 if (scanTimer) { clearTimeout(scanTimer); scanTimer = null; }
@@ -2103,7 +2138,8 @@ if (removeRootAttrs && rootAttrObserver) { try { rootAttrObserver.disconnect(); 
 closeContextMenu(); purgeLegacyOmniDock(); unwrapAllModifications();
 if (D) {
 D.removeEventListener('click', onDocClickCapture, true); D.removeEventListener('contextmenu', onDocContextMenu, true);
-D.removeEventListener('keydown', onDocKeyDown, true); D.removeEventListener('mousemove', onDocPointerMove, { passive: true });
+D.removeEventListener('keydown', onDocKeyDown, true);
+if (pointerMoveBound) { D.removeEventListener('mousemove', onDocPointerMove, { passive: true }); pointerMoveBound = false; }
 D.removeEventListener('visibilitychange', onWindowBlurOrScroll); D.removeEventListener('scroll', onWindowBlurOrScroll, { capture: true, passive: true });
 try { D.getElementById?.(STYLE_EL_ID)?.remove?.(); } catch (_) {}
 for (const ap of Array.from(D.querySelectorAll?.('#ag-prism-aux-portal, [data-ag-prism-aux-portal="1"]') || [])) {
@@ -2115,8 +2151,8 @@ D.documentElement.removeAttribute?.('data-ag-omni-hover-token');
 if (removeRootAttrs) { D.documentElement.removeAttribute?.('data-ag-prism-omni'); D.documentElement.removeAttribute?.('data-ag-prism-link-target'); }
 }
 }
-if (W) { W.removeEventListener?.('blur', onWindowBlurOrScroll); W.removeEventListener?.('resize', onWindowBlurOrScroll); W.removeEventListener?.('message', onWindowMessage); }
-mounted = false;
+if (W) { W.removeEventListener?.('blur', onWindowBlurOrScroll); W.removeEventListener?.('focus', onWindowFocus); W.removeEventListener?.('resize', onWindowBlurOrScroll); W.removeEventListener?.('message', onWindowMessage); }
+windowBlurred = false; mounted = false;
 }
 function sync(cfg = null, incomingServerMeta = null) {
 purgeLegacyOmniDock();

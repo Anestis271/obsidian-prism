@@ -1423,3 +1423,74 @@ test('Ch23 P1 DOM extraction: aBuf merges consecutive assistant bubbles, cross-v
 
   rt.destroy();
 });
+
+test('Wave 4-B: positionSuite batches all layout reads BEFORE any DOM/style writes (including when un-hiding)', () => {
+  const { win, doc } = createMockDom({ language: 'en' });
+  const suite = pePanel.createSuite({ doc, win, onAction() {} });
+  const ops = [];
+
+  const anchor = doc.querySelector('[data-testid="agent-input-box"]');
+  anchor.getBoundingClientRect = () => {
+    ops.push('read:anchor');
+    return { left: 20, right: 1260, top: 100, bottom: 180, width: 1240, height: 80 };
+  };
+  const frostBtn = doc.createElement('button');
+  frostBtn.setAttribute('data-testid', 'holiday-frost-dismiss-button');
+  frostBtn.getBoundingClientRect = () => {
+    ops.push('read:frostBtn');
+    return { left: 40, right: 120, top: 72, bottom: 96, width: 80, height: 24 };
+  };
+  anchor.appendChild(frostBtn);
+
+  const ov = doc.createElement('div');
+  ov.className = 'overview-panel-host-sibling';
+  ov.getBoundingClientRect = () => {
+    ops.push('read:ov');
+    return { left: 1270, right: 1280, top: 0, bottom: 800, width: 10, height: 800 };
+  };
+  doc.body.appendChild(ov);
+
+  // Mount first, then simulate hidden host -> un-hiding transition with open menu
+  suite.mount(anchor);
+  suite.els.host.style.display = 'none';
+  suite.els.menu.hidden = false;
+  suite.els.menu.getBoundingClientRect = () => {
+    ops.push('read:menu');
+    return { left: 20, top: 50, width: 190, height: 140 };
+  };
+
+  let hostDisp = 'none';
+  Object.defineProperty(suite.els.host.style, 'display', {
+    get() { return hostDisp; },
+    set(v) { hostDisp = v; ops.push('write:host.display'); },
+    configurable: true,
+  });
+  const origSetAttr = suite.els.host.setAttribute.bind(suite.els.host);
+  suite.els.host.setAttribute = (k, v) => {
+    if (k === 'data-pe-dock' || k === 'data-pe-undo-pos') ops.push(`write:${k}`);
+    return origSetAttr(k, v);
+  };
+  let earLeft = '';
+  Object.defineProperty(suite.els.earWrap.style, 'left', {
+    get() { return earLeft; },
+    set(v) { earLeft = v; ops.push('write:ear.left'); },
+    configurable: true,
+  });
+  let menuLeft = '';
+  Object.defineProperty(suite.els.menu.style, 'left', {
+    get() { return menuLeft; },
+    set(v) { menuLeft = v; ops.push('write:menu.left'); },
+    configurable: true,
+  });
+
+  ops.length = 0;
+  suite.positionTo(anchor);
+  const lastRead = Math.max(ops.lastIndexOf('read:anchor'), ops.lastIndexOf('read:ov'), ops.lastIndexOf('read:frostBtn'), ops.lastIndexOf('read:menu'));
+  const firstWrite = ops.findIndex((o) => o.startsWith('write:'));
+  assert.ok(lastRead >= 0, `Expected layout reads, got ${JSON.stringify(ops)}`);
+  assert.ok(firstWrite > lastRead, `All reads (last@${lastRead}) must precede all writes (first@${firstWrite}): ${JSON.stringify(ops)}`);
+  assert.equal(hostDisp, '', 'Host display must be un-hidden');
+  assert.equal(suite.dockMode, 'top', 'Narrow right gap must dock to top');
+  assert.equal(earLeft, '108px', 'Top tab must clear holiday-frost-dismiss-button accurately');
+  suite.unmount();
+});

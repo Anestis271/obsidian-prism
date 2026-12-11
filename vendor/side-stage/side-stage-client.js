@@ -9,6 +9,7 @@
 
   const SVG_NS = 'http://www.w3.org/2000/svg';
   const PORTAL_ID = 'ag-prism-overlay-portal';
+  const ROOT_ATTRS = ['data-side-panel-maximized', 'data-has-browser-hole', 'data-has-drawer-browser-hole', 'data-ag-cs-lang'];
   const VISUAL_SEL = 'iframe, canvas, video, .ag-omni-aux-layer, [data-ag-visual-stage], [data-testid="diff-view"], [data-testid="file-diff-accordion-toggle"], [data-testid*="image-preview"], [data-testid*="media-preview"], .mermaid, [data-mermaid], svg.mermaid';
   const NO_TR = [
     ['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'],
@@ -39,6 +40,14 @@
     let basketAcquired = false;
     let wasMaximized = false;
     let observer = null;
+    let rootBusUnsub = null;
+    let sheetMo = null;
+    let observedSheet = null;
+    let maxLocalMo = null;
+    let maxStripTarget = null;
+    let maxBodyTarget = null;
+    let pendingVisibleSync = false;
+    let visBound = false;
     let syncTimer = 0;
     let syncRaf = 0;
 
@@ -369,11 +378,74 @@
       syncCapBtnState();
     }
 
+    const getMoCtor = () => win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
+
+    function disconnectMaxObserver() {
+      if (maxLocalMo) { try { maxLocalMo.disconnect(); } catch {} maxLocalMo = null; }
+      maxStripTarget = null;
+      maxBodyTarget = null;
+    }
+
+    function disconnectSheetObserver() {
+      if (sheetMo) { try { sheetMo.disconnect(); } catch {} sheetMo = null; }
+      observedSheet = null;
+    }
+
+    function onMutationRecords(records) {
+      if (dead || !Array.isArray(records)) return;
+      for (let i = 0; i < records.length; i++) {
+        const t = records[i]?.target;
+        if (t && (t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]'))) continue;
+        scheduleSync(); return;
+      }
+    }
+
+    function syncSheetObserver() {
+      const MO = getMoCtor();
+      const sheet = getSheet();
+      if (!MO || !sheet || sheet === doc?.documentElement || sheet === doc?.body) {
+        disconnectSheetObserver();
+        return;
+      }
+      if (sheetMo && observedSheet === sheet) return;
+      disconnectSheetObserver();
+      sheetMo = new MO(onMutationRecords);
+      observedSheet = sheet;
+      try {
+        sheetMo.observe(sheet, { childList: false, subtree: false, attributes: true, attributeFilter: ['data-side-panel-maximized'] });
+      } catch {}
+    }
+
+    function syncMaxObserver(nowMax) {
+      if (!nowMax || dead || !enabled) { disconnectMaxObserver(); return; }
+      const MO = getMoCtor();
+      if (!MO) return;
+      const strip = doc?.querySelector?.('[data-side-panel-strip]') || null;
+      const body = doc?.querySelector?.('[data-side-panel-body]') || null;
+      if (!strip && !body) { disconnectMaxObserver(); return; }
+      if (maxLocalMo && maxStripTarget === strip && maxBodyTarget === body) return;
+      disconnectMaxObserver();
+      maxLocalMo = new MO(onMutationRecords);
+      try { if (strip) maxLocalMo.observe(strip, { childList: true }); } catch {}
+      try { if (body) maxLocalMo.observe(body, { childList: true }); } catch {}
+      maxStripTarget = strip;
+      maxBodyTarget = body;
+    }
+
+    function onVisibilityChange() {
+      if (dead || doc?.hidden) return;
+      if (pendingVisibleSync) {
+        pendingVisibleSync = false;
+        scheduleSync();
+      }
+    }
+
     function syncStageNow() {
       if (dead || !doc) return;
       const nowMax = isMaximized();
       if (!enabled) {
         wasMaximized = false;
+        disconnectMaxObserver();
         setMainTabActive(false);
         getSheet()?.removeAttribute?.('data-ag-prism-browser-hole');
         closeCapture();
@@ -381,6 +453,7 @@
         return;
       }
       if (!nowMax) {
+        disconnectMaxObserver();
         if (wasMaximized) { setMainTabActive(false); closeCapture(); }
         getSheet()?.removeAttribute?.('data-ag-prism-browser-hole');
         wasMaximized = false;
@@ -388,39 +461,67 @@
         return;
       }
       wasMaximized = true;
+      syncSheetObserver();
       syncSheetHoleAttr();
       ensureStyle();
       getBasket();
       syncStripControls();
+      syncMaxObserver(true);
     }
 
     function scheduleSync() {
-      if (dead || syncTimer) return;
+      if (dead) return;
+      if (doc?.hidden) { pendingVisibleSync = true; return; }
+      if (syncTimer) return;
       syncTimer = setTimeout(() => {
         syncTimer = 0;
         if (dead) return;
-        if (isFn(win?.requestAnimationFrame)) syncRaf = win.requestAnimationFrame(() => { syncRaf = 0; syncStageNow(); });
-        else syncStageNow();
+        if (doc?.hidden) { pendingVisibleSync = true; return; }
+        if (isFn(win?.requestAnimationFrame)) {
+          syncRaf = win.requestAnimationFrame(() => {
+            syncRaf = 0;
+            if (dead) return;
+            if (doc?.hidden) { pendingVisibleSync = true; return; }
+            syncStageNow();
+          });
+        } else syncStageNow();
       }, 48);
     }
 
+    function stopObservers() {
+      if (rootBusUnsub) { try { rootBusUnsub(); } catch {} rootBusUnsub = null; }
+      if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+      disconnectSheetObserver();
+      disconnectMaxObserver();
+    }
+
     function startObserver() {
-      const MO = win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
-      if (!MO || !doc?.documentElement || observer) return;
-      observer = new MO((records) => {
-        if (dead) return;
-        for (let i = 0; i < records.length; i++) {
-          const t = records[i]?.target;
-          if (t && (t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]'))) continue;
-          scheduleSync(); return;
+      if (dead || !doc) return;
+      if (!visBound && isFn(doc.addEventListener)) {
+        try { doc.addEventListener('visibilitychange', onVisibilityChange); visBound = true; } catch {}
+      }
+      if (!rootBusUnsub && !observer) {
+        const bus = win?.__agDomBus || win?.__agPrismDomBus || G.__agDomBus || G.__agPrismDomBus || null;
+        if (bus && isFn(bus.subscribe)) {
+          try {
+            rootBusUnsub = bus.subscribe('side-stage-root', onMutationRecords, {
+              doc, win, priority: 'high', observeBody: true,
+              observeOptions: { childList: false, subtree: false, attributes: true, attributeFilter: ROOT_ATTRS },
+            });
+          } catch { rootBusUnsub = null; }
+        } else {
+          const MO = getMoCtor();
+          if (MO && doc.documentElement) {
+            observer = new MO(onMutationRecords);
+            try {
+              observer.observe(doc.documentElement, {
+                childList: false, subtree: false, attributes: true, attributeFilter: ROOT_ATTRS,
+              });
+            } catch {}
+          }
         }
-      });
-      try {
-        observer.observe(doc.documentElement, {
-          childList: true, subtree: true, attributes: true,
-          attributeFilter: ['data-side-panel-maximized', 'data-has-browser-hole', 'data-has-drawer-browser-hole', 'data-ag-cs-lang'],
-        });
-      } catch {}
+      }
+      syncSheetObserver();
     }
 
     function sync(nextCfg) {
@@ -432,17 +533,21 @@
         // sideStageMiniPod retained in schema.cjs for compat; A1 retired self-built pod in favor of native 2.39.0 floating composer.
       }
       if (enabled) { ensureStyle(); startObserver(); syncStageNow(); getBasket()?.refreshUI?.({ lang: getLang() }); }
-      else { setMainTabActive(false); closeCapture(); unmountStripControls(); releaseBasket(); unmountStyle(); }
+      else { stopObservers(); setMainTabActive(false); closeCapture(); unmountStripControls(); releaseBasket(); unmountStyle(); }
     }
 
     function destroy() {
       if (dead) return;
-      dead = true; enabled = false; wasMaximized = false;
+      dead = true; enabled = false; wasMaximized = false; pendingVisibleSync = false;
       setMainTabActive(false);
       getSheet()?.removeAttribute?.('data-ag-prism-browser-hole');
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; }
       if (syncRaf) { try { win?.cancelAnimationFrame?.(syncRaf); } catch {} syncRaf = 0; }
-      if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+      if (visBound && isFn(doc?.removeEventListener)) {
+        try { doc.removeEventListener('visibilitychange', onVisibilityChange); } catch {}
+      }
+      visBound = false;
+      stopObservers();
       captureCtl?.destroy?.(); captureCtl = null;
       unmountStripControls();
       releaseBasket();
@@ -461,6 +566,7 @@
         visualSurface: isVisualCaptureSurface(), hasStripBtn: Boolean(capBtnEl?.isConnected),
         hasMainTabBtn: Boolean(mainTabBtnEl?.isConnected), mainTabActive: isMainTabActive(),
         captureOpen: Boolean(captureCtl?.isOpen?.()),
+        usingDomBus: Boolean(rootBusUnsub), hasMaxObserver: Boolean(maxLocalMo),
       }),
     };
   }

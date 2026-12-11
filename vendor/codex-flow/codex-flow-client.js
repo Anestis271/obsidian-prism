@@ -8,7 +8,12 @@
   const ATTR_FLOW_ON = 'data-ag-cs-codex-flow';
   const NO_TR = [['translate', 'no'], ['data-no-translate', 'true'], ['data-ag-localization-skip', 'true'], ['data-agy-no-translate', 'true'], ['data-antigravity-zh-skip', '1'], ['data-ag-no-i18n', ''], ['data-agi18n-ignore', 'true'], ['data-ag-owned', '1']];
   const NAV_SEL = '[data-testid="conversation-navigator"],[data-testid="conversation-navigator-turn"]';
+  const TURN_SCOPE = '[data-testid="conversation-turn"],[data-ag-cf-turn="1"],[data-turn-index]';
   const TURN_CONTENT_SEL = '[data-testid="planner-response-text"],[data-testid="agent-response"],[data-testid="user-message"],[data-testid="user-message-bubble"],[data-testid="worked-for-collapsible"]';
+  const MUT_ATTR_FILTER = ['aria-expanded', 'data-status', 'data-state', 'data-error'];
+  const PRISM_OVERLAY_RE = /(?:^|\s)ag-(?:cs|prism)-/;
+  const HOST_TURN_TIDS = new Set(['conversation-turn', 'conversation-view', 'autoscroll-viewport', 'planner-response-text', 'agent-response']);
+  const unwrapCache = new WeakMap();
 
   const isFn = (v) => typeof v === 'function';
   const isObj = (v) => Boolean(v && typeof v === 'object');
@@ -17,6 +22,25 @@
   const ra = (el, k) => { if (isFn(el?.removeAttribute)) el.removeAttribute(k); };
   const isEl = (n) => Boolean(n && (n.nodeType === 1 || (n.nodeType === undefined && typeof n.tagName === 'string')));
   const markOwned = (el) => { for (let i = 0; i < NO_TR.length; i++) sa(el, NO_TR[i][0], NO_TR[i][1]); return el; };
+
+  function isPrismOwnedNode(el) {
+    if (!isEl(el)) return false;
+    const tid = ga(el, 'data-testid') || '';
+    if (tid && HOST_TURN_TIDS.has(tid)) return false;
+    if (ga(el, 'data-ag-owned') === '1' || ga(el, 'data-prism-i18n') !== null || ga(el, 'data-ag-no-i18n') !== null) return true;
+    const cls = typeof el.className === 'string' ? el.className : '';
+    return Boolean(cls && PRISM_OVERLAY_RE.test(cls));
+  }
+
+  function isInPrismOwnedSubtree(el) {
+    for (let cur = el, d = 0; cur && d < 8; cur = cur.parentElement || cur.parentNode, d++) {
+      if (!isEl(cur)) break;
+      const tid = ga(cur, 'data-testid') || '';
+      if (tid && HOST_TURN_TIDS.has(tid)) return false;
+      if (isPrismOwnedNode(cur)) return true;
+    }
+    return false;
+  }
 
   function isNavDotOrJunk(el) {
     if (!isEl(el)) return true;
@@ -31,14 +55,15 @@
 
   function unwrapFlexRowTurn(el) {
     if (!isEl(el) || !el.children || el.children.length !== 1) return el;
-    const cls = String(el.className || '');
     const ch = el.children[0];
+    const cached = unwrapCache.get(el);
+    if (cached && cached.child === ch) return cached.res;
     if (!isEl(ch)) return el;
+    const cls = String(el.className || '');
     const chCls = String(ch.className || '');
-    if (/\bflex-col\b/.test(chCls) && (/\bitems-start\b/.test(cls) || ch.querySelector?.(TURN_CONTENT_SEL))) {
-      return ch;
-    }
-    return el;
+    const res = (/\bflex-col\b/.test(chCls) && (/\bitems-start\b/.test(cls) || ch.querySelector?.(TURN_CONTENT_SEL))) ? ch : el;
+    unwrapCache.set(el, { child: ch, res });
+    return res;
   }
 
   function createCodexFlowClient(opts = {}) {
@@ -53,7 +78,10 @@
     const antiMod = opts.antiFrustrationMod || win?.__agPrismCodexFlowAntiFrustration || G.__agPrismCodexFlowAntiFrustration || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-antifrustration.js') : null);
     const custNavMod = opts.custNavMod || win?.__agPrismCodexFlowCustNav || G.__agPrismCodexFlowCustNav || (typeof module === 'object' && typeof require === 'function' ? require('./codex-flow-customizations-nav.js') : null);
 
-    let dead = false, observer = null, syncTimer = 0, syncRaf = 0, styleEl = null;
+    let dead = false, observer = null, domBusUnsub = null, syncTimer = 0, syncRaf = 0, styleEl = null;
+    let pendingVisibleSync = false, visBound = false, needsFullSync = true, lastConvEl = null, lastTurnsLen = -1;
+    let lastTurnSet = new Set();
+    const dirtyTurns = new Set();
 
     const getLang = () => (i18n ? i18n.resolveLang(doc, win, cfg) : 'en');
     const gallery = galleryMod?.createCodexFlowGallery ? galleryMod.createCodexFlowGallery({ win, doc, i18n, config: cfg, getLang }) : null;
@@ -104,56 +132,155 @@
       return [conv];
     }
 
-    function syncNow() {
+    function findActiveTurnEl(conv, turns) {
+      if (!conv || !turns.length) return null;
+      let runNode = ga(conv, 'data-ag-turn-running') === '1' ? conv : null;
+      if (!runNode && isFn(conv.querySelector)) {
+        runNode = conv.querySelector('[data-testid="status-loading-spinner"],[data-ag-turn-running="1"]');
+      }
+      if (!runNode) return null;
+      const turnSet = new Set(turns);
+      for (let cur = runNode; cur && cur !== doc?.documentElement; cur = cur.parentElement || cur.parentNode) {
+        if (turnSet.has(cur)) return cur;
+      }
+      return turns.find((t) => t === runNode || ga(t, 'data-ag-turn-running') === '1' || t.contains?.(runNode)) || null;
+    }
+
+    function syncNow(forceFull = false) {
       if (dead || !doc) return;
+      // Read phase FIRST (zero Write->Read forced reflow)
+      const scrollSnap = anti?.readScrollSnapshot?.() || null;
+      const conv = doc.querySelector?.('[data-testid="conversation-view"]') || doc.body || null;
+      const turns = findTurnElements();
+      const activeTurnEl = findActiveTurnEl(conv, turns);
+      if (scrollSnap) scrollSnap.streaming = Boolean(activeTurnEl);
+
+      const containerChanged = conv !== lastConvEl || turns.length !== lastTurnsLen;
+      const useDirty = (!forceFull && !needsFullSync && !containerChanged && dirtyTurns.size > 0) ? new Set(dirtyTurns) : null;
+      if (useDirty && activeTurnEl) useDirty.add(activeTurnEl);
+      dirtyTurns.clear();
+      needsFullSync = false;
+      lastConvEl = conv;
+      lastTurnsLen = turns.length;
+      lastTurnSet = new Set(turns);
+
+      // Write phase AFTER reads
       ensureStyle();
       sa(doc.documentElement, ATTR_FLOW_ON, 'on');
-      const turns = findTurnElements();
-      const inlineMap = inlineCtl ? inlineCtl.syncTurns(turns) : null;
-      if (gallery) gallery.syncTurns(turns, inlineMap ? { excludeMap: inlineMap, processOnly: true } : undefined);
-      if (anti) anti.sync();
+      const preScannedMap = new Map();
+      const inlineMap = inlineCtl ? inlineCtl.syncTurns(turns, { activeTurnEl, dirtyTurns: useDirty, preScannedMap }) : null;
+      if (gallery) {
+        const galOpts = inlineMap
+          ? { excludeMap: inlineMap, preScannedMap: inlineMap.preScannedMap || preScannedMap, processOnly: true, activeTurnEl, dirtyTurns: useDirty }
+          : { activeTurnEl, dirtyTurns: useDirty };
+        gallery.syncTurns(turns, galOpts);
+      }
+      if (anti) anti.sync(scrollSnap);
       if (custNav) custNav.sync();
     }
 
+    function onVisibilityChange() {
+      if (dead || doc?.hidden) return;
+      if (pendingVisibleSync) {
+        pendingVisibleSync = false;
+        scheduleSync();
+      }
+    }
+
     function scheduleSync() {
-      if (dead || syncTimer) return;
+      if (dead) return;
+      if (doc?.hidden) { pendingVisibleSync = true; return; }
+      if (syncTimer) return;
       syncTimer = setTimeout(() => {
         syncTimer = 0;
         if (dead) return;
-        if (isFn(win?.requestAnimationFrame)) syncRaf = win.requestAnimationFrame(() => { syncRaf = 0; syncNow(); });
-        else syncNow();
+        if (doc?.hidden) { pendingVisibleSync = true; return; }
+        if (isFn(win?.requestAnimationFrame)) {
+          syncRaf = win.requestAnimationFrame(() => {
+            syncRaf = 0;
+            if (dead) return;
+            if (doc?.hidden) { pendingVisibleSync = true; return; }
+            syncNow(false);
+          });
+        } else syncNow(false);
       }, 160);
     }
 
-    function startObserver() {
-      const MO = win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
-      if (!MO || !doc?.body || observer) return;
-      observer = new MO((records) => {
-        if (dead) return;
-        for (let i = 0; i < records.length; i++) {
-          const r = records[i], t = r?.target;
-          if (!t || t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]')) continue;
-          if (r.type === 'childList') {
-            const nodes = r.addedNodes || [];
-            let nonOwned = !nodes.length && (r.removedNodes?.length || 0) > 0;
-            for (let j = 0; j < nodes.length; j++) {
-              const n = nodes[j];
-              if (n && n.nodeType !== 3 && n.getAttribute?.('data-ag-owned') !== '1') { nonOwned = true; break; }
-            }
-            if (!nonOwned) continue;
+    function resolveDirtyTurnFromTarget(t) {
+      if (!isEl(t)) return null;
+      const scoped = t.closest?.(TURN_SCOPE);
+      if (scoped) return unwrapFlexRowTurn(scoped);
+      for (let cur = t, d = 0; cur && d < 12; cur = cur.parentElement || cur.parentNode, d++) {
+        if (lastTurnSet.has(cur)) return cur;
+      }
+      return null;
+    }
+
+    function handleMutationRecords(records) {
+      if (dead || !Array.isArray(records)) return;
+      let anyRelevant = false;
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i], t = r?.target;
+        if (!t || isInPrismOwnedSubtree(t)) continue;
+        if (r.type === 'childList') {
+          const added = r.addedNodes || [], removed = r.removedNodes || [];
+          let nonOwned = false;
+          for (let j = 0; j < added.length; j++) {
+            const n = added[j];
+            if (n && n.nodeType !== 3 && !isPrismOwnedNode(n)) { nonOwned = true; break; }
           }
-          scheduleSync(); return;
+          if (!nonOwned && removed.length) {
+            for (let j = 0; j < removed.length; j++) {
+              const n = removed[j];
+              if (n && n.nodeType !== 3 && !isPrismOwnedNode(n)) { nonOwned = true; break; }
+            }
+          }
+          if (!nonOwned) continue;
         }
-      });
-      try { observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ['aria-expanded', 'data-status', 'data-state', 'data-error'] }); } catch {}
+        anyRelevant = true;
+        const turnHit = resolveDirtyTurnFromTarget(t);
+        if (turnHit) dirtyTurns.add(turnHit);
+        else needsFullSync = true;
+      }
+      if (anyRelevant) scheduleSync();
+    }
+
+    function startObserver() {
+      if (dead || !doc) return;
+      if (!visBound && isFn(doc.addEventListener)) {
+        try { doc.addEventListener('visibilitychange', onVisibilityChange); visBound = true; } catch {}
+      }
+      if (domBusUnsub || observer) return;
+      const bus = win?.__agDomBus || win?.__agPrismDomBus || G.__agDomBus || G.__agPrismDomBus || null;
+      if (bus && isFn(bus.subscribe)) {
+        try {
+          domBusUnsub = bus.subscribe('codex-flow', handleMutationRecords, {
+            doc, win, priority: 'low', throttleMs: 180, ignoreEditor: true,
+            observeOptions: { childList: true, subtree: true, attributes: true, attributeFilter: MUT_ATTR_FILTER },
+          });
+          return;
+        } catch { domBusUnsub = null; }
+      }
+      const MO = win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
+      if (!MO || !doc.body) return;
+      observer = new MO(handleMutationRecords);
+      try { observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: MUT_ATTR_FILTER }); } catch {}
     }
 
     function destroy() {
       if (dead) return;
       dead = true;
+      pendingVisibleSync = false;
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; }
       if (syncRaf) { try { win?.cancelAnimationFrame?.(syncRaf); } catch {} syncRaf = 0; }
+      if (visBound && isFn(doc?.removeEventListener)) {
+        try { doc.removeEventListener('visibilitychange', onVisibilityChange); } catch {}
+      }
+      visBound = false;
+      if (domBusUnsub) { try { domBusUnsub(); } catch {} domBusUnsub = null; }
       if (observer) { try { observer.disconnect(); } catch {} observer = null; }
+      dirtyTurns.clear();
+      lastTurnSet.clear();
       if (inlineCtl) inlineCtl.destroy();
       if (gallery) gallery.destroy();
       if (anti) anti.destroy();
@@ -166,15 +293,15 @@
     }
 
     const api = {
-      sync(nextCfg) { if (dead) return; if (isObj(nextCfg)) cfg = { ...cfg, ...nextCfg }; syncNow(); },
+      sync(nextCfg) { if (dead) return; if (isObj(nextCfg)) cfg = { ...cfg, ...nextCfg }; syncNow(true); },
       destroy,
       findTurnElements,
-      getDebugState: () => ({ destroyed: dead, legacyFoldRetired: true, styleMounted: Boolean(doc?.getElementById?.(stylesMod?.STYLE_ID || 'ag-prism-codex-flow-css')), inline: inlineCtl?.getStats?.() || null, gallery: gallery?.getStats?.() || null, antiFrustration: anti?.getDebugState?.() || null, custNav: custNav?.getDebugState?.() || null }),
+      getDebugState: () => ({ destroyed: dead, legacyFoldRetired: true, usingDomBus: Boolean(domBusUnsub), styleMounted: Boolean(doc?.getElementById?.(stylesMod?.STYLE_ID || 'ag-prism-codex-flow-css')), inline: inlineCtl?.getStats?.() || null, gallery: gallery?.getStats?.() || null, antiFrustration: anti?.getDebugState?.() || null, custNav: custNav?.getDebugState?.() || null }),
     };
 
     ensureStyle();
     startObserver();
-    syncNow();
+    syncNow(true);
     return api;
   }
 

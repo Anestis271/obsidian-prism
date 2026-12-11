@@ -14,13 +14,15 @@
   const strNe = (v) => (typeof v === 'string' && v.trim() ? v.trim() : '');
   const isLsObj = (v) => Boolean(isObj(v) && isFn(v.getCascadeTrajectory));
 
+  let cachedFiberKey = '', cachedContainerKey = '';
   const findFiber = (el) => {
     try {
-      if (!el || typeof el !== 'object') return null;
-      const keys = Object.keys(el);
-      for (let i = 0; i < keys.length; i++) {
-        const k = keys[i];
-        if (k.startsWith('__reactFiber$') || k.startsWith('__reactContainer$')) return el[k] || null;
+      if (!isObj(el)) return null;
+      const f = (cachedFiberKey && el[cachedFiberKey]) || (cachedContainerKey && el[cachedContainerKey]);
+      if (f) return f;
+      for (const k of Object.keys(el)) {
+        if (k.startsWith('__reactFiber$')) return el[cachedFiberKey = k] || null;
+        if (k.startsWith('__reactContainer$')) return el[cachedContainerKey = k] || null;
       }
     } catch {}
     return null;

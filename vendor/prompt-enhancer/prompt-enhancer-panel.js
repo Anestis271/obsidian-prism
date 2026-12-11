@@ -124,10 +124,9 @@
  const findClipAncestors = (anchorEl, win) => walkClipAncestors(anchorEl, win, false);
  function positionSuite(els, anchorEl, win, doc) {
   const hst = els.host.style;
-  if (!anchorEl) { hst.display = 'none'; return 'right'; }
+  if (!anchorEl) { if (hst.display !== 'none') hst.display = 'none'; return 'right'; }
   const rect = isFn(anchorEl.getBoundingClientRect) ? safe(() => anchorEl.getBoundingClientRect()) : null, rw = Number(rect?.width);
-  if (!rect || !(rw > 0)) { hst.display = 'none'; return 'right'; }
-  hst.display = '';
+  if (!rect || !(rw > 0)) { if (hst.display !== 'none') hst.display = 'none'; return 'right'; }
   const de = doc?.documentElement, vpW = Number(win?.innerWidth) || Number(de?.clientWidth) || 1280;
   const left = fin(rect.left, 0), right = rect.right != null ? fin(rect.right) : left + rw;
   let safeLeft = 0, safeRight = vpW;
@@ -145,25 +144,29 @@
    if (aLeft <= right) safeLeft = Math.max(safeLeft, aLeft);
   }
   const rightGap = safeRight - right, dockMode = rightGap >= 44 ? 'right' : 'top';
-  setA(els.host, 'data-pe-dock', dockMode);
-  setA(els.host, 'data-pe-undo-pos', dockMode === 'right' ? (rightGap < 118 ? 'above' : 'side') : 'inline');
-  const est = els.earWrap.style;
-  let tabLeft = 10;
-  if (dockMode === 'right') {
-   est.left = ''; est.top = ''; est.bottom = ''; est.right = '';
-  } else {
+  const undoPos = dockMode === 'right' ? (rightGap < 118 ? 'above' : 'side') : 'inline';
+  let tabLeft = 10, tabTop = -28;
+  if (dockMode !== 'right') {
    const dismissBtn = findFrostBtn(anchorEl), dRect = isVisibleNode(dismissBtn, win, true) && isFn(dismissBtn?.getBoundingClientRect) ? safe(() => dismissBtn.getBoundingClientRect()) : null;
    const dVis = Boolean(dRect && fin(dRect.width) > 0 && fin(dRect.height) > 0);
    const dRight = dVis ? (dRect.right != null ? fin(dRect.right) : fin(dRect.left) + fin(dRect.width)) : 0;
    tabLeft = dVis ? Math.max(8, Math.round(dRight - left + 8)) : 10;
    if (left + tabLeft + 64 > safeRight - 8) tabLeft = Math.max(8, Math.round(safeRight - 8 - left - 64));
    const hasTopPair = dVis && dRect.top != null && rect.top != null && Number.isFinite(Number(dRect.top)) && Number.isFinite(Number(rect.top));
-   const tabTop = hasTopPair ? Math.round(Number(dRect.top) - Number(rect.top)) : -28;
+   tabTop = hasTopPair ? Math.round(Number(dRect.top) - Number(rect.top)) : -28;
+  }
+  const mRect = els.menu && !els.menu.hidden && isFn(els.menu.getBoundingClientRect) ? safe(() => els.menu.getBoundingClientRect()) : null;
+  const mwRaw = fin(mRect?.width, 0), menuW = Math.max(168, mwRaw > 0 && mwRaw < 320 ? Math.round(mwRaw) : 168);
+  if (hst.display !== '') hst.display = '';
+  setA(els.host, 'data-pe-dock', dockMode);
+  setA(els.host, 'data-pe-undo-pos', undoPos);
+  const est = els.earWrap.style;
+  if (dockMode === 'right') {
+   est.left = ''; est.top = ''; est.bottom = ''; est.right = '';
+  } else {
    est.left = px(tabLeft); est.top = px(tabTop); est.bottom = 'auto'; est.right = 'auto';
   }
   if (els.menu) {
-   const mRect = !els.menu.hidden && isFn(els.menu.getBoundingClientRect) ? safe(() => els.menu.getBoundingClientRect()) : null;
-   const mwRaw = fin(mRect?.width, 0), menuW = Math.max(168, mwRaw > 0 && mwRaw < 320 ? Math.round(mwRaw) : 168);
    const minMenuLeft = Math.round(safeLeft + 8 - left), maxMenuLeft = Math.max(minMenuLeft, Math.round(safeRight - 8 - left - menuW));
    const clampMenuLeft = (x) => Math.max(minMenuLeft, Math.min(Math.round(x), maxMenuLeft));
    const mst = els.menu.style;

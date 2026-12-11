@@ -106,8 +106,10 @@
     const onToast = isFn(opts.onToast) ? opts.onToast : () => {};
     const triggerBtw = isFn(opts.triggerBtw) ? opts.triggerBtw : (txt) => win?.__agPrismContextMenu?.triggerBtw?.(txt);
 
-    let dead = false, observer = null, syncTimer = 0, syncRaf = 0;
+    let dead = false, observer = null, busUnsub = null, syncTimer = 0, syncRaf = 0;
+    let pendingHiddenSync = false, fullScanPending = false, visBound = false;
     let activeMenu = null, activeTrigger = null, menuUnsubs = [];
+    const dirtyToolbars = new Set();
 
     const mk = (tag, cls, txt) => {
       const el = doc.createElement(tag);
@@ -183,8 +185,8 @@
       });
       addRow('btwTurn', 'btw', tr('btwTurn'), () => { triggerBtw(curTurn?.text?.slice(0, 1200) || ''); });
 
-      portal.appendChild(menu);
       const ar = triggerBtn.getBoundingClientRect?.() || { left: 120, top: 400, right: 146, bottom: 426 };
+      portal.appendChild(menu);
       const mr = menu.getBoundingClientRect?.() || { width: 236, height: 168 };
       const vw = Number(win?.innerWidth) || 1280, vh = Number(win?.innerHeight) || 800;
       const mw = mr.width > 0 ? mr.width : 236, mh = mr.height > 0 ? mr.height : 168;
@@ -305,47 +307,149 @@
       settledBars.set(toolbarEl, String(getLang() || 'en') + ':' + Boolean(hasDiff) + ':' + Boolean(moreBtn && moreBtn.parentNode === host) + ':' + (turnNode?.children?.length || 0));
     }
 
-    function syncNow() {
+    function syncNow(targetList) {
       if (dead || !doc?.querySelectorAll) return;
       let cf;
       try { cf = (win?.__agPrism || G.__agPrism)?.getState?.()?.cfg?.codexFlow; } catch {}
       if (cf === 'off' || cf === false) {
         closeMenu();
+        dirtyToolbars.clear();
+        fullScanPending = false;
         try { doc.querySelectorAll('[data-ag-turn-act]')?.forEach?.((n) => n.remove()); } catch {}
         return;
       }
+      if (Array.isArray(targetList)) {
+        for (let i = 0; i < targetList.length; i++) syncToolbar(targetList[i]);
+        return;
+      }
+      dirtyToolbars.clear();
+      fullScanPending = false;
       const toolbars = doc.querySelectorAll(TOOLBAR_SEL);
       for (let i = 0; i < toolbars.length; i++) syncToolbar(toolbars[i]);
     }
 
+    function flushDirty() {
+      if (dead) return;
+      if (doc?.hidden === true) { pendingHiddenSync = true; return; }
+      if (!fullScanPending && dirtyToolbars.size > 0) {
+        const batch = Array.from(dirtyToolbars);
+        dirtyToolbars.clear();
+        syncNow(batch);
+        return;
+      }
+      if (fullScanPending) {
+        fullScanPending = false;
+        dirtyToolbars.clear();
+        syncNow();
+      }
+    }
+
     function scheduleSync() {
-      if (dead || syncTimer) return;
+      if (dead) return;
+      if (doc?.hidden === true) { pendingHiddenSync = true; return; }
+      if (syncTimer) return;
       syncTimer = setTimeout(() => {
         syncTimer = 0;
         if (dead) return;
-        if (isFn(win?.requestAnimationFrame)) syncRaf = win.requestAnimationFrame(() => { syncRaf = 0; syncNow(); });
-        else syncNow();
+        if (doc?.hidden === true) { pendingHiddenSync = true; return; }
+        if (isFn(win?.requestAnimationFrame)) syncRaf = win.requestAnimationFrame(() => { syncRaf = 0; flushDirty(); });
+        else flushDirty();
       }, 150);
     }
 
-    function startObserver() {
-      const MO = win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
-      if (!MO || !doc?.body || observer) return;
-      observer = new MO((records) => {
-        if (dead) return;
-        for (let i = 0; i < records.length; i++) {
-          const r = records[i], t = r?.target;
-          if (!t || t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]')) continue;
-          const nodes = r.addedNodes || [];
-          let nonOwned = !nodes.length && (r.removedNodes?.length || 0) > 0;
-          for (let j = 0; j < nodes.length; j++) {
-            const n = nodes[j];
-            if (n && n.nodeType !== 3 && n.getAttribute?.('data-ag-owned') !== '1') { nonOwned = true; break; }
-          }
-          if (!nonOwned) continue;
-          scheduleSync(); return;
+    function onVisibilityChange() {
+      if (dead || doc?.hidden === true || !pendingHiddenSync) return;
+      pendingHiddenSync = false;
+      flushDirty();
+    }
+
+    function collectToolbarsIn(el) {
+      if (!el || el.nodeType !== 1 || el.getAttribute?.('data-ag-owned') === '1') return;
+      if (el.matches?.(TOOLBAR_SEL)) { dirtyToolbars.add(el); return; }
+      const ownBar = el.closest?.(TOOLBAR_SEL);
+      if (ownBar) { dirtyToolbars.add(ownBar); return; }
+      const nested = el.querySelectorAll?.(TOOLBAR_SEL);
+      if (nested && nested.length) {
+        for (let i = 0; i < nested.length; i++) dirtyToolbars.add(nested[i]);
+      }
+      const turn = el.closest?.(TURN_SCOPE_SEL);
+      if (turn && turn !== el) {
+        const turnBars = turn.querySelectorAll?.(TOOLBAR_SEL);
+        if (turnBars && turnBars.length) {
+          for (let i = 0; i < turnBars.length; i++) dirtyToolbars.add(turnBars[i]);
         }
-      });
+      }
+    }
+
+    function collectTargetToolbars(t) {
+      if (!t || t.nodeType !== 1) return;
+      const ownBar = t.matches?.(TOOLBAR_SEL) ? t : t.closest?.(TOOLBAR_SEL);
+      if (ownBar) { dirtyToolbars.add(ownBar); return; }
+      const turn = t.closest?.(TURN_SCOPE_SEL);
+      if (turn) {
+        const turnBars = turn.querySelectorAll?.(TOOLBAR_SEL);
+        if (turnBars && turnBars.length) {
+          for (let i = 0; i < turnBars.length; i++) dirtyToolbars.add(turnBars[i]);
+        }
+        return;
+      }
+      const kids = t.children;
+      if (kids && kids.length) {
+        for (let i = 0; i < kids.length; i++) {
+          if (kids[i]?.matches?.(TOOLBAR_SEL)) dirtyToolbars.add(kids[i]);
+        }
+      }
+    }
+
+    function handleMutations(records) {
+      if (dead || !Array.isArray(records) || !records.length) return;
+      let touched = false;
+      for (let i = 0; i < records.length; i++) {
+        const r = records[i], t = r?.target;
+        if (!t || t.getAttribute?.('data-ag-owned') === '1' || t.closest?.('[data-ag-owned="1"]')) continue;
+        const added = r.addedNodes || [], removed = r.removedNodes || [];
+        let nonOwnedAdded = false, nonOwnedRemoved = false;
+        for (let j = 0; j < added.length; j++) {
+          const n = added[j];
+          if (n && n.nodeType !== 3 && n.getAttribute?.('data-ag-owned') !== '1') {
+            nonOwnedAdded = true;
+            collectToolbarsIn(n);
+          }
+        }
+        for (let j = 0; j < removed.length; j++) {
+          const n = removed[j];
+          if (n && n.nodeType !== 3 && n.getAttribute?.('data-ag-owned') !== '1') { nonOwnedRemoved = true; break; }
+        }
+        if (!nonOwnedAdded && !nonOwnedRemoved) continue;
+        collectTargetToolbars(t);
+        touched = true;
+      }
+      if (touched && (dirtyToolbars.size > 0 || fullScanPending)) scheduleSync();
+    }
+
+    function startObserver() {
+      if (!visBound && isFn(doc?.addEventListener)) {
+        doc.addEventListener('visibilitychange', onVisibilityChange);
+        visBound = true;
+      }
+      if (!doc?.body || observer || busUnsub) return;
+      const bus = win?.__agDomBus || win?.__agPrismDomBus || G.__agDomBus || G.__agPrismDomBus || null;
+      if (bus && isFn(bus.subscribe)) {
+        try {
+          busUnsub = bus.subscribe('ctx-turn-bar', handleMutations, {
+            doc,
+            win,
+            priority: 'low',
+            throttleMs: 200,
+            ignoreEditor: true,
+            observeOptions: { childList: true, subtree: true },
+          });
+          return;
+        } catch {}
+      }
+      const MO = win?.MutationObserver || (typeof MutationObserver === 'function' ? MutationObserver : null);
+      if (!MO) return;
+      observer = new MO(handleMutations);
       try { observer.observe(doc.body, { childList: true, subtree: true }); } catch {}
     }
 
@@ -353,8 +457,13 @@
       if (dead) return;
       dead = true;
       closeMenu();
+      pendingHiddenSync = false;
+      fullScanPending = false;
+      dirtyToolbars.clear();
+      if (visBound) { try { doc?.removeEventListener?.('visibilitychange', onVisibilityChange); } catch {} visBound = false; }
       if (syncTimer) { clearTimeout(syncTimer); syncTimer = 0; }
       if (syncRaf) { try { win?.cancelAnimationFrame?.(syncRaf); } catch {} syncRaf = 0; }
+      if (busUnsub) { try { busUnsub(); } catch {} busUnsub = null; }
       if (observer) { try { observer.disconnect(); } catch {} observer = null; }
       try { doc?.querySelectorAll?.('[data-ag-turn-act]')?.forEach?.((n) => n.remove()); } catch {}
     }

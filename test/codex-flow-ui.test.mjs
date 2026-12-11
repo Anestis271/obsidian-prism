@@ -621,3 +621,124 @@ test('Perf regression: fromEnd >= 2 settled historical turns skip eager hydrateI
     gal.destroy();
   }
 });
+
+test('Wave 4 Slice 4-A: codex-flow-client uses __agDomBus, filters Prism-owned mutations, single top-level spinner query, doc.hidden defer & gallery inline/direct LRU blob revocation', async () => {
+  const { doc, win, makeEl, blobs } = createTestEnv();
+  const docListeners = new Map();
+  doc.hidden = false;
+  doc.addEventListener = (t, fn) => { if (!docListeners.has(t)) docListeners.set(t, []); docListeners.get(t).push(fn); };
+  doc.removeEventListener = (t, fn) => { const a = docListeners.get(t); if (a) docListeners.set(t, a.filter((f) => f !== fn)); };
+  doc.dispatchEvent = (ev) => { for (const fn of [...(docListeners.get(ev.type) || [])]) fn(ev); };
+
+  const busSubs = [];
+  let unsubbed = false;
+  win.__agDomBus = {
+    subscribe(id, cb, opts) {
+      busSubs.push({ id, cb, opts });
+      return () => { unsubbed = true; };
+    },
+  };
+
+  const conv = makeEl('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  const turns = [];
+  let perTurnSpinnerQueries = 0;
+  for (let i = 0; i < 6; i++) {
+    const t = makeEl('div');
+    t.setAttribute('data-testid', 'conversation-turn');
+    const origQs = t.querySelector.bind(t);
+    t.querySelector = (sel) => {
+      if (String(sel).includes('status-loading-spinner')) perTurnSpinnerQueries += 1;
+      return origQs(sel);
+    };
+    const p = makeEl('p');
+    p.textContent = 'turn ' + i;
+    t.appendChild(p);
+    conv.appendChild(t);
+    turns.push(t);
+  }
+  doc.body.appendChild(conv);
+
+  const client = clientMod.createCodexFlowClient({ win, doc });
+  try {
+    assert.equal(busSubs.length, 1);
+    assert.equal(busSubs[0].id, 'codex-flow');
+    assert.equal(busSubs[0].opts.priority, 'low');
+    assert.equal(busSubs[0].opts.throttleMs, 180);
+    assert.equal(busSubs[0].opts.ignoreEditor, true);
+    assert.equal(perTurnSpinnerQueries, 0, 'Must locate active streaming turn with single top-level query, never per-turn spinner querySelector');
+
+    // Prism-owned nodes (data-ag-owned, data-prism-i18n, data-ag-no-i18n, .ag-cs-*, .ag-prism-*) must be ignored
+    const prismOverlay = makeEl('div'); prismOverlay.className = 'ag-cs-tooltip';
+    const i18nNode = makeEl('span'); i18nNode.setAttribute('data-prism-i18n', '1');
+    const noI18nNode = makeEl('span'); noI18nNode.setAttribute('data-ag-no-i18n', '1');
+    const prismCard = makeEl('div'); prismCard.className = 'ag-prism-popover';
+    let timersArmed = 0;
+    const origSetTimeout = globalThis.setTimeout;
+    globalThis.setTimeout = (...args) => { timersArmed += 1; return origSetTimeout(...args); };
+    try {
+      busSubs[0].cb([
+        { type: 'childList', target: doc.body, addedNodes: [prismOverlay, prismCard], removedNodes: [] },
+        { type: 'attributes', target: i18nNode, attributeName: 'data-status' },
+        { type: 'attributes', target: noI18nNode, attributeName: 'aria-expanded' },
+      ]);
+      assert.equal(timersArmed, 0, 'Prism-owned mutations must not schedule codex-flow sync');
+    } finally {
+      globalThis.setTimeout = origSetTimeout;
+    }
+
+    // doc.hidden === true defers scheduled sync until visibilitychange
+    doc.hidden = true;
+    const hostNode = makeEl('div');
+    turns[0].appendChild(hostNode);
+    busSubs[0].cb([{ type: 'childList', target: turns[0], addedNodes: [hostNode], removedNodes: [] }]);
+    doc.hidden = false;
+    doc.dispatchEvent({ type: 'visibilitychange' });
+    await new Promise((r) => setTimeout(r, 200));
+    assert.equal(perTurnSpinnerQueries, 0);
+  } finally {
+    client.destroy();
+  }
+  assert.equal(unsubbed, true, 'destroy() must unsubscribe codex-flow from __agDomBus');
+  assert.equal(docListeners.get('visibilitychange')?.length || 0, 0, 'destroy() must clean visibilitychange listener');
+
+  // Gallery: inline & direct images cached by canonKey in mediaCache, and LRU eviction revokes unused blob URLs
+  let createCalls = 0, revokeCalls = 0;
+  const revokedUrls = [];
+  const origCreateObj = win.URL.createObjectURL;
+  const origRevokeObj = win.URL.revokeObjectURL;
+  win.URL.createObjectURL = (b) => { createCalls += 1; return origCreateObj(b); };
+  win.URL.revokeObjectURL = (u) => { revokeCalls += 1; revokedUrls.push(u); return origRevokeObj(u); };
+  win.atob = (s) => Buffer.from(s, 'base64').toString('binary');
+
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  try {
+    const b64 = Buffer.from('tiny-png-payload-1234567890').toString('base64');
+    const inlA = { kind: 'inline', canonKey: 'inl:dup-key', mimeType: 'image/png', data: b64, isSvg: true };
+    const inlB = { kind: 'inline', canonKey: 'inl:dup-key', mimeType: 'image/png', data: b64, isSvg: true };
+    await gal.hydrateItem(inlA, 'c1');
+    const firstUrl = inlA.thumbUrl;
+    const afterFirst = createCalls;
+    await gal.hydrateItem(inlB, 'c1');
+    assert.equal(inlB.thumbUrl, firstUrl, '2nd inline hydrate with same canonKey must hit mediaCache');
+    assert.equal(createCalls, afterFirst, 'Cached inline image must not rebuild blob URL');
+
+    // Fill past MAX_CACHE (128) with unused inline blobs -> oldest unused blob URL must be revoked & removed from trackedBlobs
+    const liveImg = makeEl('img');
+    liveImg.setAttribute('src', firstUrl);
+    doc.body.appendChild(liveImg); // firstUrl is referenced on-screen -> must NOT be revoked!
+    const evictable = { kind: 'inline', canonKey: 'inl:evict-me', mimeType: 'image/png', data: b64, isSvg: true };
+    await gal.hydrateItem(evictable, 'c1');
+    const evictableUrl = evictable.thumbUrl;
+    assert.ok(blobs.has(evictableUrl));
+
+    for (let i = 0; i < 130; i++) {
+      await gal.hydrateItem({ kind: 'direct', canonKey: 'src:direct-' + i, directUrl: 'data:image/png;base64,' + i, isSvg: true }, 'c1');
+    }
+    assert.equal(revokedUrls.includes(evictableUrl), true, 'Evicted unused blob URL must be revoked via URL.revokeObjectURL');
+    assert.equal(blobs.has(evictableUrl), false, 'Evicted unused blob URL must be deleted from trackedBlobs');
+    assert.equal(revokedUrls.includes(firstUrl), false, 'On-screen referenced blob URL must NOT be revoked on LRU eviction');
+  } finally {
+    gal.destroy();
+  }
+});

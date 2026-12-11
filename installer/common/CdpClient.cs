@@ -1948,6 +1948,13 @@ namespace AgyClaudeStyle
             return false;
         }
 
+        private static bool HasPrismOwnerToken(string c) {
+            return c.Contains("obsidian-prism") || c.Contains("antigravity-prism") || c.Contains("agy-claude-style");
+        }
+        private static bool HasDaemonEntryToken(string c, bool slash) {
+            return c.Contains("sidecars/daemon/main.mjs") || c.Contains(slash ? "/daemon/boot.mjs" : "daemon/boot.mjs") ||
+                c.Contains(slash ? "/daemon/main.mjs" : "daemon/main.mjs") || c.Contains(slash ? "/watch.js" : "watch.js");
+        }
         public static bool IsExpectedPrismDaemonProcess(Process proc, string pluginDir = null)
         {
             if (proc == null) return false;
@@ -1955,53 +1962,26 @@ namespace AgyClaudeStyle
             {
                 string name = (proc.ProcessName ?? "").ToLowerInvariant();
                 if (string.IsNullOrEmpty(name)) return false;
-                if (name == "obsidian-prism-watcher" ||
-                    name.Contains("obsidian-prism") ||
-                    name.Contains("agy-claude-style"))
-                {
-                    return true;
-                }
+                if (name == "obsidian-prism-watcher" || name.Contains("obsidian-prism") || name.Contains("agy-claude-style")) return true;
                 if (name.Contains("node") || name.Contains("watcher"))
                 {
                     bool accessDenied;
-                    string cmd = (QueryWindowsProcessCommandLine(proc.Id, false, out accessDenied) ?? "")
-                        .Replace('\\', '/')
-                        .ToLowerInvariant();
+                    string cmd = (QueryWindowsProcessCommandLine(proc.Id, false, out accessDenied) ?? "").Replace('\\', '/').ToLowerInvariant();
                     if (string.IsNullOrEmpty(cmd))
                     {
                         if (!accessDenied && MatchesNativeLockFilePid(proc.Id, pluginDir, true))
                         {
-                            try
-                            {
-                                if (proc.MainWindowHandle == IntPtr.Zero)
-                                {
-                                    string modFile = Path.GetFileName(proc.MainModule.FileName ?? "");
-                                    if (string.Equals(modFile, "node.exe", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        return true;
-                                    }
-                                }
-                            }
-                            catch { }
+                            try {
+                                if (proc.MainWindowHandle == IntPtr.Zero && string.Equals(Path.GetFileName(proc.MainModule.FileName ?? ""), "node.exe", StringComparison.OrdinalIgnoreCase)) return true;
+                            } catch { }
                         }
                         return false;
                     }
-                    if (cmd.Contains("obsidian-prism") ||
-                        cmd.Contains("antigravity-prism") ||
-                        cmd.Contains("agy-claude-style") ||
-                        cmd.Contains("sidecars/daemon/main.mjs") ||
-                        cmd.Contains("daemon/main.mjs") ||
-                        cmd.Contains("watch.js"))
-                    {
-                        return true;
-                    }
+                    if (HasPrismOwnerToken(cmd) || HasDaemonEntryToken(cmd, false)) return true;
                     if (!string.IsNullOrEmpty(pluginDir))
                     {
                         string normPlugin = pluginDir.Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
-                        if (!string.IsNullOrEmpty(normPlugin) && cmd.Contains(normPlugin))
-                        {
-                            return true;
-                        }
+                        if (!string.IsNullOrEmpty(normPlugin) && cmd.Contains(normPlugin)) return true;
                     }
                     return false;
                 }
@@ -2014,41 +1994,30 @@ namespace AgyClaudeStyle
                     {
                         if (!accessDenied && MatchesNativeLockFilePid(proc.Id, pluginDir, true))
                         {
-                            try
-                            {
-                                if (proc.MainWindowHandle == IntPtr.Zero)
-                                {
+                            try {
+                                if (proc.MainWindowHandle == IntPtr.Zero) {
                                     string modFile = Path.GetFileName(proc.MainModule.FileName ?? "");
-                                    if (string.Equals(modFile, "Antigravity.exe", StringComparison.OrdinalIgnoreCase) ||
-                                        string.Equals(modFile, "electron.exe", StringComparison.OrdinalIgnoreCase) ||
-                                        string.Equals(modFile, "agy.exe", StringComparison.OrdinalIgnoreCase))
-                                    {
-                                        return true;
-                                    }
+                                    if (string.Equals(modFile, "Antigravity.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(modFile, "electron.exe", StringComparison.OrdinalIgnoreCase) || string.Equals(modFile, "agy.exe", StringComparison.OrdinalIgnoreCase)) return true;
                                 }
-                            }
-                            catch { }
+                            } catch { }
                         }
                         return false;
                     }
                     if (cmd.Contains("--type=")) return false;
-                    bool hasPrismOwner = cmd.Contains("obsidian-prism") || cmd.Contains("antigravity-prism") || cmd.Contains("agy-claude-style");
+                    bool hasPrismOwner = HasPrismOwnerToken(cmd);
                     if (!hasPrismOwner && !string.IsNullOrEmpty(pluginDir))
                     {
                         string normPlugin = pluginDir.Replace('\\', '/').TrimEnd('/').ToLowerInvariant();
                         if (!string.IsNullOrEmpty(normPlugin) && cmd.Contains(normPlugin)) hasPrismOwner = true;
                     }
-                    bool hasDaemonEntry = cmd.Contains("sidecars/daemon/main.mjs") || cmd.Contains("/daemon/main.mjs") || cmd.Contains("/watch.js");
+                    bool hasDaemonEntry = HasDaemonEntryToken(cmd, true);
                     if ((hasPrismOwner || matchedLock) && hasDaemonEntry) return true;
-                    if (matchedLock && cmd.Contains("sidecar_sdk/register_loader.js") && cmd.Contains("main.mjs")) return true;
+                    if (matchedLock && cmd.Contains("sidecar_sdk/register_loader.js") && (cmd.Contains("boot.mjs") || cmd.Contains("main.mjs"))) return true;
                     return false;
                 }
                 return false;
             }
-            catch
-            {
-                return false;
-            }
+            catch { return false; }
         }
 
         public static string ResolveHostGeminiConfigDir(string pluginDir)
@@ -2460,8 +2429,10 @@ namespace AgyClaudeStyle
         }
         public static bool EnsureNativeDaemonRunning(string pluginDir, int? cdpPort = null, string preferredAgExe = null, Action<string> log = null) {
             if (string.Equals(Environment.GetEnvironmentVariable("AG_PRISM_NO_NATIVE_DAEMON"), "1", StringComparison.Ordinal) || string.IsNullOrEmpty(pluginDir)) return false;
-            string mainMjs = Path.Combine(pluginDir, Path.Combine("sidecars", Path.Combine("daemon", "main.mjs")));
-            if (!File.Exists(mainMjs)) return false;
+            string daemonDir = Path.Combine(pluginDir, Path.Combine("sidecars", "daemon"));
+            string bootMjs = Path.Combine(daemonDir, "boot.mjs"), mainMjs = Path.Combine(daemonDir, "main.mjs");
+            string entryMjs = File.Exists(bootMjs) ? bootMjs : mainMjs;
+            if (!File.Exists(entryMjs)) return false;
             if (IsNativeDaemonAlive(pluginDir)) return true;
             Mutex mtx = null; bool own = false;
             try {
@@ -2474,8 +2445,8 @@ namespace AgyClaudeStyle
                 for (int pass = 0; pass < 2; pass++) {
                     bool eNode = pass == 1 || !nodeOk; string exe = eNode ? agExe : nodeExe;
                     if (string.IsNullOrEmpty(exe) || !File.Exists(exe)) continue;
-                    string args = "\"" + mainMjs + "\" --root \"" + pluginDir.TrimEnd('\\', '/') + "\"" + (cdpPort.HasValue && cdpPort.Value > 0 ? " --port " + cdpPort.Value : "");
-                    var psi = new ProcessStartInfo { FileName = exe, Arguments = args, WorkingDirectory = Path.GetDirectoryName(mainMjs), UseShellExecute = false, CreateNoWindow = true };
+                    string args = "\"" + entryMjs + "\" --root \"" + pluginDir.TrimEnd('\\', '/') + "\"" + (cdpPort.HasValue && cdpPort.Value > 0 ? " --port " + cdpPort.Value : "");
+                    var psi = new ProcessStartInfo { FileName = exe, Arguments = args, WorkingDirectory = Path.GetDirectoryName(entryMjs), UseShellExecute = false, CreateNoWindow = true };
                     if (eNode) psi.EnvironmentVariables["ELECTRON_RUN_AS_NODE"] = "1";
                     Process started = Process.Start(psi); if (started == null) continue;
                     bool exitedEarly = false;
@@ -3042,6 +3013,7 @@ namespace AgyClaudeStyle
                         if (cmd.IndexOf("--type=", StringComparison.OrdinalIgnoreCase) >= 0) continue;
                         if (cmd.IndexOf("--import=", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             cmd.IndexOf("sidecar_sdk", StringComparison.OrdinalIgnoreCase) >= 0 ||
+                            cmd.IndexOf("boot.mjs", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             cmd.IndexOf("main.mjs", StringComparison.OrdinalIgnoreCase) >= 0 ||
                             cmd.IndexOf("watch.js", StringComparison.OrdinalIgnoreCase) >= 0)
                         {

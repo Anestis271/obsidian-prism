@@ -781,6 +781,7 @@ enum CdpHelper {
             let cmd = runPsQuery(pid: pid, format: "command=").trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\\", with: "/").lowercased()
             if cmd.isEmpty { return false }
             if cmd.contains("obsidian-prism") || cmd.contains("antigravity-prism") || cmd.contains("agy-claude-style") ||
+               cmd.contains("sidecars/daemon/boot.mjs") || cmd.contains("daemon/boot.mjs") ||
                cmd.contains("sidecars/daemon/main.mjs") || cmd.contains("daemon/main.mjs") || cmd.contains("watch.js") { return true }
             if !pluginDir.isEmpty {
                 let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").trimmingCharacters(in: CharacterSet(charactersIn: "/")).lowercased()
@@ -796,11 +797,11 @@ enum CdpHelper {
                 let normPlugin = pluginDir.replacingOccurrences(of: "\\", with: "/").lowercased()
                 if !normPlugin.isEmpty && args.contains(normPlugin) { hasPrismOwner = true }
             }
-            let hasDaemonEntry = args.contains("sidecars/daemon/main.mjs") || args.contains("/daemon/main.mjs") || args.contains("/watch.js")
+            let hasDaemonEntry = args.contains("sidecars/daemon/boot.mjs") || args.contains("/daemon/boot.mjs") || args.contains("sidecars/daemon/main.mjs") || args.contains("/daemon/main.mjs") || args.contains("/watch.js")
             let matchedLock = (!pluginDir.isEmpty && readNativeDaemonPid(pluginDir: pluginDir) == pid) ||
                               (readNativeDaemonPid(pluginDir: getDefaultNativePluginDir()) == pid)
             if (hasPrismOwner || matchedLock) && hasDaemonEntry { return true }
-            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && args.contains("main.mjs") { return true }
+            if matchedLock && args.contains("sidecar_sdk/register_loader.js") && (args.contains("boot.mjs") || args.contains("main.mjs")) { return true }
             return false
         }
         return false
@@ -1130,7 +1131,9 @@ enum CdpHelper {
     static func ensureNativeDaemonRunning(pluginDir: String, cdpPort: Int? = nil, preferredApp: String? = nil, log: ((String) -> Void)? = nil) -> Bool {
         if ProcessInfo.processInfo.environment["AG_PRISM_NO_NATIVE_DAEMON"] == "1" || pluginDir.isEmpty { return false }
         if isNativeDaemonAlive(pluginDir: pluginDir) { return true }
-        let daemonEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/main.mjs")
+        let bootEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/boot.mjs")
+        let mainEntry = (pluginDir as NSString).appendingPathComponent("sidecars/daemon/main.mjs")
+        let daemonEntry = FileManager.default.fileExists(atPath: bootEntry) ? bootEntry : mainEntry
         guard FileManager.default.fileExists(atPath: daemonEntry) else { return false }
         let runtime: (executable: String, runAsNode: Bool)? =
             findAntigravityNodeRuntime(preferredApp: preferredApp) ?? findFallbackNodeExecutable().map { ($0, false) }
@@ -1217,6 +1220,7 @@ enum CdpHelper {
                 }
                 if lowerCmd.contains("--type=") ||
                    lowerCmd.contains("sidecar_sdk") ||
+                   lowerCmd.contains("boot.mjs") ||
                    lowerCmd.contains("main.mjs") ||
                    lowerCmd.contains("watch.js") {
                     continue
@@ -1333,7 +1337,9 @@ enum CdpHelper {
     }
 
     private static func isSidecarOrWatcherCommand(_ lowerCmd: String) -> Bool {
-        return lowerCmd.contains("sidecars/daemon/main.mjs") ||
+        return lowerCmd.contains("sidecars/daemon/boot.mjs") ||
+            lowerCmd.contains("/daemon/boot.mjs") ||
+            lowerCmd.contains("sidecars/daemon/main.mjs") ||
             lowerCmd.contains("/daemon/main.mjs") ||
             lowerCmd.contains("sidecar_sdk") ||
             lowerCmd.contains("obsidian-prism-watcher") ||

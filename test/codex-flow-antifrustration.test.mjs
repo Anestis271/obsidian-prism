@@ -758,3 +758,82 @@ test('S3 #523 regression: unlocked sessions and first-frame switch scrollTop=0 n
     ctl.destroy();
   }
 });
+
+test('Wave 4 Slice 4-A: Write->Read reflow eliminated via readScrollSnapshot, one-time .ag-af-side-bar cleanup & detached foldedNodes pruning', () => {
+  const { win, doc } = createMiniDom('/conversations/conv-r1');
+  const conv = doc.createElement('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  conv.setAttribute('data-cascade-id', 'conv-r1');
+  const vp = doc.createElement('div');
+  vp.setAttribute('data-testid', 'autoscroll-viewport');
+  let scrollHeightReads = 0;
+  let innerH = 2000;
+  Object.defineProperty(vp, 'scrollHeight', {
+    get() { scrollHeightReads += 1; return innerH; },
+    set(v) { innerH = v; },
+    configurable: true,
+  });
+  vp.clientHeight = 600;
+  vp.scrollTop = 1400;
+  conv.appendChild(vp);
+  doc.body.appendChild(conv);
+
+  // Stale .ag-af-side-bar present at init is cleaned ONCE at init, NOT queried every tick
+  const staleBar = doc.createElement('div');
+  staleBar.className = 'ag-af-side-bar';
+  doc.body.appendChild(staleBar);
+
+  let sideBarQueries = 0;
+  const origQsa = doc.querySelectorAll.bind(doc);
+  doc.querySelectorAll = (sel) => {
+    if (sel === '.ag-af-side-bar') sideBarQueries += 1;
+    return origQsa(sel);
+  };
+
+  const ctl = antiMod.createAntiFrustrationController({ win, doc, getLang: () => 'zh-CN' });
+  try {
+    assert.equal(doc.querySelector('.ag-af-side-bar'), null, 'Stale .ag-af-side-bar removed at init');
+    assert.equal(sideBarQueries, 1, '.ag-af-side-bar query must run once at init');
+    ctl.sync();
+    ctl.sync();
+    assert.equal(sideBarQueries, 1, 'Repeated sync() ticks must NOT re-query .ag-af-side-bar');
+
+    // readScrollSnapshot() performs reads BEFORE writes; passing snapshot to sync(snap) does ZERO extra scrollHeight reads
+    scrollHeightReads = 0;
+    const snap = ctl.readScrollSnapshot();
+    const readsDuringSnap = scrollHeightReads;
+    assert.ok(readsDuringSnap > 0);
+    ctl.sync(snap);
+    assert.equal(scrollHeightReads, readsDuringSnap, 'sync(snap) must reuse pre-read snapshot without Write->Read forced reflow');
+
+    // foldedNodes prunes detached nodes on syncPermissionCards AND on cascade switch
+    const perm1 = doc.createElement('div');
+    perm1.setAttribute('data-testid', 'inline-permission-card');
+    const long1 = doc.createElement('code');
+    long1.textContent = 'x'.repeat(120);
+    perm1.appendChild(long1);
+    doc.body.appendChild(perm1);
+    ctl.sync();
+    assert.equal(ctl.getDebugState().foldedCount, 1);
+
+    perm1.remove();
+    ctl.sync();
+    assert.equal(ctl.getDebugState().foldedCount, 0, 'syncPermissionCards must prune detached foldedNodes');
+
+    const perm2 = doc.createElement('div');
+    perm2.setAttribute('data-testid', 'inline-permission-card');
+    const long2 = doc.createElement('code');
+    long2.textContent = 'y'.repeat(120);
+    perm2.appendChild(long2);
+    doc.body.appendChild(perm2);
+    ctl.sync();
+    assert.equal(ctl.getDebugState().foldedCount, 1);
+
+    perm2.remove();
+    conv.setAttribute('data-cascade-id', 'conv-r2');
+    ctl.sync();
+    assert.equal(ctl.getDebugState().foldedCount, 0, 'Cascade switch (switchedCid) must prune detached foldedNodes');
+  } finally {
+    ctl.destroy();
+  }
+});

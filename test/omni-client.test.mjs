@@ -2629,3 +2629,69 @@ test('Step 1-C P0 guard: subagent-tab-conversation / side-question-panel with .j
     client.destroy();
   }
 });
+
+test('Wave 4-B: omni-client dynamically binds mousemove only when highlights > 0 and focused/visible', async () => {
+  const env = createFakeDomEnvironment({ enableCssHighlights: true });
+  const { window, document, FakeEvent } = env;
+  let focused = true;
+  document.hidden = false;
+  document.hasFocus = () => focused;
+
+  let mousemoveAdds = 0;
+  let mousemoveRemoves = 0;
+  const origDocAdd = document.addEventListener.bind(document);
+  const origDocRem = document.removeEventListener.bind(document);
+  document.addEventListener = (type, fn, opts) => {
+    if (type === 'mousemove') mousemoveAdds++;
+    return origDocAdd(type, fn, opts);
+  };
+  document.removeEventListener = (type, fn, opts) => {
+    if (type === 'mousemove') mousemoveRemoves++;
+    return origDocRem(type, fn, opts);
+  };
+
+  const resp = document.createElement('div');
+  resp.setAttribute('data-testid', 'agent-response');
+  const p = document.createElement('p');
+  p.textContent = 'No bare links here yet';
+  resp.appendChild(p);
+  document.body.appendChild(resp);
+
+  const client = omniMod.createOmniClient({ window, document });
+  try {
+    client.sync({ omniModule: 'on' }, { baseUrl: 'http://127.0.0.1:46812', token: 'tok_mm' });
+    assert.equal(mousemoveAdds, 0, 'Must NOT bind mousemove when 0 highlights exist');
+
+    // Adding a highlighted URL binds mousemove
+    const urlText = document.createTextNode('Check https://dynamic-bind.example.com/ok now');
+    p.appendChild(urlText);
+    client._scanRoot(resp);
+    assert.equal(mousemoveAdds - mousemoveRemoves, 1, 'Must bind mousemove once highlights > 0');
+
+    // Window blur unbinds mousemove immediately
+    focused = false;
+    window.dispatchEvent(new FakeEvent('blur'));
+    assert.equal(mousemoveAdds - mousemoveRemoves, 0, 'Must unbind mousemove on window blur');
+
+    // Window focus rebinds mousemove
+    focused = true;
+    window.dispatchEvent(new FakeEvent('focus'));
+    assert.equal(mousemoveAdds - mousemoveRemoves, 1, 'Must rebind mousemove on window focus');
+
+    // Document hidden unbinds mousemove; becoming visible rebinds
+    document.hidden = true;
+    document.dispatchEvent(new FakeEvent('visibilitychange'));
+    assert.equal(mousemoveAdds - mousemoveRemoves, 0, 'Must unbind mousemove when document.hidden is true');
+    document.hidden = false;
+    document.dispatchEvent(new FakeEvent('visibilitychange'));
+    assert.equal(mousemoveAdds - mousemoveRemoves, 1, 'Must rebind mousemove when document becomes visible');
+
+    // Removing the highlighted text returns highlight count to 0 -> unbinds mousemove
+    urlText.nodeValue = 'Plain text again';
+    client._scanRoot(resp);
+    assert.equal(mousemoveAdds - mousemoveRemoves, 0, 'Must unbind mousemove when highlight sizes return to 0');
+  } finally {
+    client.destroy();
+  }
+  assert.equal(mousemoveAdds - mousemoveRemoves, 0, 'destroy() must leave 0 leaked mousemove listeners');
+});

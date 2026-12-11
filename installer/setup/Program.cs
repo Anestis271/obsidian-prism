@@ -823,6 +823,8 @@ namespace AgyClaudeStyle.Installer
             if (cmd.Contains("--type=")) return false;
 
             bool matchesExactEntry =
+                MatchesExactCommandPath(cmd, normPlugin + "/sidecars/daemon/boot.mjs") ||
+                MatchesExactCommandPath(cmd, normPlugin + "/daemon/boot.mjs") ||
                 MatchesExactCommandPath(cmd, normPlugin + "/sidecars/daemon/main.mjs") ||
                 MatchesExactCommandPath(cmd, normPlugin + "/daemon/main.mjs") ||
                 MatchesExactCommandPath(cmd, normPlugin + "/watch.js");

@@ -83,7 +83,7 @@ export async function runBroadcastConfigRefresh(orch) {
         const id = spec.id;
         const enabled = isPersistentChannelEnabled(orch, spec, currentCfg);
         let snap = orch.getChannelExpr(id);
-        if (enabled && !snap && id !== 'omni' && id !== 'sidebar' && id !== 'hostI18n') {
+        if (enabled && !snap && (id !== 'omni' || orch.services?.omniServer)) {
           snap = orch.buildChannelExpr(spec, currentCfg);
         }
         const hash = snap ? orch.getChannelExprHash(spec, snap) : '';
@@ -175,7 +175,7 @@ export async function runBroadcastConfigRefresh(orch) {
                   if (hostI18nOffNow && isoPauseRes && isoPauseRes.newlyPaused && !evaluatedFresh && !skippedStale && !entry.session.closed) {
                     await orch.swarmManager.forceMainWorldHostI18nOffRescan(entry);
                   }
-                } else if (hadBefore && !skippedStale && !entry.session.closed) {
+                } else if (!enabled && hadBefore && !skippedStale && !entry.session.closed) {
                   await evalFireAndForgetSafe(entry.session, buildEffectiveCleanupExpr(orch, spec), 0);
                   resetEntryChannelState(entry, spec, false);
                 }
@@ -200,7 +200,7 @@ export async function runBroadcastConfigRefresh(orch) {
                   const evalRes = await evalChannelExpressionSafe(entry.session, snap, 0);
                   await recordPersistentEvalOutcome(orch, entry, spec, evalRes, { chHash: hash, chSig: sig, scriptId: entry[f.scriptField], stage: 'broadcast' });
                 }
-              } else if ((hadBefore || (!isAlwaysOnTrackable(spec) && id !== 'omni' && !orch.isChannelEnabled(spec, currentCfg))) && !skippedStale && !entry.session.closed) {
+              } else if (!enabled && (hadBefore || (!isAlwaysOnTrackable(spec) && id !== 'omni' && !orch.isChannelEnabled(spec, currentCfg))) && !skippedStale && !entry.session.closed) {
                 if (BINDING_MANAGED_SET.has(id)) await removeChannelBinding(orch, entry, id);
                 if (hadBefore) await evalFireAndForgetSafe(entry.session, buildEffectiveCleanupExpr(orch, spec), 0);
                 resetEntryChannelState(entry, spec, false);
@@ -217,7 +217,7 @@ export async function runBroadcastConfigRefresh(orch) {
             await Promise.all(
               channelSnaps.map((cs) => {
                 const f = cs.spec.fields;
-                if (!f.scriptField) return Promise.resolve();
+                if (!f.scriptField || (cs.enabled && !cs.snap)) return Promise.resolve();
                 if (cs.spec.id === 'sidebar') return syncPersistentNewDocScript(entry, Boolean(cs.enabled && cs.snap), cs.snap, 'sidebarScriptId', 'lastSidebarScriptSig', cs.sig);
                 return syncPersistentNewDocScript(entry, Boolean(cs.enabled && cs.snap), cs.snap, f.scriptField, f.scriptSigField, cs.spec.id === 'wallpaper' && cs.hash ? cs.hash : cs.sig);
               })

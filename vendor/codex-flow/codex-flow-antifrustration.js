@@ -334,18 +334,33 @@
       lastTop = top; lastScrollH = sh; lastDist = dist; hasScrollSample = true;
     }
 
-    function syncScrollGuard() {
+    function pruneFoldedNodes() {
+      for (const nd of foldedNodes) if (!nd || nd.isConnected === false) foldedNodes.delete(nd);
+    }
+
+    function readScrollSnapshot() {
+      if (dead || !doc) return null;
+      const vp = doc.querySelector?.('[data-testid="autoscroll-viewport"]') || null;
+      if (!vp) return { vp: null, cid: '', sh: 0, top: 0, dist: 0 };
+      return { vp, cid: resolveCascadeId(win, doc), sh: Number(vp.scrollHeight) || 0, top: Number(vp.scrollTop) || 0, dist: distFromBottom(vp) };
+    }
+
+    function syncScrollGuard(snap) {
       if (dead || !doc) return;
-      const vp = doc.querySelector?.('[data-testid="autoscroll-viewport"]');
+      const hasSnap = Boolean(snap && typeof snap === 'object');
+      const vp = hasSnap ? snap.vp : doc.querySelector?.('[data-testid="autoscroll-viewport"]');
       if (!vp) { unbindViewport(); hasNewOutput = false; updateNewOutputDot(); return; }
-      const cid = resolveCascadeId(win, doc);
+      const cid = (hasSnap && snap.vp === vp && snap.cid) ? snap.cid : resolveCascadeId(win, doc);
       const switchedCid = cid !== curCid;
+      const top = hasSnap && snap.vp === vp ? snap.top : (Number(vp.scrollTop) || 0);
+      const sh = hasSnap && snap.vp === vp ? snap.sh : (Number(vp.scrollHeight) || 0);
+      const dist = hasSnap && snap.vp === vp ? snap.dist : distFromBottom(vp);
       if (curVp !== vp) {
         unbindViewport();
         curVp = vp;
-        lastTop = Number(vp.scrollTop) || 0;
-        lastScrollH = Number(vp.scrollHeight) || 0;
-        lastDist = distFromBottom(vp);
+        lastTop = top;
+        lastScrollH = sh;
+        lastDist = dist;
         pendingTopShiftH = 0;
         hasScrollSample = false;
         if (isFn(vp.addEventListener)) {
@@ -364,6 +379,7 @@
         lastSwitchAt = nowFn();
         userScrollUpTs = -1e12;
         hasScrollSample = false;
+        pruneFoldedNodes();
         if (restoreRaf) { try { win?.cancelAnimationFrame?.(restoreRaf); } catch {} restoreRaf = 0; }
         const saved = lru.get(cid);
         if (saved && saved.locked === true && Number(saved.scrollTop) > 0) {
@@ -388,17 +404,15 @@
           else applySaved();
         } else {
           if (saved) lru.delete(cid);
-          locked = false; hasNewOutput = false; lockedTop = Number(vp.scrollTop) || 0; lastTop = lockedTop;
-          lastScrollH = Number(vp.scrollHeight) || 0; lastDist = distFromBottom(vp); pendingTopShiftH = 0;
+          locked = false; hasNewOutput = false; lockedTop = top; lastTop = lockedTop;
+          lastScrollH = sh; lastDist = dist; pendingTopShiftH = 0;
           updateNewOutputDot();
         }
       } else {
-        const sh = Number(vp.scrollHeight) || 0;
-        const top = Number(vp.scrollTop) || 0;
-        const dist = distFromBottom(vp);
         if (locked && sh > lastScrollH + 8) {
           if (top > lockedTop + 24 && consumeTopPrependShift(sh, top, dist)) return;
-          if (!isActiveStreaming() && dist > SCROLL_UNLOCK_DIST_PX) {
+          const streaming = hasSnap && typeof snap.streaming === 'boolean' ? snap.streaming : isActiveStreaming();
+          if (!streaming && dist > SCROLL_UNLOCK_DIST_PX) {
             pendingTopShiftH = (nowFn() - pendingTopShiftTs < 800 ? pendingTopShiftH : 0) + (sh - lastScrollH);
             pendingTopShiftTs = nowFn();
           } else {
@@ -481,6 +495,7 @@
 
     function syncPermissionCards() {
       if (dead || !doc?.querySelectorAll) return;
+      pruneFoldedNodes();
       const cards = doc.querySelectorAll(PERM_CARD_SEL);
       for (let i = 0; i < cards.length; i++) {
         const card = cards[i];
@@ -503,7 +518,6 @@
     // #266: Pending-approval amber badge on matching subagent tab across all [data-side-panel-strip] instances (side-bar retired)
     function syncSidePanels() {
       if (dead || !doc?.querySelectorAll) return;
-      doc.querySelectorAll?.('.ag-af-side-bar')?.forEach?.((n) => { try { n.remove(); } catch {} });
 
       // Pending-approval amber badge on matching subagent tab across all [data-side-panel-strip] instances
       const strips = doc.querySelectorAll?.('[data-side-panel-strip]') || [];
@@ -588,9 +602,9 @@
       origNotification = null; wrappedNotification = null;
     }
 
-    function sync() {
+    function sync(snap) {
       if (dead) return;
-      ensureStyle(); syncScrollGuard(); syncQueuedRecall(); syncPermissionCards(); syncSidePanels();
+      ensureStyle(); syncScrollGuard(snap); syncQueuedRecall(); syncPermissionCards(); syncSidePanels();
     }
 
     function destroy() {
@@ -612,10 +626,11 @@
       styleEl = null;
     }
 
+    try { doc?.querySelectorAll?.('.ag-af-side-bar')?.forEach?.((n) => { try { n.remove(); } catch {} }); } catch {}
     installAlertCooldown(); sync();
     return {
-      sync, destroy,
-      getDebugState: () => ({ destroyed: dead, locked, hasNewOutput, curCid, lruSize: lru.size, suppressedChimes, suppressedNotifies, styleMounted: Boolean(doc?.getElementById?.(STYLE_ID)) }),
+      sync, readScrollSnapshot, destroy,
+      getDebugState: () => ({ destroyed: dead, locked, hasNewOutput, curCid, lruSize: lru.size, foldedCount: foldedNodes.size, suppressedChimes, suppressedNotifies, styleMounted: Boolean(doc?.getElementById?.(STYLE_ID)) }),
     };
   }
 

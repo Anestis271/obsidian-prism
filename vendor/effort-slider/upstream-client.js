@@ -1448,7 +1448,7 @@ if (prev.row && prev.previousStyle) SKS.forEach((k) => { prev.row.style[k] = pre
 onC(null);
 };
 var scan = () => {
-if (findAntigravityPanel(d) || findAntigravityTrigger(d)) return;
+if (findAntigravityPanel(d) || findAntigravityTrigger(d)) { if (cur) detach(); if (obs) { obs.disconnect(); obs = null; } return; }
 var row = findInferenceRow(d);
 if (!row) { if (cur) detach(); return; }
 if (cur && cur.row === row && cur.container && row.contains(cur.container)) return;
@@ -1464,7 +1464,14 @@ onC(cur);
 };
 scan();
 var MO = o.MutationObserver || w?.MutationObserver || (typeof MutationObserver === "function" ? MutationObserver : null);
-if (_isF(MO)) { obs = new MO(scan); obs.observe(d.body, { childList: true, subtree: true }); }
+if (_isF(MO) && !(findAntigravityPanel(d) || findAntigravityTrigger(d))) {
+  var skipNoise = '[data-testid="autoscroll-viewport"],.toast-viewport,[data-testid="sidebar-split"]>div:first-child,aside,[data-hover-card-popup]';
+  obs = new MO((recs) => {
+    if (Array.isArray(recs) && recs.length && !recs.some((r) => { var t = r?.target, el = t && (t.nodeType === 1 ? t : t.parentElement); return !el?.closest || !el.closest(skipNoise); })) return;
+    scan();
+  });
+  obs.observe(d.body, { childList: true, subtree: true });
+}
 return { stop: () => { obs?.disconnect(); obs = null; detach(); }, rescan: scan, getCurrent: () => cur };
 }
 var EFFORT_MEMORY_KEY = "ag.prism.effortMemory.v1", _EFF_V = Object.create(null);
@@ -2150,11 +2157,18 @@ doc.addEventListener?.("click",onMC,true);
 }
 scan();
 var MO=opts.MutationObserver||win?.MutationObserver||(typeof MutationObserver==="function"?MutationObserver:null);
+var bP=()=>{};
 if(_isF(MO)){
-var cS=_AG_TRIG_SEL+","+_S_MP+',[role="menu"]',nS='[data-testid="autoscroll-viewport"],.toast-viewport,[data-testid="sidebar-split"]>div:first-child,aside,[data-hover-card-popup]';
+var cS=_AG_TRIG_SEL+","+_S_MP+',[role="menu"]',nS='[data-testid="autoscroll-viewport"],.toast-viewport,[data-testid="sidebar-split"]>div:first-child,aside,[data-hover-card-popup]',srSel='[data-testid="composer"],.surface-composer-card,[data-ag-cs-conv-seat="1"],form';
 var oCfg={childList:true,subtree:true,characterData:false,attributes:true,attributeFilter:["aria-expanded","data-state","hidden","data-selected","disabled","aria-disabled","data-disabled"]};
-var oP=null,oS=new Set(),sR=trackedTrigger?.closest?.('[data-testid="composer"],.surface-composer-card,[data-ag-cs-conv-seat="1"],form')||doc.querySelector?.('.surface-composer-card');
-var bP=()=>{if(sR&&activePanel&&activePanel!==oP&&!sR.contains?.(activePanel)){oP=activePanel;try{observer.observe(activePanel,oCfg);}catch{}}_MS?.observeMultiSeats?.(doc,observer,oCfg,sR,oS,_mainTrigs);};
+var findSr=()=>trackedTrigger?.closest?.(srSel)||doc.querySelector?.('.surface-composer-card')||findAntigravityTrigger(doc)?.closest?.(srSel)||null;
+var oP=null,oS=new Set(),sR=findSr(),bodyFb=false;
+bP=()=>{
+if(!observer)return;
+if(bodyFb){var nxSr=findSr();if(nxSr&&nxSr.isConnected!==false){sR=nxSr;bodyFb=false;oP=null;oS.clear();try{observer.disconnect();}catch{}observer.observe(sR,oCfg);observer.observe(doc.body,{childList:true,subtree:false});}}
+if(sR&&activePanel&&activePanel!==oP&&!sR.contains?.(activePanel)){oP=activePanel;try{observer.observe(activePanel,oCfg);}catch{}}
+_MS?.observeMultiSeats?.(doc,observer,oCfg,sR,oS,_mainTrigs);
+};
 observer=new MO((recs)=>{
 if(_intMut)return;
 if(Array.isArray(recs)&&recs.length){
@@ -2164,7 +2178,7 @@ if(!recs.some((r)=>{var t=r?.target,el=t&&(t.nodeType===1?t:t.parentElement);ret
 scan();bP();
 });
 if(sR&&sR.isConnected!==false){observer.observe(sR,oCfg);observer.observe(doc.body,{childList:true,subtree:false});bP();}
-else observer.observe(doc.body,oCfg);
+else{bodyFb=true;observer.observe(doc.body,oCfg);}
 }
 return{
 stop:()=>{
@@ -2172,7 +2186,7 @@ observer?.disconnect();observer=null;oS?.clear?.();doc.removeEventListener?.("po
 trackedTrigger=trackedPane=_ovrTrig=_mntTrig=null;if(_lastTrigStateByDoc)_lastTrigStateByDoc.delete(doc);
 if(memOnly){if(onMC)doc.removeEventListener?.("click",onMC,true);lk=null;_clrSibs(doc);}else{_unmntSec();_clrAgDom(doc);}
 },
-rescan:scan,
+rescan:()=>{scan();bP();},
 setRememberEffort:(on)=>{
 var nx=on!==false;if(nx===rememberEffort)return;rememberEffort=nx;
 if(nx){var ld=_loadEffMem(win);ld.models.forEach((v,k)=>{if(!_effMap.has(k))_effMap.set(k,v);});ld.orch.forEach((v,k)=>{if(!_orchEffMap.has(k))_orchEffMap.set(k,v);});}

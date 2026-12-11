@@ -20,6 +20,33 @@ function createInlineEnv() {
   const winListeners = new Map();
 
   const enhance = (el) => {
+    const ownListeners = new Map();
+    el.addEventListener = (ev, fn) => {
+      if (!ownListeners.has(ev)) ownListeners.set(ev, []);
+      ownListeners.get(ev).push(fn);
+    };
+    el.removeEventListener = (ev, fn) => {
+      const list = ownListeners.get(ev);
+      if (list) ownListeners.set(ev, list.filter((f) => f !== fn));
+    };
+    el.dispatchEvent = (ev) => {
+      const event = { target: el, preventDefault() {}, stopPropagation() {}, ...ev };
+      const bubbles = event.type === 'mouseover' || event.type === 'mouseout' || Boolean(event.bubbles);
+      for (let cur = el; cur; cur = bubbles ? cur.parentElement : null) {
+        const list = cur._ownListeners?.get(event.type) || [];
+        for (const fn of [...list]) fn(event);
+      }
+    };
+    el.click = () => {
+      for (const fn of [...(ownListeners.get('click') || [])]) fn({ target: el, preventDefault() {}, stopPropagation() {} });
+    };
+    el._ownListeners = ownListeners;
+    if (!el.contains) {
+      el.contains = (other) => {
+        for (let cur = other; cur; cur = cur.parentElement) if (cur === el) return true;
+        return false;
+      };
+    }
     if (!el.insertBefore) {
       el.insertBefore = (node, ref) => {
         if (!ref) return el.appendChild(node);
@@ -150,11 +177,13 @@ test('Step 1-B React-safe settled vs streaming tail, <p>/<li> mounting, CSS-only
   assert.ok(tailPill.style.getPropertyValue('--ag-cf-mini-thumb').includes('http://127.0.0.1'));
   assert.equal(tailPill.children.length, 0);
 
-  // 160ms Hover Intent popover on streaming tail pill
-  tailPill.dispatchEvent({ type: 'mouseenter' });
+  // 160ms Hover Intent popover on streaming tail pill via single delegated mouseover/mouseout (0 per-pill mouseenter listeners!)
+  assert.equal(tailPill._ownListeners.get('mouseenter')?.length || 0, 0, 'must NOT bind per-pill mouseenter listener');
+  assert.equal(tailPill._ownListeners.get('mouseleave')?.length || 0, 0, 'must NOT bind per-pill mouseleave listener');
+  tailPill.dispatchEvent({ type: 'mouseover' });
   await new Promise((r) => setTimeout(r, 200));
   assert.ok(doc.querySelector('.ag-cf-hover-pop'), 'hover popover must open in portal after 160ms');
-  tailPill.dispatchEvent({ type: 'mouseleave' });
+  tailPill.dispatchEvent({ type: 'mouseout', relatedTarget: doc.body });
   await new Promise((r) => setTimeout(r, 150));
   assert.equal(doc.querySelector('.ag-cf-hover-pop'), null);
 
@@ -174,6 +203,69 @@ test('Step 1-B React-safe settled vs streaming tail, <p>/<li> mounting, CSS-only
   client.destroy();
   assert.equal(doc.querySelectorAll('[data-ag-cf-inline="1"]').length, 0);
   assert.equal(tailPill.getAttribute('data-ag-cf-mini'), null);
+  assert.equal(doc.body._ownListeners.get('mouseover')?.length || 0, 0, 'destroy must clean delegated mouseover listener');
+  assert.equal(doc.body._ownListeners.get('mouseout')?.length || 0, 0, 'destroy must clean delegated mouseout listener');
+});
+
+test('Wave 4 Slice 4-A: non-streaming fromEnd=1 hits settledTurns/stM cache & streaming turn shares preScanned candidates (0 duplicate gallery scan)', async () => {
+  const { doc, win, makeEl } = createInlineEnv();
+  doc.documentElement.setAttribute('data-ag-cs-lang', 'zh-CN');
+  const conv = makeEl('div');
+  conv.setAttribute('data-testid', 'conversation-view');
+  doc.body.appendChild(conv);
+
+  const mkTurn = (idx, running = false) => {
+    const t = makeEl('div');
+    t.setAttribute('data-testid', 'conversation-turn');
+    if (running) t.setAttribute('data-ag-turn-running', '1');
+    const md = makeEl('div');
+    md.setAttribute('data-markdown-root', '');
+    const p = makeEl('p');
+    const b = makeEl('button');
+    b.className = 'inline-pill';
+    b.setAttribute('data-uri', `file:///C:/ws/shared_${idx}.png`);
+    p.appendChild(b);
+    md.appendChild(p);
+    t.appendChild(md);
+    conv.appendChild(t);
+    return t;
+  };
+
+  const t1 = mkTurn(1, false); // fromEnd = 1 (non-streaming -> cached!)
+  const t2 = mkTurn(2, true);  // fromEnd = 0 (active streaming)
+  const stepProc = makeEl('div');
+  stepProc.setAttribute('data-testid', 'view-file-step');
+  stepProc.setAttribute('data-uri', 'file:///C:/ws/stream_proc.png');
+  t2.appendChild(stepProc);
+
+  let t1QsaCalls = 0;
+  const origT1Qsa = t1.querySelectorAll.bind(t1);
+  t1.querySelectorAll = (sel) => { t1QsaCalls += 1; return origT1Qsa(sel); };
+
+  let t2QsaCalls = 0;
+  const origT2Qsa = t2.querySelectorAll.bind(t2);
+  t2.querySelectorAll = (sel) => { t2QsaCalls += 1; return origT2Qsa(sel); };
+
+  const gal = galleryMod.createCodexFlowGallery({ win, doc });
+  const inl = inlineMod.createCodexFlowInline({ win, doc, gallery: gal });
+  try {
+    const pre1 = new Map();
+    const ex1 = inl.syncTurns([t1, t2], { activeTurnEl: t2, preScannedMap: pre1 });
+    assert.ok(pre1.has(t2) && pre1.get(t2).some((c) => c.path.includes('stream_proc.png')));
+    const t2AfterInline = t2QsaCalls;
+    gal.syncTurns([t1, t2], { excludeMap: ex1, preScannedMap: pre1, processOnly: true, activeTurnEl: t2 });
+    assert.equal(t2QsaCalls, t2AfterInline, 'gallery must reuse preScannedMap on streaming turn without re-scanning t2 DOM');
+
+    // Second tick: non-streaming fromEnd=1 turn t1 must hit settledTurns & stM cache (0 querySelectorAll calls on t1!)
+    const t1BeforeTick2 = t1QsaCalls;
+    const pre2 = new Map();
+    const ex2 = inl.syncTurns([t1, t2], { activeTurnEl: t2, preScannedMap: pre2 });
+    gal.syncTurns([t1, t2], { excludeMap: ex2, preScannedMap: pre2, processOnly: true, activeTurnEl: t2 });
+    assert.equal(t1QsaCalls, t1BeforeTick2, 'non-streaming fromEnd=1 turn must stay cached in settledTurns & stM');
+  } finally {
+    inl.destroy();
+    gal.destroy();
+  }
 });
 
 test('Step 1-B Grid layouts (1/2/3/4+N), cross-paragraph dedup, process footer exclusion, 3-turn collapse & IO offload', async () => {

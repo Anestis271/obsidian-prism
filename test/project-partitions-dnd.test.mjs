@@ -625,3 +625,64 @@ test('S1 native Projects collapse: data-collapsed="true" or aria-expanded="false
   assert.equal(syncCalls >= 0, true);
   dnd.e();
 });
+
+test('Wave 4-B: vRootRo caches measured height for 0-offsetHeight syncVirtualCanvasShift, and uncached fallback reads BEFORE writing rootEl.style.top', () => {
+  const { doc, win } = createMiniDom();
+  const roInstances = [];
+  win.ResizeObserver = class SpyRO {
+    constructor(cb) { this.cb = cb; this.targets = []; roInstances.push(this); }
+    observe(t) { this.targets.push(t); }
+    disconnect() { this.disconnected = true; }
+  };
+
+  const listEl = doc.createElement('div');
+  listEl.setAttribute('data-testid', 'conversation-list-sidebar');
+  const canvas = doc.createElement('div');
+  canvas.style.setProperty = function (k, v) { this[k] = String(v); };
+  canvas.style.removeProperty = function (k) { delete this[k]; };
+
+  const projHdrWrap = doc.createElement('div');
+  projHdrWrap.setAttribute('data-sidebar-section-drop-id', 'main-section-header');
+  projHdrWrap.setAttribute('style', 'transform: translateY(37px)');
+  projHdrWrap.offsetHeight = 23;
+  canvas.appendChild(projHdrWrap);
+  listEl.appendChild(canvas);
+  doc.body.appendChild(listEl);
+
+  const rootEl = doc.createElement('div');
+  rootEl.className = 'ag-prism-partitions-root';
+  const ops = [];
+  let topVal = '';
+  let offsetReads = 0;
+  Object.defineProperty(rootEl, 'offsetHeight', {
+    get() { offsetReads++; ops.push('read:offsetHeight'); return 96; },
+    configurable: true,
+  });
+  Object.defineProperty(rootEl.style, 'top', {
+    get() { return topVal; },
+    set(v) { topVal = v; ops.push('write:style.top'); },
+    configurable: true,
+  });
+
+  const dnd = dndMod.attach(win, doc, () => 'en', () => ({ partitions: [{ id: 'p1', name: 'Work' }], expandedProjects: {} }), () => [], (x) => x, () => {}, () => {}, () => {}, () => {});
+  try {
+    dnd.m(listEl, rootEl);
+    const firstRead = ops.indexOf('read:offsetHeight');
+    const firstTopWrite = ops.indexOf('write:style.top');
+    assert.ok(firstRead >= 0 && firstTopWrite > firstRead, `Uncached fallback must read offsetHeight BEFORE setting rootEl.style.top: ${JSON.stringify(ops)}`);
+    assert.equal(roInstances.length, 1);
+
+    // Fire ResizeObserver with borderBoxSize -> caches height 124 and subsequent syncs perform 0 offsetHeight reads
+    const readsBeforeRo = offsetReads;
+    roInstances[0].cb([{ borderBoxSize: [{ blockSize: 124 }], contentRect: { height: 120 } }]);
+    assert.equal(canvas.style['--ag-pp-shift-y'], '128px');
+    assert.equal(offsetReads, readsBeforeRo, 'ResizeObserver callback must reuse cached borderBoxSize with 0 offsetHeight reads');
+
+    // Subsequent syncVirtualCanvasShift calls also perform 0 offsetHeight reads
+    dnd.m(listEl, rootEl);
+    assert.equal(offsetReads, readsBeforeRo, 'Subsequent syncVirtualCanvasShift must reuse cached height with 0 offsetHeight reads');
+    assert.equal(canvas.style['--ag-pp-shift-y'], '128px');
+  } finally {
+    dnd.e();
+  }
+});
