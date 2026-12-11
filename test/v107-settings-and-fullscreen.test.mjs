@@ -530,7 +530,8 @@ test('#5 legacy aliases normalize claude->warm & dual->crab, #7b thoughtView omi
 });
 
 test('#7a smoothCaret=false dynamically unbinds all 9 document caret listeners with 0 callbacks and rebinds cleanly on toggle', () => {
-  const CARET_EVENTS = ['keyup', 'mouseup', 'input', 'selectionchange', 'focusin', 'focusout', 'scroll', 'compositionupdate', 'compositionend'];
+  const PURE_CARET_EVENTS = ['keyup', 'mouseup', 'input', 'selectionchange', 'focusin', 'focusout', 'compositionupdate', 'compositionend'];
+  const ALL_CARET_EVENTS = [...PURE_CARET_EVENTS, 'scroll'];
   let caretQueueCalls = 0;
   let caretTeardownCalls = 0;
 
@@ -558,31 +559,36 @@ test('#7a smoothCaret=false dynamically unbinds all 9 document caret listeners w
   assert.equal(ctx.docListeners.get('click')?.size || 0, 0);
   assert.equal(ctx.docListeners.get('mousedown')?.size || 0, 0);
 
-  // Boot with smoothCaret=false -> 0 caret listeners bound
-  for (const ev of CARET_EVENTS) {
+  // Boot with smoothCaret=false -> 0 pure caret listeners bound; scroll has only 1 passive onDocScrollPin listener
+  for (const ev of PURE_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 0, `Event "${ev}" must have 0 listeners when smoothCaret=false at boot`);
+  }
+  assert.equal(ctx.docListeners.get('scroll')?.size || 0, 1, 'Event "scroll" keeps 1 passive onDocScrollPin listener at boot');
+  for (const ev of ALL_CARET_EVENTS) {
     ctx.dispatchDoc(ev, {});
   }
   assert.equal(caretQueueCalls, 0, 'Dispatching all 9 caret events while smoothCaret=false must trigger 0 callbacks');
 
-  // Toggle smoothCaret=true -> all 9 caret listeners bind
+  // Toggle smoothCaret=true -> all 8 pure caret listeners bind (1) and scroll rises to 2 (onDocScrollPin + onDocCaretEvent)
   ctx.api.saveSettingsBatch({ smoothCaret: true });
-  for (const ev of CARET_EVENTS) {
+  for (const ev of PURE_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 1, `Event "${ev}" must bind 1 listener when smoothCaret=true`);
   }
+  assert.equal(ctx.docListeners.get('scroll')?.size || 0, 2, 'Event "scroll" must bind caret listener (1 -> 2) when smoothCaret=true');
 
-  // Toggle smoothCaret=false -> all 9 caret listeners unbind & teardown runs
+  // Toggle smoothCaret=false -> pure caret listeners unbind to 0, scroll returns to 1 & teardown runs
   const tdBefore = caretTeardownCalls;
   ctx.api.saveSettingsBatch({ smoothCaret: false });
-  for (const ev of CARET_EVENTS) {
+  for (const ev of PURE_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 0, `Event "${ev}" must unbind when smoothCaret switches to false`);
   }
+  assert.equal(ctx.docListeners.get('scroll')?.size || 0, 1, 'Event "scroll" must drop caret listener back to 1 when smoothCaret switches to false');
   assert.ok(caretTeardownCalls > tdBefore, 'Disabling smoothCaret must invoke smoothCaretCtl.teardown()');
 
-  // Toggle back on, then destroy -> symmetric cleanup to 0
+  // Toggle back on, then destroy -> symmetric cleanup to 0 for all 9 events including onDocScrollPin
   ctx.api.saveSettingsBatch({ smoothCaret: true });
   ctx.api.destroy();
-  for (const ev of CARET_EVENTS) {
+  for (const ev of ALL_CARET_EVENTS) {
     assert.equal(ctx.docListeners.get(ev)?.size || 0, 0, `Event "${ev}" must be cleaned on destroy()`);
   }
 });

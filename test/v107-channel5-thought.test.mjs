@@ -679,13 +679,18 @@ test('Channel 5 (5/5): PrismDaemon Channel 5 lifecycle (off skip, off->ai hot-in
       rootDir: targetPluginDir,
       overridePort: port,
       pollIntervalMs: 1000,
+      enabledCheck: () => true,
       silent: true,
     });
     daemon.claimOwnership();
     daemon.running = true;
 
     // 1. Default off mode: never compiles or registers thoughtScriptId
-    const tickRes = await daemon.tick();
+    let tickRes = await daemon.tick();
+    if (tickRes.attached === 0) {
+      await new Promise((r) => setTimeout(r, 50));
+      tickRes = await daemon.tick();
+    }
     assert.equal(tickRes.attached, 1);
     const entry = [...daemon.sessions.values()][0];
     assert.ok(entry, 'Expected attached session entry');

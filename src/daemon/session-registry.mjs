@@ -256,7 +256,7 @@ export class SessionRegistry {
 
   async _attachTargetInner(target, wsUrl) {
     const cdp = this._deps.getCdp();
-    const session = await cdp.CdpSession.connect(wsUrl, 3500);
+    const session = await cdp.CdpSession.connect(wsUrl, 5000);
     const entry = ensureEntryFsm(
       initRegistryChannelEntryFields(
         {

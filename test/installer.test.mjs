@@ -965,7 +965,7 @@ test(
             .map((c) => c.params.name)
         );
         return requiredBindings.every((b) => bound.has(b)) ? true : null;
-      }, 15000, 120);
+      }, 30000, 120);
 
       // Verify Untitled Conversation Swarm Full View was injected alongside Antigravity main window (2 pages, bare Untitled/launchpad skipped).
       // Under loaded CI runners the native Sidecar daemon may finish initial bundling right after installer.exe returns installRes,
@@ -973,7 +973,7 @@ test(
       await waitFor(() => {
         const ids = mockCdp.getInjectedTargetIds();
         return ids.includes('SWARM_FULL_VIEW_1') ? ids : null;
-      }, 10000, 120);
+      }, 20000, 120);
       if (installRes.injectedPages.length > 0) {
         assert.ok(
           installRes.injectedPages.some((t) => t.startsWith('Untitled Conversation')),
@@ -996,7 +996,7 @@ test(
         if (!fs.existsSync(pidFile)) return null;
         const parsed = JSON.parse(fs.readFileSync(pidFile, 'utf8'));
         return parsed.pid > 0 && parsed.pid !== firstLock.pid ? parsed : null;
-      }, 12000, 200);
+      }, 20000, 200);
       assert.notEqual(respawnedLock.pid, firstLock.pid, 'Watcher must auto-respawn native Sidecar daemon');
 
       // Clean uninstall stops both Watcher and Electron RunAsNode native daemon

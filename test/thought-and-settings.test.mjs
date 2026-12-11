@@ -831,7 +831,8 @@ test('schema.cjs + settings-panel export sanitization regression for ext-beta4 s
   assert.equal(DEFAULT_CONFIG.codeFontCustom, '');
   assert.equal(DEFAULT_CONFIG.periodicModelPicker, 'standard');
 
-  // 2. buildSanitizedConfigExport keeps valid settings, defaults version '1.0.9', and strips secret/internal keys
+  // 2. buildSanitizedConfigExport keeps valid settings, defaults version to package.json#version, and strips secret/internal keys
+  const pkgVersion = require('../package.json').version;
   const mockSk = 'sk' + '-LIVEKEY123';
   const exportedValid = buildSanitizedConfigExport(
     {
@@ -850,7 +851,7 @@ test('schema.cjs + settings-panel export sanitization regression for ext-beta4 s
     { stylePreset: 'concise', profiles: [{ id: 'p1', apiKey: mockSk }] }
   );
   assert.equal(exportedValid.schema, 'obsidian-prism-config-v1');
-  assert.equal(exportedValid.version, '1.0.9');
+  assert.equal(exportedValid.version, pkgVersion);
   assert.equal(exportedValid.settings.telemetryQuotaMode, 'both');
   assert.equal(exportedValid.settings.projectPartitions, 'on');
   assert.equal(exportedValid.settings.performanceMode, 'quality');

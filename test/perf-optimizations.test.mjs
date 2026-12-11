@@ -980,39 +980,79 @@ test('perf guard 16: smooth-caret avoids sel.isCollapsed forced layout, prism-ri
   assert.ok(uiSrc.includes("'data-hover-card-popup'"), 'ui-runtime must short-circuit hover cards in classifyDirtySubtree');
 });
 
-test('perf guard 17: pulse-dashboard keep-alive agent & includeMessages:false, bounded daemon RAM budgets, and lazy sidebar/telemetry release', async () => {
-  const http = await import('node:http');
+test('perf guard 17: pulse-dashboard strict renderer-proxy transport (no bare http.Agent), includeMessages:false, zero RetrieveUserQuotaSummary, bounded daemon RAM budgets, and lazy sidebar/telemetry release', async () => {
   const { AntigravityClient } = await import('../vendor/pulse-dashboard/sidecars/panel/client.mjs');
   const { PrismDaemon } = await import('../sidecars/daemon/main.mjs');
 
-  // 1) client.mjs must never disable HTTP pooling via agent:false and must default includeMessages:false
+  // 1) client.mjs must prohibit bare node:http / HttpAgent, route exclusively via rendererRpc with includeMessages:false, and fail closed without rendererRpc
   const clientSrc = fs.readFileSync(path.join(ROOT, 'vendor/pulse-dashboard/sidecars/panel/client.mjs'), 'utf8');
-  assert.equal(/agent:\s*false/.test(clientSrc), false, 'client.mjs must reuse keep-alive HttpAgent instead of agent:false');
+  assert.equal(/(?:from|import)\s*\(?\s*['"]node:https?['"]|\bHttpAgent\b|agent:\s*false/.test(clientSrc), false, 'client.mjs must abolish bare node:http / HttpAgent surface');
+  assert.ok(clientSrc.includes('includeMessages: false'), 'client.mjs _fetchMetadataOnly must default includeMessages: false');
 
-  let receivedBody = null;
-  let receivedConn = '';
-  const srv = http.createServer((req, res) => {
-    receivedConn = String(req.headers.connection || '');
-    const chunks = [];
-    req.on('data', (c) => chunks.push(c));
-    req.on('end', () => {
-      receivedBody = JSON.parse(Buffer.concat(chunks).toString('utf8'));
-      res.writeHead(200, { 'Content-Type': 'application/json' });
-      res.end(JSON.stringify({ generatorMetadata: [] }));
-    });
-  });
-  await new Promise((r) => srv.listen(0, '127.0.0.1', r));
-  const client = new AntigravityClient();
+  const cid = '11111111-1111-1111-1111-111111111111';
+  const clientNoRpc = new AntigravityClient();
   try {
-    const port = srv.address().port;
-    assert.equal(client.agent?.keepAlive, true, 'AntigravityClient must use a keepAlive HttpAgent');
-    client.discover = async () => ({ port, csrf: 'test-csrf', pid: 1 });
-    await client.call('GetCascadeTrajectoryGeneratorMetadata', { cascadeId: '11111111-1111-1111-1111-111111111111', generatorMetadataOffset: 0 });
-    assert.equal(receivedBody.includeMessages, false, 'GetCascadeTrajectoryGeneratorMetadata must default includeMessages:false');
-    assert.equal(receivedConn.toLowerCase(), 'keep-alive', 'RPC request must use HTTP keep-alive');
+    assert.equal(clientNoRpc.agent, undefined, 'AntigravityClient must not expose a bare node:http Agent');
+    await assert.rejects(
+      () => clientNoRpc.call('GetAllCascadeTrajectories', {}),
+      /当前版本未提供可用的本地检测凭据/,
+      'client.call without rendererRpc must fail closed instead of falling back to Node HTTP'
+    );
+    await assert.rejects(
+      () => clientNoRpc.reader.summary(cid),
+      /当前版本未提供可用的本地检测凭据/,
+      'reader.summary without rendererRpc must fail closed instead of falling back to Node HTTP'
+    );
+  } finally {
+    clientNoRpc.dispose();
+  }
+
+  const rpcCalls = [];
+  const client = new AntigravityClient({
+    rendererRpc: async (method, body) => {
+      rpcCalls.push({ method, body });
+      if (method === 'Probe') return { available: true };
+      if (method === 'GetAllCascadeTrajectories') {
+        return { trajectorySummaries: { [cid]: { stepCount: 1, status: 'IDLE' } } };
+      }
+      if (method === 'GetCascadeTrajectory') {
+        return {
+          status: 'IDLE',
+          numTotalSteps: 1,
+          numTotalGeneratorMetadata: 1,
+          trajectory: { steps: [{}], generatorMetadata: [{ stepIndices: [0] }] },
+        };
+      }
+      return {};
+    },
+  });
+  try {
+    assert.equal(client.agent, undefined, 'AntigravityClient with rendererRpc must still have client.agent === undefined');
+    await assert.rejects(
+      () => client.call('RetrieveUserQuotaSummary', {}),
+      /RetrieveUserQuotaSummary_removed/,
+      'RetrieveUserQuotaSummary must be physically blocked'
+    );
+    const forwardedCalls = [];
+    const origCall = client.call.bind(client);
+    client.call = async (method, body, retry) => {
+      forwardedCalls.push({ method, body });
+      return origCall(method, body, retry);
+    };
+    const metaPack = await client._fetchMetadataOnly(cid);
+    assert.equal(metaPack.numTotalGeneratorMetadata, 1);
+    const gmCall = forwardedCalls.find((c) => c.method === 'GetCascadeTrajectoryGeneratorMetadata');
+    assert.ok(gmCall, '_fetchMetadataOnly must request GetCascadeTrajectoryGeneratorMetadata');
+    assert.equal(gmCall.body?.includeMessages, false, 'GetCascadeTrajectoryGeneratorMetadata must send includeMessages: false');
+
+    const sum = await client.reader.summary(cid);
+    assert.equal(sum.stepCount, 1);
+    assert.ok(rpcCalls.some((c) => c.method === 'Probe'), 'discovery must route through rendererRpc Probe');
+    assert.ok(rpcCalls.some((c) => c.method === 'GetCascadeTrajectory'), 'trajectory metadata must route through rendererRpc');
+    assert.ok(rpcCalls.some((c) => c.method === 'GetAllCascadeTrajectories'), 'summary lookup must route through rendererRpc');
+    assert.equal(rpcCalls.some((c) => c.method === 'RetrieveUserQuotaSummary'), false, 'rendererRpc must receive zero RetrieveUserQuotaSummary calls');
   } finally {
     client.dispose();
-    await new Promise((r) => srv.close(r));
   }
 
   // 2) Verify tightened RAM / polling budgets across pulse-dashboard & thought-translator

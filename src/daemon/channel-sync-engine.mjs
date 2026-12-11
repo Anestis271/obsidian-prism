@@ -314,7 +314,7 @@ export async function applyAllChannelsToEntry(orch, entry) {
     const sidebarDocument = entry.sidebarDocument;
     const [, mainRes] = await Promise.all([
       replaceEntryNewDocScript(entry, 'scriptId', orch.injectExpr),
-      entry.session.evaluate(orch.injectExpr),
+      entry.session.evaluate(orch.injectExpr, false, 8000),
     ]);
     orch.sessionRegistry.markSidebarHostVerified(entry, sidebarDocument, mainRes?.status === 'ok');
     const ch1Outcome = recordEntryCh1Outcome(entry, mainRes, sidebarDocument);

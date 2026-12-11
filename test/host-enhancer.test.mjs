@@ -818,7 +818,7 @@ test('style.css covers all 6 Wave-2 config hooks, eliminates double borders & en
     '.ag-cs-code-fold-btn',
     'data-ag-cs-code-folded="1"',
     '.agy-md-table.md-table-frame',
-    ':not([data-testid="entity-pill"])',
+    ':not([data-testid="entity-pill"],.inline-pill,[data-testid="resource-link"],.ag-prism-thought-file-pill)',
     '[data-testid="running-items-panel"]',
     '[data-testid="background-task-command"]',
     '[data-testid="subagent-node"]',
@@ -1691,7 +1691,7 @@ test('D13: inline diff escapes narrow 255px inner block to full-width 754px step
     const bqBaseRule = css.split('\n').find((l) => l.includes(':is(blockquote,.markdown-alert){')) || '';
     const bqRule = css.split('\n').find((l) => l.includes('& blockquote{')) || '';
     assert.ok(
-      /border:(?:none|0)\s*!important/.test(bqBaseRule + bqRule) && bqRule.includes('transparent 98%') && bqRule.includes('box-shadow:0 0 4px'),
+      /border:(?:none|0)\s*!important/.test(bqBaseRule + bqRule) && /(?:transparent|#0000)\s+98%/.test(bqRule) && bqRule.includes('box-shadow:0 0 4px'),
       'Blockquote must use calm flat wash with gentle right fade (98%) and subtle left glow'
     );
     assert.equal(bqRule.includes('radial-gradient'), false, 'Blockquote must not have harsh radial spotlight on multi-line expanded blocks');
@@ -1798,7 +1798,7 @@ test('Wave D18.5 / D19: [data-sash-handle] stays transparent at rest, nested scr
   assert.match(fixedScrollRule, /width:9px\s*!important;/, 'Floating vertical sub-scrollbar hitbox must narrow from 12px to 9px');
   assert.match(
     fixedScrollRule,
-    /:not\(:hover\):not\(\[data-hovered="true"\]\):not\(\[data-dragging="true"\]\):not\(\[data-expanded="true"\]\) \[data-testid="overlay-scrollbar-thumb"\]\{width:3\.5px\s*!important;opacity:\.38\s*!important;?\}/,
+    /:not\(:hover,\[data-hovered="true"\],\[data-dragging="true"\],\[data-expanded="true"\]\) \[data-testid="overlay-scrollbar-thumb"\]\{width:3\.5px\s*!important;opacity:\.38\s*!important;?\}/,
     'Floating sub-scrollbar thumb must shrink to 3.5px / 0.38 filament when pointer is not interacting with track'
   );
   assert.match(
@@ -1999,7 +1999,7 @@ test('Wave D20: ui-runtime mounts bottom prism-reflect on interaction-takeover-c
   const artifactFacetLine =
     css.split('\n').find((l) => l.includes(':is([data-testid="artifact-card"],[data-testid="bubble-artifact-card"],.artifact-card')) || '';
   assert.ok(
-    /background-color:var\(--_k0\)\s*!important/.test(artifactFacetLine) &&
+    /background(?:-color)?:var\(--_k0\)\s*!important/.test(artifactFacetLine) &&
       /border:1px solid var\(--_kb\)\s*!important/.test(artifactFacetLine) &&
       /box-shadow:var\(--_ks2\)\s*!important/.test(artifactFacetLine),
     'Artifact cards must adopt smoked-obsidian facet tokens (--_k0 / --_kb / --_ks2)'
@@ -2017,14 +2017,14 @@ test('Wave D20: ui-runtime mounts bottom prism-reflect on interaction-takeover-c
     css.split('\n').find((l) => l.includes('[data-testid="artifact-card"]>div.mt-1{')) || '';
   assert.ok(
     artifactFooterDividerLine.includes('&::before{') &&
-      artifactFooterDividerLine.includes('linear-gradient(90deg,transparent,var(--_kd) 12%,var(--_kd) 88%,transparent)'),
+      /linear-gradient\(90deg,(?:transparent|#0000),var\(--_kd\) 12%,var\(--_kd\) 88%,(?:transparent|#0000)\)/.test(artifactFooterDividerLine),
     'Artifact card action footer div.mt-1 must render an inset fade hairline divider'
   );
 
   // 3) .proceed-button raised graphite keycap (--_k2, zero plastic primary-16% tint) & ghost secondary buttons
   const proceedLine = css.split('\n').find((l) => l.startsWith('& .proceed-button{')) || '';
   assert.ok(
-    /background-color:var\(--_k2\)\s*!important/.test(proceedLine) && /border-radius:8px\s*!important/.test(proceedLine),
+    /background(?:-color)?:var\(--_k2\)\s*!important/.test(proceedLine) && /border-radius:8px\s*!important/.test(proceedLine),
     '.proceed-button must use raised graphite keycap token var(--_k2)'
   );
   assert.equal(
