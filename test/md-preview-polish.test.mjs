@@ -490,7 +490,11 @@ test('M5 extractMarkdown DOM->MD serializer: headings, inline marks, code fences
   const td1 = doc.createElement('td'); td1.textContent = 'Width';
   const td2 = doc.createElement('td'); td2.textContent = '56rem';
   tr2.appendChild(td1); tr2.appendChild(td2);
-  tbl.appendChild(tr1); tbl.appendChild(tr2);
+  const tr3 = doc.createElement('tr');
+  const td3 = doc.createElement('td'); td3.textContent = 'Esc\\';
+  const td4 = doc.createElement('td'); td4.textContent = 'a|b';
+  tr3.appendChild(td3); tr3.appendChild(td4);
+  tbl.appendChild(tr1); tbl.appendChild(tr2); tbl.appendChild(tr3);
 
   const gutterBtn = doc.createElement('button');
   gutterBtn.setAttribute('data-testid', 'gutter-comment-button');
@@ -509,7 +513,7 @@ test('M5 extractMarkdown DOM->MD serializer: headings, inline marks, code fences
   assert.ok(out.includes('- [ ] Polish dark checkboxes'));
   assert.ok(out.includes('```js\nconst x = 1;\n```'));
   assert.ok(out.includes('> Keep it minimal.'));
-  assert.ok(out.includes('| Key | Val |\n| --- | --- |\n| Width | 56rem |'));
+  assert.ok(out.includes('| Key | Val |\n| --- | --- |\n| Width | 56rem |\n| Esc\\\\ | a\\|b |'));
   assert.equal(out.includes('+'), false, 'must skip gutter-comment-button and owned UI');
 
   ctl.destroy();

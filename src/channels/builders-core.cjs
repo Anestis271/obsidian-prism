@@ -243,8 +243,8 @@ ${CHANNEL_OMNI_SIDEBAR_HOST_GUARD}
       const kStr = keys.join(',');
       const lang = targetLang && dict[targetLang] ? targetLang : 'en';
       const langVals = keys.map((k) => dict[lang][k]);
-      const langJson = JSON.stringify([kStr, langVals]);
-      const ptExpr = packTextJsExpr(langJson) || langJson;
+      const langJson = serializeJsonForEval([kStr, langVals]);
+      const ptExpr = packTextJsExpr(langJson) || serializeJsonForEval(langJson);
       const b91Expr = packDeflateBase91Expr(langJson, { lzThreshold: 1, sharedGlobal: false });
       const packed = b91Expr && Buffer.byteLength(b91Expr, 'utf8') < Buffer.byteLength(ptExpr, 'utf8') ? b91Expr : ptExpr;
       return `window.__agPrismSidebarI18n=(()=>{const[k,v]=JSON.parse(${packed});return{l:${serializeJsonForEval(lang)},k,v};})();`;

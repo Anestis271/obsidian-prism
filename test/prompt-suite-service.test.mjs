@@ -1437,6 +1437,10 @@ test('Ch11 P0 shouldSilenceByAssistantTail, systemPrompt role isolation, strict 
     false,
     'S2 tradeoff statement without choice/confirm question must not silence'
   );
+  assert.equal(shouldSilenceByAssistantTail('收到，没问题！'), true, 'multi-pleasantry separator match');
+  const redosStart = Date.now();
+  assert.equal(shouldSilenceByAssistantTail('np' + '好的'.repeat(5000) + '!x'), false, 'linear-time non-ReDoS rejection');
+  assert.ok(Date.now() - redosStart < 100, 'pleasantry check must stay linear-time without catastrophic backtracking');
 
   const capturedRequests = [];
   let replyBody = JSON.stringify({ choices: [{ message: { content: 'NOTHING' } }] });

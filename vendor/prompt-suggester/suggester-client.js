@@ -184,14 +184,25 @@ function getCfSum(viewEl, maxChars = 240) {
  }
  return out;
 }
-const SG_PLEASANTRY_RE = /^(?:(?:收到|好的?|好[的呀啊]+|明白|没问题|不客气|不用谢|祝好|很高兴能帮到你|ok|okay|done|sure|got it|np|no problem|you(?:'re| are) welcome|happy to help|glad to help|let me know if you need anything else)[!！。.,，\s]*)+(?:(?:有需要|如果有|如果还有|有任何|随时|再叫|再找|再告诉我|不客气|祝|欢迎随时|请随时|需要其他帮助|为你)[^。\n]{0,48}[！!。.\s]*)?$/i;
+const SG_PLEASANTRY_HEAD_RE = /^(?:收到|好[的呀啊]*|明白|没问题|不客气|不用谢|祝好|很高兴能帮到你|ok(?:ay)?|done|sure|got it|np|no problem|you(?:'re| are) welcome|(?:happy|glad) to help|let me know if you need anything else)[!！。.,，\s]*/i;
+const SG_PLEASANTRY_TAIL_RE = /^(?:有需要|如果有|如果还有|有任何|随时|再叫|再找|再告诉我|不客气|祝|欢迎随时|请随时|需要其他帮助|为你)[^。\n]{0,48}(?:。[！!。\s]*)?$/i;
+function isPleasantrySilence(clean) {
+ let rest = clean, hits = 0;
+ while (rest) {
+  const m = SG_PLEASANTRY_HEAD_RE.exec(rest);
+  if (!m || !m[0]) break;
+  hits += 1;
+  rest = rest.slice(m[0].length);
+ }
+ return hits > 0 && (!rest || SG_PLEASANTRY_TAIL_RE.test(rest));
+}
 const SG_LOG_REQ_RE = /(?:(?:请|麻烦|先)?把[^\n。！？!?]{0,40}(?:报错|错误|日志|截图|堆栈|控制台|复现步骤|上下文|output|log|error|screenshot|stack\s*trace)[^\n。！？!?]{0,24}(?:发我|发给我|贴出来|贴一下|发一下|提供|附上|给我|paste|share|send|provide)|(?:贴一下|发一下|发我|提供一下|附上)[^\n。！？!?]{0,24}(?:报错|错误|日志|截图|堆栈|控制台|复现步骤)|(?:paste|share|send|provide|attach)\s+(?:(?:the|your|a)\s+)?(?:(?:full|complete|raw|exact|entire)\s+)?(?:error|logs?|stack|console|screenshot|repro))/i;
 const SG_CHOICE_TAIL_RE = /(?:确认后我(?:再|就)?(?:继续|开工|修改|开始)|等待你的?确认|please\s+confirm|let\s+me\s+know\s+which)/i;
 const SG_CHOICE_Q_RE = /(?:方案\s*[AB]|选哪|倾向哪|还是方案|确认|是否要我|是否需要我|which\s+(?:option|approach|one)|option\s*[ab]\b|should\s+i\s+(?:proceed|go\s+ahead|apply)|want\s+me\s+to|shall\s+i)/i;
 const SG_COLLOQUIAL_RE = /(?:(?:要|需要|要不要|需不需要)(?:我|帮你|顺手)[^\n。！？!?]{0,36}[?？吗]|(?:可以|好|行)吗[?？]?|would\s+you\s+like\s+me\s+to\b[^\n?!.]{0,40}[?]?)\s*$/i;
 function isTailSilent(text) {
  const clean = String(text || '').replace(/\s+/g, ' ').trim();
- if (clean.length < 6 || SG_PLEASANTRY_RE.test(clean)) return true;
+ if (clean.length < 6 || isPleasantrySilence(clean)) return true;
  const tail = clean.split(/(?<=[。！？!?])|\.\s+/).map((s) => s.trim()).filter(Boolean).slice(-2).join(' ');
  return SG_LOG_REQ_RE.test(tail) || SG_CHOICE_TAIL_RE.test(tail) || SG_COLLOQUIAL_RE.test(tail) || (/[?？]\s*$/.test(tail) && SG_CHOICE_Q_RE.test(tail));
 }

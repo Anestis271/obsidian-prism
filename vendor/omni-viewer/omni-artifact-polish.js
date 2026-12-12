@@ -143,7 +143,7 @@
 
   function serTable(tbl) {
     const valid = qsa(tbl, 'tr')
-      .map((tr) => arr(tr.children).filter((c) => /^(TH|TD)$/.test(tagOf(c))).map((c) => serInline(c).replace(/\r?\n/g, ' ').replace(/\|/g, '\\|').trim()))
+      .map((tr) => arr(tr.children).filter((c) => /^(TH|TD)$/.test(tagOf(c))).map((c) => serInline(c).replace(/\r?\n/g, ' ').replace(/[\\|]/g, '\\$&').trim()))
       .filter((r) => r.length > 0);
     if (!valid.length) return '';
     const cols = Math.max(...valid.map((r) => r.length));

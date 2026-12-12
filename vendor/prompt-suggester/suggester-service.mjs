@@ -29,7 +29,18 @@ const LANG_RULES = [
 const SYCO_RE = /^(?:(?:太厉害了|太棒了|太好了|太强了|非常好|非常棒|很棒|好棒|真棒|牛啊|完美|好的|明白|收到|谢谢(?:你)?|非常感谢|辛苦了|Awesome|Great(?:\s+job|\s+work)?|Nice(?:\s+work)?|Looks\s+good|Perfect|Amazing|Got\s+it|Okay|Thanks(?:\s+a\s+lot)?|Thank\s+you|素晴らしい|すごい|完璧です|了解です|わかりました|ありがとう(?:ございます)?)[!！,，。.\s]+)+/i;
 const PLACEHOLDER_RE = /\[[^\]\n]{1,24}(?:数据|结果|输出|日志|内容|路径|代码|data|result|output|log|path|here)[^\]\n]*\]/i;
 const SELF_VOICE_RE = /^(?:我(?:先|去|先去|现在去|去打开|去看看|去看下|去试下|去试试|自己去)|让我(?:先)?(?:去|自己去)|(?:let\s+me|i\s+will|i'll)\s+go\s+(?:check|look|test|try|open)\b|(?:(?:把|请把|麻烦把|贴一下|发一下|提供一下).{0,24}(?:报错|错误日志|控制台|截图|日志|堆栈)[^\n，。！？!?]{0,8}(?:贴出来|发给我|发我|看看|发一下)|(?:报错信息|错误日志)贴出来看看|please\s+(?:paste|share|send|provide|attach)\s+(?:(?:the|your|a)\s+)?(?:(?:full|complete|raw|exact|entire)\s+)?(?:error|logs?|stack|screenshot|console|repro)))/i;
-const PLEASANTRY_SILENCE_RE = /^(?:(?:收到|好的?|好[的呀啊]+|明白|没问题|不客气|不用谢|祝好|很高兴能帮到你|ok|okay|done|sure|got it|np|no problem|you(?:'re| are) welcome|happy to help|glad to help|let me know if you need anything else)[!！。.,，\s]*)+(?:(?:有需要|如果有|如果还有|有任何|随时|再叫|再找|再告诉我|不客气|祝|欢迎随时|请随时|需要其他帮助|为你)[^。\n]{0,48}[！!。.\s]*)?$/i;
+const PLEASANTRY_HEAD_RE = /^(?:收到|好[的呀啊]*|明白|没问题|不客气|不用谢|祝好|很高兴能帮到你|ok(?:ay)?|done|sure|got it|np|no problem|you(?:'re| are) welcome|(?:happy|glad) to help|let me know if you need anything else)[!！。.,，\s]*/i;
+const PLEASANTRY_TAIL_RE = /^(?:有需要|如果有|如果还有|有任何|随时|再叫|再找|再告诉我|不客气|祝|欢迎随时|请随时|需要其他帮助|为你)[^。\n]{0,48}(?:。[！!。\s]*)?$/i;
+function isPleasantrySilence(clean) {
+  let rest = clean, hits = 0;
+  while (rest) {
+    const m = PLEASANTRY_HEAD_RE.exec(rest);
+    if (!m || !m[0]) break;
+    hits += 1;
+    rest = rest.slice(m[0].length);
+  }
+  return hits > 0 && (!rest || PLEASANTRY_TAIL_RE.test(rest));
+}
 const LOG_REQUEST_SILENCE_RE = /(?:(?:请|麻烦|先)?把[^\n。！？!?]{0,40}(?:报错|错误|日志|截图|堆栈|控制台|复现步骤|上下文|output|log|error|screenshot|stack\s*trace)[^\n。！？!?]{0,24}(?:发我|发给我|贴出来|贴一下|发一下|提供|附上|给我|paste|share|send|provide)|(?:贴一下|发一下|发我|提供一下|附上)[^\n。！？!?]{0,24}(?:报错|错误|日志|截图|堆栈|控制台|复现步骤)|(?:paste|share|send|provide|attach)\s+(?:(?:the|your|a)\s+)?(?:(?:full|complete|raw|exact|entire)\s+)?(?:error|logs?|stack|console|screenshot|repro))/i;
 const CHOICE_TAIL_SILENCE_RE = /(?:确认后我(?:再|就)?(?:继续|开工|修改|开始)|等待你的?确认|please\s+confirm|let\s+me\s+know\s+which)/i;
 const CHOICE_QUESTION_SILENCE_RE = /(?:方案\s*[AB]|选哪|倾向哪|还是方案|确认|是否要我|是否需要我|which\s+(?:option|approach|one)|option\s*[ab]\b|should\s+i\s+(?:proceed|go\s+ahead|apply)|want\s+me\s+to|shall\s+i)/i;
@@ -37,7 +48,7 @@ const COLLOQUIAL_CONFIRM_RE = /(?:(?:要|需要|要不要|需不需要)(?:我|�
 
 export function shouldSilenceByAssistantTail(text = '') {
   const clean = String(text || '').replace(/\s+/g, ' ').trim();
-  if (clean.length < 6 || PLEASANTRY_SILENCE_RE.test(clean)) return true;
+  if (clean.length < 6 || isPleasantrySilence(clean)) return true;
   const tail = clean.split(/(?<=[。！？!?])|\.\s+/).map((s) => s.trim()).filter(Boolean).slice(-2).join(' ');
   if (LOG_REQUEST_SILENCE_RE.test(tail) || CHOICE_TAIL_SILENCE_RE.test(tail) || COLLOQUIAL_CONFIRM_RE.test(tail)) return true;
   return /[?？]\s*$/.test(tail) && CHOICE_QUESTION_SILENCE_RE.test(tail);

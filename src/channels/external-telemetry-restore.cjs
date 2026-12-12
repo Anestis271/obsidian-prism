@@ -19,6 +19,24 @@ const HIDDEN_STYLE_PROPS = Object.freeze([
   'overflow',
 ]);
 
+const SAFE_JS_REF_RE = /^[A-Za-z_$][A-Za-z0-9_$.]*$/;
+
+function assertSafeJsRef(name, fallback = '') {
+  const s = String(name || '');
+  if (!s) return fallback;
+  if (!SAFE_JS_REF_RE.test(s)) {
+    throw new Error(`Invalid JS identifier reference: ${s}`);
+  }
+  return s;
+}
+
+function serializeJsonForEval(val) {
+  const raw = JSON.stringify(val === undefined ? null : val);
+  return String(raw).replace(/[<>/\u2028\u2029]/g, (ch) =>
+    `\\u${ch.charCodeAt(0).toString(16).padStart(4, '0')}`
+  );
+}
+
 function buildExternalPulseShadowCleanupSnippet({
   docRef = 'document',
   queryAllFn = '',
@@ -26,21 +44,23 @@ function buildExternalPulseShadowCleanupSnippet({
   fallbackSelector = '[data-ag-prism-fallback="1"]',
   wrapTry = false,
 } = {}) {
+  const safeDocRef = assertSafeJsRef(docRef, 'document');
+  const safeQueryAllFn = assertSafeJsRef(queryAllFn, '');
   const hostSel = includePrismHostAttrs ? PRISM_PULSE_HOST_SEL : EXTERNAL_PULSE_BAR_SEL;
   const hostBody = includePrismHostAttrs
     ? `if(host?.id!=='ag-pulse-status-bar'&&host?.getAttribute?.('data-ag-pulse-bar')!=='true'){host?.removeAttribute?.('data-t');host?.removeAttribute?.('data-wide')}`
     : '';
-  if (queryAllFn) {
+  if (safeQueryAllFn) {
     const fbStmt = fallbackSelector
-      ? `for(const node of ${queryAllFn}(${docRef},${JSON.stringify(fallbackSelector)}))node.remove();`
+      ? `for(const node of ${safeQueryAllFn}(${safeDocRef},${serializeJsonForEval(fallbackSelector)}))node.remove();`
       : '';
-    const inner = `${fbStmt}for(const host of ${queryAllFn}(${docRef},${JSON.stringify(hostSel)})){${hostBody}const shadowRoot=host.shadowRoot;for(const node of ${queryAllFn}(shadowRoot,${JSON.stringify(PULSE_SHADOW_STYLE_SEL)}))node.remove();for(const node of ${queryAllFn}(shadowRoot,${JSON.stringify(PULSE_SHADOW_MF_SEL)})){node.removeAttribute?.('data-pv-mf');if(node.hidden)node.hidden=!1}}`;
+    const inner = `${fbStmt}for(const host of ${safeQueryAllFn}(${safeDocRef},${serializeJsonForEval(hostSel)})){${hostBody}const shadowRoot=host.shadowRoot;for(const node of ${safeQueryAllFn}(shadowRoot,${serializeJsonForEval(PULSE_SHADOW_STYLE_SEL)}))node.remove();for(const node of ${safeQueryAllFn}(shadowRoot,${serializeJsonForEval(PULSE_SHADOW_MF_SEL)})){node.removeAttribute?.('data-pv-mf');if(node.hidden)node.hidden=!1}}`;
     return wrapTry ? `try{${inner}}catch{}` : inner;
   }
-  const shadowClean = `${hostBody}host?.shadowRoot?.querySelectorAll?.(${JSON.stringify(PULSE_SHADOW_STYLE_SEL)})?.forEach?.((n)=>n.remove());host?.shadowRoot?.querySelectorAll?.(${JSON.stringify(PULSE_SHADOW_MF_SEL)})?.forEach?.((n)=>{n.removeAttribute?.('data-pv-mf');if(n.hidden)n.hidden=false});`;
-  const hostLoop = `${docRef}.querySelectorAll?.(${JSON.stringify(hostSel)})?.forEach?.((host)=>{${shadowClean}});`;
+  const shadowClean = `${hostBody}host?.shadowRoot?.querySelectorAll?.(${serializeJsonForEval(PULSE_SHADOW_STYLE_SEL)})?.forEach?.((n)=>n.remove());host?.shadowRoot?.querySelectorAll?.(${serializeJsonForEval(PULSE_SHADOW_MF_SEL)})?.forEach?.((n)=>{n.removeAttribute?.('data-pv-mf');if(n.hidden)n.hidden=false});`;
+  const hostLoop = `${safeDocRef}.querySelectorAll?.(${serializeJsonForEval(hostSel)})?.forEach?.((host)=>{${shadowClean}});`;
   const fbLoop = fallbackSelector
-    ? `${docRef}.querySelectorAll?.(${JSON.stringify(fallbackSelector)})?.forEach?.((n)=>n.remove());`
+    ? `${safeDocRef}.querySelectorAll?.(${serializeJsonForEval(fallbackSelector)})?.forEach?.((n)=>n.remove());`
     : '';
   const body = includePrismHostAttrs
     ? `${wrapTry ? `try{${hostLoop}}catch{}` : hostLoop}${wrapTry ? `try{${fbLoop}}catch{}` : fbLoop}`
@@ -55,9 +75,11 @@ function buildHiddenExternalRestoreSnippet({
   camelFallback = true,
   wrapTry = false,
 } = {}) {
-  const propsExpr = hiddenPropsVar || JSON.stringify(HIDDEN_STYLE_PROPS);
-  if (!camelFallback && queryAllFn) {
-    const inner = `for(const extBar of ${queryAllFn}(${docRef},${JSON.stringify(HIDDEN_EXT_SEL)})){extBar.removeAttribute('data-ag-prism-hidden');const styleObj=extBar.style,origPrefix='data-ag-prism-orig-',origStyleJson=extBar.getAttribute?.(origPrefix+'st'),origDisplay=extBar.getAttribute?.('data-ag-prism-orig-disp'),origPosition=extBar.getAttribute?.(origPrefix+'pos');if(styleObj){for(const prop of ${propsExpr})styleObj.removeProperty?.(prop);let restoredFromJson=0;if(origStyleJson)try{for(const[prop,val,pri]of JSON.parse(origStyleJson))if(prop){restoredFromJson=1;styleObj.setProperty?.(prop,val??'',pri||'')}}catch{}if(!restoredFromJson){origDisplay&&styleObj.setProperty?.('display',origDisplay,'');origPosition&&styleObj.setProperty?.('position',origPosition,'')}}for(const suffix of['st','disp','pos'])extBar.removeAttribute?.(origPrefix+suffix)}`;
+  const safeDocRef = assertSafeJsRef(docRef, 'document');
+  const safeQueryAllFn = assertSafeJsRef(queryAllFn, '');
+  const propsExpr = hiddenPropsVar ? assertSafeJsRef(hiddenPropsVar) : serializeJsonForEval(HIDDEN_STYLE_PROPS);
+  if (!camelFallback && safeQueryAllFn) {
+    const inner = `for(const extBar of ${safeQueryAllFn}(${safeDocRef},${serializeJsonForEval(HIDDEN_EXT_SEL)})){extBar.removeAttribute('data-ag-prism-hidden');const styleObj=extBar.style,origPrefix='data-ag-prism-orig-',origStyleJson=extBar.getAttribute?.(origPrefix+'st'),origDisplay=extBar.getAttribute?.('data-ag-prism-orig-disp'),origPosition=extBar.getAttribute?.(origPrefix+'pos');if(styleObj){for(const prop of ${propsExpr})styleObj.removeProperty?.(prop);let restoredFromJson=0;if(origStyleJson)try{for(const[prop,val,pri]of JSON.parse(origStyleJson))if(prop){restoredFromJson=1;styleObj.setProperty?.(prop,val??'',pri||'')}}catch{}if(!restoredFromJson){origDisplay&&styleObj.setProperty?.('display',origDisplay,'');origPosition&&styleObj.setProperty?.('position',origPosition,'')}}for(const suffix of['st','disp','pos'])extBar.removeAttribute?.(origPrefix+suffix)}`;
     return wrapTry ? `try{${inner}}catch{}` : inner;
   }
   const camelClear = camelFallback
@@ -69,7 +91,7 @@ function buildHiddenExternalRestoreSnippet({
   const camelOd = camelFallback ? `else st.display=od` : '';
   const camelOp = camelFallback ? `else st.position=op` : '';
   const body = `el.removeAttribute('data-ag-prism-hidden');const os=el.getAttribute?.('data-ag-prism-orig-st'),od=el.getAttribute?.('data-ag-prism-orig-disp'),op=el.getAttribute?.('data-ag-prism-orig-pos'),st=el.style;if(st){if(typeof st.removeProperty==='function'){${propsExpr}.forEach((p)=>st.removeProperty(p))}${camelClear}let restored=false;if(os){try{const arr=JSON.parse(os);if(Array.isArray(arr)){restored=true;arr.forEach((item)=>{if(!Array.isArray(item)||!item[0])return;const p=String(item[0]),v=String(item[1]??''),pri=String(item[2]||'');if(typeof st.setProperty==='function')st.setProperty(p,v,pri);${camelSet}})}}catch{}}if(!restored){if(od){if(typeof st.setProperty==='function')st.setProperty('display',od,'');${camelOd}}if(op){if(typeof st.setProperty==='function')st.setProperty('position',op,'');${camelOp}}}}if(os!==null&&os!==undefined)el.removeAttribute?.('data-ag-prism-orig-st');if(od!==null&&od!==undefined)el.removeAttribute?.('data-ag-prism-orig-disp');if(op!==null&&op!==undefined)el.removeAttribute?.('data-ag-prism-orig-pos');`;
-  const loop = `${docRef}.querySelectorAll?.(${JSON.stringify(HIDDEN_EXT_SEL)})?.forEach?.((el)=>{${body}});`;
+  const loop = `${safeDocRef}.querySelectorAll?.(${serializeJsonForEval(HIDDEN_EXT_SEL)})?.forEach?.((el)=>{${body}});`;
   return wrapTry ? `try{${loop}}catch{}` : loop;
 }
 
