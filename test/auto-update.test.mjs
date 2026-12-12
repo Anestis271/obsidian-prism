@@ -1498,6 +1498,7 @@ test('#398: _failedAutoTags uses cooldown recovery, scheduled check logs errors,
     clearTimeout: noopTimers.clearTimeout,
     setInterval: () => 1,
     clearInterval: () => {},
+    performance: { now: () => Date.now() },
     __agPrismRepoCall: () => {},
     console,
   };

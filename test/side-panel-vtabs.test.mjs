@@ -1556,7 +1556,7 @@ test('Ch18 Item 3 — Collapsed active non-pinned hover-to-reveal native close +
   await sleepMs(200);
   assert.equal(tab3Obj.tab.hasAttribute('data-ag-vtabs-close-ready'), false, 'Cascade switch must reset 350ms cooldown');
 
-  await sleepMs(260);
+  await sleepMs(330);
   assert.equal(tab3Obj.tab.getAttribute('data-ag-vtabs-close-ready'), '1', 'After >= 350ms elapsed, active tab gets close-ready="1"');
   tab3Obj.closeBtn.click();
   assert.deepEqual(closed, ['doc-1', 'doc-3']);
