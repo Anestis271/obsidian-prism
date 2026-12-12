@@ -95,9 +95,7 @@
     '.ag-cs-hs-fill{position:absolute;inset:0 auto 0 0;border-radius:999px;transform-origin:0 50%;background:linear-gradient(90deg,var(--ag-cs-accent),color-mix(in srgb,var(--ag-cs-accent) 72%,#FFF))}' +
     '.ag-cs-hs-pool[data-quota-kind="gemini"] .ag-cs-hs-fill{background:linear-gradient(90deg,#3B82F6,#60A5FA)}' +
     '.ag-cs-hs-pool[data-quota-kind="claude"] .ag-cs-hs-fill{background:linear-gradient(90deg,#D97757,#F29674)}' +
-    '.ag-cs-hs-pool[data-quota-kind="gemini-argon"] .ag-cs-hs-fill{background:linear-gradient(90deg,#7C6BF5,#A78BFA)}' +
     '.ag-cs-hs-pool[data-quota-kind="other"] .ag-cs-hs-fill{background:linear-gradient(90deg,#14B8A6,#2DD4BF)}' +
-    ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)) .ag-cs-hs-pool[data-quota-kind="gemini-argon"] .ag-cs-hs-fill{background:linear-gradient(90deg,#6366F1,#8B5CF6)}' +
     ':where(html[data-ag-cs-theme="light"],html>body:is(.theme-light,.light-theme,.light)){' +
     '& .ag-cs-hs-pool:hover{box-shadow:inset 0 1px 0 #FFFFFFF5,0 2px 6px -2px #0F172A14}' +
     '& .ag-cs-hs-pace[data-pace="tight"]{color:#B45309;border-color:#D977064D}' +

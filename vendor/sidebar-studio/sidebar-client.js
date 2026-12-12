@@ -93,11 +93,10 @@
     ':host([data-ag-chat-minimal="1"]) .pv-qt{margin-top:4px!important;padding-top:8px!important;border-top:1px solid var(--ag-chat-pulse-bd,rgba(255,255,255,.08))!important}',
   ].join('');
 
-  // 可用的 5 款 Gemini 对话模型（简洁日常说明）
+  // 可用的 4 款 Gemini 对话模型（简洁日常说明）
   const DEFAULT_GEMINI_MODELS = [
     { id: 'Gemini 4 Neon', descKey: 'modelDescNeon', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
     { id: 'Gemini 4 Carbon', descKey: 'modelDescCarbon', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'High' },
-    { id: 'Gemini 4 Argon', descKey: 'modelDescArgon', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'High' },
     { id: 'Gemini 4 Hydrogen', descKey: 'modelDescHydrogen', efforts: ['Low', 'Medium', 'High', 'XHigh'], defaultEffort: 'High' },
     { id: 'Gemini 3.8 Flash', descKey: 'modelDescFlash', efforts: ['Low', 'Medium', 'High'], defaultEffort: 'Medium' },
   ];

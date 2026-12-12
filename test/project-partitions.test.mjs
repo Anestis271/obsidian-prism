@@ -1840,3 +1840,64 @@ test('Ch17 projectPartitions: folderless projects (e.g. default-cli-project) mat
     globalThis.document = origD;
   }
 });
+
+test('v2.40.0 hover-reveal migration removes stale orphan add-partition button and passes through native onPinClick', () => {
+  const dom = createPartitionsMiniDom({
+    projects: [{ id: 'p-1', name: 'Repo One', uri: 'file:///repo-one' }],
+  });
+  const origW = globalThis.window;
+  const origD = globalThis.document;
+  globalThis.window = dom.win;
+  globalThis.document = dom.doc;
+  let ctrl = null;
+  try {
+    // 1) Simulate pre-hydration outer span holding native add-project button, then renderPartitions inserts btn #1
+    const outerBar = dom.doc.createElement('span');
+    const nativeAddBtn = dom.doc.createElement('button');
+    nativeAddBtn.setAttribute('data-testid', 'sidebar-add-project-button');
+    outerBar.appendChild(nativeAddBtn);
+    dom.projectsHeader.appendChild(outerBar);
+
+    let pinCalls = 0;
+    const moreBtn = dom.nativeProjectRows[0].querySelector('button[aria-haspopup="menu"]');
+    moreBtn.__reactFiber$test.return.memoizedProps.onPinClick = () => { pinCalls += 1; };
+    moreBtn.__reactFiber$test.return.memoizedProps.isPinned = false;
+
+    ctrl = partitionsFactory.createProjectPartitionsController({
+      win: dom.win,
+      doc: dom.doc,
+      config: { projectPartitions: 'on', language: 'zh-CN' },
+    });
+    ctrl.renderPartitions();
+    assert.equal(dom.sidebar.querySelectorAll('.ag-prism-part-add-btn').length, 1);
+    assert.equal(dom.sidebar.querySelector('.ag-prism-part-add-btn').parentElement, outerBar);
+
+    // 2) Simulate Antigravity 2.40.0 sidebarRedesign hydration: React moves nativeAddBtn into inner section-hover-reveal,
+    // leaving prism's previous .ag-prism-part-add-btn orphaned inside outerBar
+    const hoverReveal = dom.doc.createElement('span');
+    hoverReveal.setAttribute('data-testid', 'section-hover-reveal');
+    outerBar.appendChild(hoverReveal);
+    outerBar.removeChild(nativeAddBtn);
+    hoverReveal.appendChild(nativeAddBtn);
+
+    ctrl.renderPartitions();
+    const btns = dom.sidebar.querySelectorAll('.ag-prism-part-add-btn');
+    assert.equal(btns.length, 1, 'Orphaned pre-hydration add-partition button must be removed');
+    assert.equal(btns[0].parentElement, hoverReveal, 'Sole add-partition button must live inside section-hover-reveal');
+    assert.equal(btns[0].nextElementSibling, nativeAddBtn, 'Add-partition button must sit immediately before native add-project button');
+
+    // 3) Verify native onPinClick callback passthrough in host bridge
+    const cbs = partitionsHost.extractProjectCallbacksFromRow(dom.nativeProjectRows[0]);
+    assert.equal(typeof cbs?.onPinClick, 'function');
+    assert.equal(cbs.isPinned, false);
+    cbs.onPinClick();
+    assert.equal(pinCalls, 1);
+
+    ctrl.destroy();
+    assert.equal(dom.sidebar.querySelectorAll('.ag-prism-part-add-btn').length, 0);
+  } finally {
+    ctrl?.destroy?.();
+    globalThis.window = origW;
+    globalThis.document = origD;
+  }
+});

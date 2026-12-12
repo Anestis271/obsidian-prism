@@ -339,6 +339,7 @@
       if (!project) return;
       const cbs = host.getNativeProjectCallbacks(project.id), po = { iconSize: 15, onPointerEnter: closeSubmenu };
       const items = [mi('copy', L().copyProjectName, () => copyProjectName(project), po)];
+      if (cbs?.onPinClick) items.push(mi(cbs.isPinned ? 'unpin' : 'pin', cbs.isPinned ? L().unpinConv : L().pinConv, () => safe(() => cbs.onPinClick()), po));
       if (cbs?.onSettingsClick) items.push(mi('settings', L().projectSettings, () => safe(() => cbs.onSettingsClick()), po));
       if (cbs?.onRevealClick) items.push(mi('external', L().revealInExplorer, () => safe(() => cbs.onRevealClick()), po));
       items.push({ sep: true }, { node: createPartitionMenuTriggerRow(project.id, false) });
@@ -362,14 +363,22 @@
     function ensureProjectsHeaderAddBtn(listEl) {
       const sh = qs(listEl, '[data-testid="section-header"][data-title="Projects"]');
       const addBtn = qs(sh, '[data-testid="sidebar-add-project-button"]'), bar = addBtn?.parentElement;
-      if (!bar) return;
-      let btn = qs(bar, '.ag-prism-part-add-btn');
-      if (!enabled) { rmNode(btn); return; }
+      const stale = (sh || listEl)?.querySelectorAll?.('.ag-prism-part-add-btn') || [];
+      let btn = null;
+      for (let i = 0; i < stale.length; i++) {
+        const node = stale[i];
+        if (enabled && bar && !btn && node.parentElement === bar) btn = node;
+        else rmNode(node);
+      }
+      if (!enabled || !bar) return;
       const lbl = L().newPartition;
       if (!btn) {
         btn = markOwned(makeIconBtn(doc, 'partitionAdd', 15, lbl, () => openPartNameDlg({ title: L().newPartition, onSubmit: (val) => createPartition(val) }), 'ag-prism-part-add-btn agy-button agy-button-icon-sm'));
         bar.insertBefore(btn, addBtn);
-      } else if (btn.title !== lbl) { btn.setAttribute('aria-label', lbl); btn.title = lbl; }
+      } else {
+        if ((btn.nextElementSibling ?? btn.nextSibling) !== addBtn) bar.insertBefore(btn, addBtn);
+        if (btn.title !== lbl) { btn.setAttribute('aria-label', lbl); btn.title = lbl; }
+      }
     }
 
     const runConvAction = (promise, onOk) => Promise.resolve(promise).then((r) => {

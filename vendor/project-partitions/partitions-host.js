@@ -85,8 +85,10 @@
     let f = findFiber(qs(rowEl, 'button[aria-haspopup="menu"]'));
     for (let d = 0; d < 22 && f; d++, f = f.return) {
       const mp = f.memoizedProps;
-      if (mp && ('onSettingsClick' in mp || 'onRevealClick' in mp || 'onDeleteClick' in mp || 'onCopyClick' in mp)) {
+      if (mp && ('onSettingsClick' in mp || 'onRevealClick' in mp || 'onDeleteClick' in mp || 'onCopyClick' in mp || 'onPinClick' in mp)) {
         return {
+          onPinClick: isFn(mp.onPinClick) ? mp.onPinClick : null,
+          isPinned: Boolean(mp.isPinned),
           onCopyClick: isFn(mp.onCopyClick) ? mp.onCopyClick : null,
           onSettingsClick: isFn(mp.onSettingsClick) ? mp.onSettingsClick : null,
           onRevealClick: isFn(mp.onRevealClick) ? mp.onRevealClick : null,

@@ -9,6 +9,7 @@ const PERIODIC_3D_TRUSTED_FILES = Object.freeze({
   'oled-cyber-screen.js': Object.freeze([
     '023ff73b8273d15f843503a3bb26076cbad37b506cba5e04a981884dbefb70c8',
     'c1447a21098557b04aa3d09c067863bb174399e2786b3cbbb9ce1431ca59aa65',
+    '1d0caf8560d5f0e1853c3a40d7c4d5d10672ef060dad78d85242575517ac74bc',
   ]),
   'keyboard-3d-gl.js': Object.freeze(['5e4c7d024256a85cf150746cc54ab72e9dbb3452fc44070b568a42ab1c4543f9']),
   'bento-ui.js': Object.freeze([

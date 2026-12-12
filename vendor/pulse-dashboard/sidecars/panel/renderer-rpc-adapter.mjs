@@ -275,70 +275,108 @@ const extractReduxSums = (st) => {
   return null;
 };
 const findReduxSummaries = () => extractReduxSums(findReduxStore());
-const readReduxQuotaSummary = () => {
+const projectQuotaGroups = (rawGroups) => {
+  if (!Array.isArray(rawGroups) || rawGroups.length === 0) return undefined;
+  const safePrim = (v) => (typeof v === 'bigint' ? String(v) : typeof v === 'number' ? (Number.isFinite(v) ? v : undefined) : typeof v === 'string' ? v : undefined);
+  const safeRem = (r) => {
+    if (!r || typeof r !== 'object') return safePrim(r);
+    const out = {};
+    if (typeof r.case === 'string') out.case = r.case;
+    const val = safePrim(r.value);
+    if (val !== undefined) out.value = val;
+    const rf = safePrim(r.remainingFraction);
+    if (rf !== undefined) out.remainingFraction = rf;
+    const ra = safePrim(r.remainingAmount);
+    if (ra !== undefined) out.remainingAmount = ra;
+    return out;
+  };
+  const groups = rawGroups
+    .filter((gr) => gr && typeof gr === 'object')
+    .slice(0, 32)
+    .map((gr) => ({
+      displayName: typeof gr.displayName === 'string' ? gr.displayName : '',
+      description: typeof gr.description === 'string' ? gr.description : '',
+      buckets: Array.isArray(gr.buckets)
+        ? gr.buckets
+            .filter((b) => b && typeof b === 'object')
+            .slice(0, 32)
+            .map((b) => {
+              const rf = safePrim(b.remainingFraction);
+              const ra = safePrim(b.remainingAmount);
+              const rem = b.remaining !== undefined ? safeRem(b.remaining) : undefined;
+              const rt = ts(b.resetTime);
+              return {
+                bucketId: typeof b.bucketId === 'string' ? b.bucketId : '',
+                ...(typeof b.window === 'string' && b.window ? { window: b.window } : {}),
+                ...(typeof b.displayName === 'string' && b.displayName ? { displayName: b.displayName } : {}),
+                ...(typeof b.description === 'string' && b.description ? { description: b.description } : {}),
+                disabled: b.disabled === true,
+                ...(rf !== undefined ? { remainingFraction: rf } : {}),
+                ...(ra !== undefined ? { remainingAmount: ra } : {}),
+                ...(rem !== undefined ? { remaining: rem } : {}),
+                ...(rt !== undefined ? { resetTime: rt } : {}),
+              };
+            })
+        : [],
+    }));
+  return groups.length > 0 ? { groups } : undefined;
+};
+const inspectReduxQuota = () => {
   try {
     const st = findReduxStore();
     const s = st && typeof st.getState === 'function' ? st.getState() : null;
     const queries = s && s.modelQuotaApi && s.modelQuotaApi.queries;
-    if (!queries || typeof queries !== 'object') return undefined;
+    if (!queries || typeof queries !== 'object') return { summary: undefined, emptyCold: false };
     let best = null;
     let bestScore = -1;
+    let hasQuotaQuery = false;
     const keys = Object.keys(queries);
     for (let i = 0; i < keys.length; i += 1) {
       const k = keys[i];
       const q = queries[k];
-      if (!q || q.status !== 'fulfilled' || !q.data || !Array.isArray(q.data.groups) || q.data.groups.length === 0) continue;
+      if (!q || typeof q !== 'object') continue;
       const isExact = q.endpointName === 'getModelQuota' || /getModelQuota/i.test(k);
+      if (isExact) hasQuotaQuery = true;
+      if (q.status !== 'fulfilled' || !q.data || !Array.isArray(q.data.groups) || q.data.groups.length === 0) continue;
       const ft = Number(q.fulfilledTimeStamp || 0);
       const score = (isExact ? 1e15 : 0) + (Number.isFinite(ft) && ft > 0 ? ft : 0);
       if (score > bestScore) { bestScore = score; best = q.data.groups; }
     }
-    if (!best) return undefined;
-    const safePrim = (v) => (typeof v === 'bigint' ? String(v) : typeof v === 'number' ? (Number.isFinite(v) ? v : undefined) : typeof v === 'string' ? v : undefined);
-    const safeRem = (r) => {
-      if (!r || typeof r !== 'object') return safePrim(r);
-      const out = {};
-      if (typeof r.case === 'string') out.case = r.case;
-      const val = safePrim(r.value);
-      if (val !== undefined) out.value = val;
-      const rf = safePrim(r.remainingFraction);
-      if (rf !== undefined) out.remainingFraction = rf;
-      const ra = safePrim(r.remainingAmount);
-      if (ra !== undefined) out.remainingAmount = ra;
-      return out;
-    };
-    const groups = best
-      .filter((gr) => gr && typeof gr === 'object')
-      .slice(0, 32)
-      .map((gr) => ({
-        displayName: typeof gr.displayName === 'string' ? gr.displayName : '',
-        description: typeof gr.description === 'string' ? gr.description : '',
-        buckets: Array.isArray(gr.buckets)
-          ? gr.buckets
-              .filter((b) => b && typeof b === 'object')
-              .slice(0, 32)
-              .map((b) => {
-                const rf = safePrim(b.remainingFraction);
-                const ra = safePrim(b.remainingAmount);
-                const rem = b.remaining !== undefined ? safeRem(b.remaining) : undefined;
-                const rt = ts(b.resetTime);
-                return {
-                  bucketId: typeof b.bucketId === 'string' ? b.bucketId : '',
-                  ...(typeof b.window === 'string' && b.window ? { window: b.window } : {}),
-                  ...(typeof b.displayName === 'string' && b.displayName ? { displayName: b.displayName } : {}),
-                  ...(typeof b.description === 'string' && b.description ? { description: b.description } : {}),
-                  disabled: b.disabled === true,
-                  ...(rf !== undefined ? { remainingFraction: rf } : {}),
-                  ...(ra !== undefined ? { remainingAmount: ra } : {}),
-                  ...(rem !== undefined ? { remaining: rem } : {}),
-                  ...(rt !== undefined ? { resetTime: rt } : {}),
-                };
-              })
-          : [],
-      }));
-    return groups.length > 0 ? { groups } : undefined;
+    if (!best) return { summary: undefined, emptyCold: !hasQuotaQuery };
+    return { summary: projectQuotaGroups(best), emptyCold: false };
   } catch {}
-  return undefined;
+  return { summary: undefined, emptyCold: false };
+};
+const isCloudSvc = (v) => Boolean(v && typeof v === 'object' && typeof v.retrieveUserQuotaSummary === 'function');
+const findCloudCodeService = () => {
+  try {
+    const cached = readCachedRef('__agPrismCloudRef');
+    if (isCloudSvc(cached)) return cached;
+    if (g && g.__agPrismCloudRef) clearCachedRef('__agPrismCloudRef');
+  } catch {}
+  const pickCloud = (obj) => {
+    if (!obj || typeof obj !== 'object') return null;
+    const cand = (obj.core && obj.core.cloudCodeService) || obj.cloudCodeService || (obj.value && obj.value.core && obj.value.core.cloudCodeService) || (obj.value && obj.value.cloudCodeService);
+    if (isCloudSvc(cand)) { saveCachedRef('__agPrismCloudRef', cand); return cand; }
+    return null;
+  };
+  try {
+    if (typeof document === 'undefined' || !document || typeof document.querySelectorAll !== 'function') return null;
+    const anchors = document.querySelectorAll('[data-testid="new-conversation-button"], [data-testid="home-greeting"], [data-testid="agent-input-box"], [data-testid="conversation-view"], [data-testid="conversation-row-sidebar"]');
+    for (let i = 0; i < anchors.length; i += 1) {
+      const el = anchors[i];
+      const fk = el && Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+      for (let f = fk && el[fk], depth = 0; f && depth < 60; f = f.return, depth += 1) {
+        const hit = pickCloud(f.memoizedProps);
+        if (hit) return hit;
+        for (let d = f.dependencies && f.dependencies.firstContext; d; d = d.next) {
+          const ctxHit = pickCloud(d.memoizedValue);
+          if (ctxHit) return ctxHit;
+        }
+      }
+    }
+  } catch {}
+  return null;
 };
 const findAgentMgr = () => {
   try {
@@ -745,7 +783,36 @@ const execWithLs = async (activeLs, retry = false) => {
     const r = await activeLs.getUserStatus({});
     const us = (r && r.userStatus) || {};
     const cfgs = (us.cascadeModelConfigData && us.cascadeModelConfigData.clientModelConfigs) || [];
-    const quotaSummary = readReduxQuotaSummary();
+    const rx = inspectReduxQuota();
+    let quotaSummary = rx.summary;
+    if (quotaSummary) {
+      clearCachedRef('__agPrismLazyQuota');
+    } else if (rx.emptyCold) {
+      const now = Date.now();
+      const lazy = g && g.__agPrismLazyQuota;
+      if (lazy && now - lazy.at < 300000) {
+        quotaSummary = lazy.summary || undefined;
+      } else {
+        const setLazy = (summary) => {
+          const val = { at: now, summary };
+          try { if (g) Object.defineProperty(g, '__agPrismLazyQuota', { value: val, configurable: true, writable: true, enumerable: false }); }
+          catch { try { if (g) g.__agPrismLazyQuota = val; } catch {} }
+        };
+        setLazy(lazy ? lazy.summary : undefined);
+        try {
+          const cloud = findCloudCodeService();
+          if (cloud && typeof cloud.retrieveUserQuotaSummary === 'function') {
+            const rawQs = await cloud.retrieveUserQuotaSummary(false);
+            const rawGroups = (rawQs && Array.isArray(rawQs.groups) && rawQs.groups) || (rawQs && rawQs.response && Array.isArray(rawQs.response.groups) && rawQs.response.groups) || null;
+            const projected = rawGroups ? projectQuotaGroups(rawGroups) : undefined;
+            if (projected) {
+              quotaSummary = projected;
+              setLazy(projected);
+            }
+          }
+        } catch {}
+      }
+    }
     return {
       ok: true,
       data: {

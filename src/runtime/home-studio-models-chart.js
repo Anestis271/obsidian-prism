@@ -68,7 +68,7 @@
 
   const detectModelCamp = (id) => {
     const s = String(id || '').toLowerCase();
-    if (/gemini|palm|bard/.test(s)) return 'gemini';
+    if (/gemini|neon|carbon|hydrogen|argon|orchestrator|palm|bard/.test(s)) return 'gemini';
     if (/claude|anthropic|opus|sonnet|haiku/.test(s)) return 'claude';
     if (/gpt|openai|codex|chatgpt|\bo[134](?:-|\b)/.test(s)) return 'gpt';
     if (/deepseek/.test(s)) return 'deepseek';

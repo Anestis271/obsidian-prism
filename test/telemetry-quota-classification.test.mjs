@@ -94,16 +94,6 @@ const UNIFIED_GEMINI_POOL = {
   },
 };
 
-const DEDICATED_ARGON_POOL = {
-  id: 'gemini-argon-wtu',
-  name: 'Gemini (Argon)',
-  description: 'Models within this group: Gemini 4 Argon',
-  windows: {
-    '5h': { available: false },
-    weekly: { available: true, id: 'gemini-argon-wtu-weekly', remaining: 0.35, resetAt: '2026-12-03T00:00:00.000Z' },
-  },
-};
-
 const CLAUDE_POOL = {
   id: 'claude',
   name: 'Claude / GPT',
@@ -114,17 +104,16 @@ const CLAUDE_POOL = {
   },
 };
 
-test('quotaGroupKind & qKind classify Antigravity v2.35.2 unified Gemini Models pool as gemini despite Argon in description', () => {
+test('quotaGroupKind & qKind unify Gemini, Neon, Carbon, Hydrogen, Orchestrator & legacy Argon into official Gemini + Claude dual pools', () => {
   assert.equal(usageCore.quotaGroupKind(UNIFIED_GEMINI_POOL), 'gemini');
   assert.equal(usageCore.quotaGroupLabel(UNIFIED_GEMINI_POOL, 'en'), 'Gemini');
   assert.equal(usageCore.quotaGroupLabel(UNIFIED_GEMINI_POOL, 'zh-CN'), 'Gemini');
   assert.equal(inlineMod.qKind(UNIFIED_GEMINI_POOL), 'gemini');
 
-  // Split Gemini Pro / Gemini Flash pools whose descriptions mention Argon remain gemini
   const geminiPro = {
     id: 'gemini-pro',
     name: 'Gemini Pro',
-    description: 'Models within this group: Gemini 4 Carbon, Gemini 4 Argon',
+    description: 'Models within this group: Gemini 4 Carbon, Gemini 4 Neon',
     windows: { '5h': { available: true, id: 'gemini-pro-5h', remaining: 0.5 } },
   };
   const geminiFlash = {
@@ -133,57 +122,58 @@ test('quotaGroupKind & qKind classify Antigravity v2.35.2 unified Gemini Models 
     description: 'Models within this group: Gemini 3.8 Flash',
     fiveHour: { available: true, id: 'gemini-flash-5h', remaining: 0.9 },
   };
+  const legacyArgonPool = {
+    id: 'gemini-argon-wtu',
+    name: 'Gemini (Argon)',
+    windows: { weekly: { available: true, id: 'gemini-argon-wtu-weekly', remaining: 0.4 } },
+  };
   assert.equal(usageCore.quotaGroupKind(geminiPro), 'gemini');
   assert.equal(usageCore.quotaGroupLabel(geminiPro, 'en'), 'Gemini');
   assert.equal(inlineMod.qKind(geminiPro), 'gemini');
   assert.equal(usageCore.quotaGroupKind(geminiFlash), 'gemini');
   assert.equal(inlineMod.qKind(geminiFlash), 'gemini');
+  assert.equal(usageCore.quotaGroupKind(legacyArgonPool), 'gemini');
+  assert.equal(usageCore.quotaGroupLabel(legacyArgonPool, 'en'), 'Gemini');
+  assert.equal(inlineMod.qKind(legacyArgonPool), 'gemini');
 });
 
-test('quotaGroupKind & qKind preserve dedicated Argon/WTU and Claude pools across id/groupId/name/label/window.id variants', () => {
-  assert.equal(usageCore.quotaGroupKind(DEDICATED_ARGON_POOL), 'gemini-argon');
-  assert.equal(usageCore.quotaGroupLabel(DEDICATED_ARGON_POOL, 'en'), 'Gemini (Argon)');
-  assert.equal(inlineMod.qKind(DEDICATED_ARGON_POOL), 'argon');
-
+test('quotaGroupKind & qKind classify Gemini family variants and Claude / GPT across id/groupId/name/label/window.id', () => {
   assert.equal(usageCore.quotaGroupKind(CLAUDE_POOL), 'claude');
   assert.equal(usageCore.quotaGroupLabel(CLAUDE_POOL, 'en'), 'Claude / GPT');
   assert.equal(inlineMod.qKind(CLAUDE_POOL), 'claude');
 
-  // Explicit identification via groupId / label / displayName / fiveHour.id / weekly.id
-  const argonByWindow = {
+  const neonByWindow = {
     id: 'group-2',
     name: 'Quota Group 3',
-    windows: { weekly: { available: true, id: 'gemini-argon-wtu-weekly', remaining: 0.4 } },
+    windows: { weekly: { available: true, id: 'gemini-neon-weekly', remaining: 0.4 } },
   };
-  const argonByLabel = {
+  const orchByLabel = {
     groupId: 'pool-a',
-    label: 'Gemini (Argon)',
+    label: 'Orchestrator (Carbon)',
     fiveHour: { available: true, id: 'pool-a-5h', remaining: 0.6 },
   };
   const claudeByDisplayName = {
     id: 'pool-b',
     displayName: 'Anthropic Claude',
   };
-  assert.equal(usageCore.quotaGroupKind(argonByWindow), 'gemini-argon');
-  assert.equal(inlineMod.qKind(argonByWindow), 'argon');
-  assert.equal(usageCore.quotaGroupKind(argonByLabel), 'gemini-argon');
-  assert.equal(inlineMod.qKind(argonByLabel), 'argon');
+  assert.equal(usageCore.quotaGroupKind(neonByWindow), 'gemini');
+  assert.equal(inlineMod.qKind(neonByWindow), 'gemini');
+  assert.equal(usageCore.quotaGroupKind(orchByLabel), 'gemini');
+  assert.equal(inlineMod.qKind(orchByLabel), 'gemini');
   assert.equal(usageCore.quotaGroupKind(claudeByDisplayName), 'claude');
   assert.equal(inlineMod.qKind(claudeByDisplayName), 'claude');
 });
 
 test('quotaGroupKind & qKind fall back to description only when explicit identifiers are missing or generic', () => {
-  // Generic group with unified Gemini+Argon roster in description resolves to gemini (not gemini-argon)
   const genericUnified = {
     id: 'group-0',
     name: 'Quota Group 1',
-    description: 'Models within this group: Gemini 4 Carbon, Gemini 4 Argon, Gemini 3.8 Flash',
+    description: 'Models within this group: Gemini 4 Carbon, Gemini 4 Neon, Gemini 3.8 Flash',
   };
   assert.equal(usageCore.quotaGroupKind(genericUnified), 'gemini');
   assert.equal(usageCore.quotaGroupLabel(genericUnified, 'en'), 'Gemini');
   assert.equal(inlineMod.qKind(genericUnified), 'gemini');
 
-  // Generic 3P pool identified only through description resolves to claude
   const generic3p = {
     id: '3p',
     name: 'Third-party Models',
@@ -192,40 +182,31 @@ test('quotaGroupKind & qKind fall back to description only when explicit identif
   assert.equal(usageCore.quotaGroupKind(generic3p), 'claude');
   assert.equal(inlineMod.qKind(generic3p), 'claude');
 
-  // Generic pool with Argon-only WTU description still resolves to gemini-argon / argon
-  const genericArgonOnly = {
+  const genericOrchDesc = {
     id: 'group-9',
     name: 'Special Pool',
-    description: 'Weekly WTU allowance for Argon preview',
+    description: 'Orchestrator (Argon) and Gemini models',
   };
-  assert.equal(usageCore.quotaGroupKind(genericArgonOnly), 'gemini-argon');
-  assert.equal(inlineMod.qKind(genericArgonOnly), 'argon');
+  assert.equal(usageCore.quotaGroupKind(genericOrchDesc), 'gemini');
+  assert.equal(inlineMod.qKind(genericOrchDesc), 'gemini');
 
-  // Empty / non-object inputs stay safe and return other
   assert.equal(usageCore.quotaGroupKind(null), 'other');
   assert.equal(usageCore.quotaGroupKind({ id: 'custom-pool', name: 'Custom Pool' }), 'other');
   assert.equal(inlineMod.qKind(null), 'other');
   assert.equal(inlineMod.qKind({ id: 'custom-pool', name: 'Custom Pool' }), 'other');
 });
 
-test('chooseQuotaGroup & chooseQuotaGroupFallback select unified Gemini or dedicated Argon pool accurately', () => {
-  // 1) Unified Gemini Models + Claude (Antigravity v2.35.2 layout)
+test('chooseQuotaGroup & chooseQuotaGroupFallback unify Gemini, Neon, Carbon, Orchestrator & legacy Argon into official Gemini + Claude dual pools', () => {
   const unifiedGroups = [CLAUDE_POOL, UNIFIED_GEMINI_POOL];
   assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Gemini 4 Carbon (High)')?.id, 'gemini');
+  assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Gemini 4 Neon (XHigh)')?.id, 'gemini');
   assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Gemini 4 Argon (High)')?.id, 'gemini');
+  assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Orchestrator (Argon)')?.id, 'gemini');
   assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Claude Opus 4.6')?.id, 'claude');
   assert.equal(inlineMod.chooseQuotaGroupFallback(unifiedGroups, 'Gemini 4 Carbon (High)')?.id, 'gemini');
   assert.equal(inlineMod.chooseQuotaGroupFallback(unifiedGroups, 'Gemini 4 Argon (High)')?.id, 'gemini');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(unifiedGroups, 'Orchestrator (Argon)')?.id, 'gemini');
   assert.equal(inlineMod.chooseQuotaGroupFallback(unifiedGroups, 'Claude Opus 4.6')?.id, 'claude');
-
-  // 2) Legacy split layout: dedicated Argon + unified/standard Gemini (even if Gemini description mentions Argon) + Claude
-  const splitGroups = [DEDICATED_ARGON_POOL, UNIFIED_GEMINI_POOL, CLAUDE_POOL];
-  assert.equal(usageCore.chooseQuotaGroup(splitGroups, 'Gemini 4 Carbon (High)')?.id, 'gemini');
-  assert.equal(usageCore.chooseQuotaGroup(splitGroups, 'Gemini 4 Argon (High)')?.id, 'gemini-argon-wtu');
-  assert.equal(usageCore.chooseQuotaGroup(splitGroups, 'Claude Sonnet 4.6')?.id, 'claude');
-  assert.equal(inlineMod.chooseQuotaGroupFallback(splitGroups, 'Gemini 4 Carbon (High)')?.id, 'gemini');
-  assert.equal(inlineMod.chooseQuotaGroupFallback(splitGroups, 'Gemini 4 Argon (High)')?.id, 'gemini-argon-wtu');
-  assert.equal(inlineMod.chooseQuotaGroupFallback(splitGroups, 'Claude Sonnet 4.6')?.id, 'claude');
 });
 
 test('inline-fallback preserves Wave P3-D delta cache markers alongside quota classification fix', () => {
@@ -257,11 +238,9 @@ test('usageCore.quotaRemaining & chooseQuotaGroup handle expired resetAt and Neo
   assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Gemini 4 Neon (High)')?.id, 'gemini');
   assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Orchestrator (Neon)')?.id, 'gemini');
   assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Orchestrator (Carbon)')?.id, 'gemini');
+  assert.equal(usageCore.chooseQuotaGroup(unifiedGroups, 'Orchestrator (Argon)')?.id, 'gemini');
   assert.equal(inlineMod.chooseQuotaGroupFallback(unifiedGroups, 'Orchestrator (Neon)')?.id, 'gemini');
-
-  const splitGroups = [CLAUDE_POOL, DEDICATED_ARGON_POOL, UNIFIED_GEMINI_POOL];
-  assert.equal(usageCore.chooseQuotaGroup(splitGroups, 'Orchestrator (Argon)')?.id, 'gemini-argon-wtu');
-  assert.equal(usageCore.chooseQuotaGroup(splitGroups, 'Orchestrator (Neon)')?.id, 'gemini');
+  assert.equal(inlineMod.chooseQuotaGroupFallback(unifiedGroups, 'Orchestrator (Argon)')?.id, 'gemini');
 });
 
 test('MetricsStore.refreshQuota uses passive GetUserStatus only (0 forceRefresh / 0 RetrieveUserQuotaSummary), tracks live expiration, and exposes isUsingLocalGeminiApiKey', async (t) => {
@@ -768,4 +747,107 @@ test('Fix 2 regression: passive Redux modelQuotaApi.queries extraction via GetUs
   await store.refreshQuota(true);
   assert.equal(store.quota[0]?.windows?.['5h']?.remaining, 0.78);
   assert.equal(store.quota[0]?.windows?.weekly?.available, false);
+});
+
+test('v2.40.0 cold-start: empty modelQuotaApi.queries hydrates once via cloudCodeService.retrieveUserQuotaSummary(false) with 300s cooldown and yields to Redux', async () => {
+  const future5h = '2026-12-12T09:00:00.000Z';
+  const futureWeek = '2026-12-17T00:00:00.000Z';
+  let fakeNow = Date.parse('2026-12-12T04:00:00.000Z');
+  let queriesState = {};
+  const cloudCalls = [];
+
+  const reduxStore = {
+    getState: () => ({ modelQuotaApi: { queries: queriesState } }),
+  };
+  const anchorEl = {
+    __reactFiber$cold: {
+      memoizedProps: {
+        value: {
+          core: {
+            cloudCodeService: {
+              async retrieveUserQuotaSummary(arg) {
+                cloudCalls.push(arg);
+                return {
+                  groups: [
+                    {
+                      displayName: 'Gemini Models',
+                      description: 'Gemini 4 Neon, Gemini 4 Carbon',
+                      buckets: [
+                        { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.89, resetTime: future5h, disabled: false },
+                        { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.52, resetTime: futureWeek, disabled: false },
+                      ],
+                    },
+                  ],
+                };
+              },
+            },
+          },
+        },
+      },
+      dependencies: { firstContext: { memoizedValue: { store: reduxStore }, next: null } },
+      return: null,
+    },
+  };
+  const lsMock = {
+    getUserStatus: async () => ({ userStatus: { email: 'cold@example.test', cascadeModelConfigData: { clientModelConfigs: [] } } }),
+    getCascadeTrajectory: async () => ({}),
+  };
+  const rootEl = { __reactContainer$cold: { memoizedProps: { value: lsMock }, child: null, sibling: null } };
+  const FakeDate = class extends Date {
+    constructor(...args) { super(...(args.length ? args : [fakeNow])); }
+    static now() { return fakeNow; }
+    static parse(s) { return Date.parse(s); }
+  };
+  const sandbox = vm.createContext({
+    document: {
+      getElementById: (id) => (id === 'root' ? rootEl : null),
+      querySelectorAll: () => [anchorEl],
+    },
+    WeakRef: globalThis.WeakRef,
+    Date: FakeDate,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  // 1) Cold start (empty queries): triggers cloudCodeService.retrieveUserQuotaSummary(false) once
+  const r1 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  assert.equal(r1.ok, true);
+  assert.deepEqual(cloudCalls, [false]);
+  assert.equal(r1.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.52);
+
+  // 2) Within 300s cooldown (120s later): serves cached summary with 0 new calls
+  fakeNow += 120_000;
+  const r2 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  assert.equal(r2.ok, true);
+  assert.deepEqual(cloudCalls, [false]);
+  assert.equal(r2.data.quotaSummary?.groups?.[0]?.buckets?.[1]?.remainingFraction, 0.52);
+
+  // 3) After >=300s cooldown while still empty: allows one more cached read (false)
+  fakeNow += 200_000;
+  const r3 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  assert.equal(r3.ok, true);
+  assert.deepEqual(cloudCalls, [false, false]);
+
+  // 4) Once Redux modelQuotaApi.queries hydrates, Redux wins immediately with 0 cloudCodeService calls
+  fakeNow += 400_000;
+  queriesState = {
+    'getModelQuota(undefined)': {
+      status: 'fulfilled',
+      endpointName: 'getModelQuota',
+      fulfilledTimeStamp: fakeNow,
+      data: {
+        groups: [
+          {
+            displayName: 'Gemini Models',
+            buckets: [{ bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.99, resetTime: futureWeek, disabled: false }],
+          },
+        ],
+      },
+    },
+  };
+  const r4 = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  assert.equal(r4.ok, true);
+  assert.deepEqual(cloudCalls, [false, false]);
+  assert.equal(r4.data.quotaSummary?.groups?.[0]?.buckets?.[0]?.remainingFraction, 0.99);
 });

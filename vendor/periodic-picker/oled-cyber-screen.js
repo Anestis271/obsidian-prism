@@ -124,7 +124,7 @@
       18: {
         sculptKey: '18',
         watermark: 'Ar',
-        familyPrefix: 'GEMINI 4 · 18 ARGON',
+        familyPrefix: 'NOBLE GAS · 18 ARGON',
         accent: '#7C5CFF',
         secondary: '#4F7CFF',
         lightAccent: '#6D28D9',

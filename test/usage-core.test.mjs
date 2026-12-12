@@ -318,7 +318,7 @@ test('v0.9.1 chatModel parsing, Swarm subagent token split, cacheHitRate, and wo
   assert.equal(wsRollup.subagentTokens, 22000);
 });
 
-test('v0.9.1 quota helpers: Argon weekly pool matching, linear depletion forecast, and multi-language pace status', () => {
+test('v0.9.1 quota helpers: unified Gemini + Claude/GPT dual-pool matching, linear depletion forecast, and multi-language pace status', () => {
   const nowMs = Date.parse('2026-11-18T06:00:00.000Z');
   const groups = [
     {
@@ -330,24 +330,17 @@ test('v0.9.1 quota helpers: Argon weekly pool matching, linear depletion forecas
       },
     },
     {
-      id: 'gemini-argon-wtu',
-      name: 'Gemini (Argon)',
-      windows: {
-        '5h': { available: false },
-        weekly: { available: true, id: 'gemini-argon-wtu-weekly', remaining: 0.2, resetAt: new Date(nowMs + 5 * 86400 * 1000).toISOString() },
-      },
-    },
-    {
       id: 'claude',
       name: 'Claude / GPT',
       windows: {
         '5h': { available: true, id: 'claude-5h', remaining: 0.9, resetAt: new Date(nowMs + 4 * 3600 * 1000).toISOString() },
-        weekly: { available: true, id: 'claude-weekly', remaining: 0.92, resetAt: new Date(nowMs + 6 * 86400 * 1000).toISOString() },
+        weekly: { available: true, id: 'claude-weekly', remaining: 0.2, resetAt: new Date(nowMs + 5 * 86400 * 1000).toISOString() },
       },
     },
   ];
 
-  assert.equal(usageCore.chooseQuotaGroup(groups, 'Gemini 4 Argon (High)').id, 'gemini-argon-wtu');
+  assert.equal(usageCore.chooseQuotaGroup(groups, 'Gemini 4 Neon (XHigh)').id, 'gemini');
+  assert.equal(usageCore.chooseQuotaGroup(groups, 'Orchestrator (Argon)').id, 'gemini');
   assert.equal(usageCore.chooseQuotaGroup(groups, 'Gemini 4 Carbon (High)').id, 'gemini');
   assert.equal(usageCore.chooseQuotaGroup(groups, 'Claude Sonnet 4.6').id, 'claude');
   assert.equal(usageCore.chooseQuotaGroup(groups, 'Gemini 4 Carbon', 'claude').id, 'claude');

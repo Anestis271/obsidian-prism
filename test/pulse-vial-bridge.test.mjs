@@ -939,11 +939,11 @@ test('v1.0.1 interactive slice hover, >=80% /compact button, 5h+weekly quota for
             },
           },
           {
-            id: 'gemini-argon-wtu',
-            name: 'Gemini (Argon)',
+            id: 'claude',
+            name: 'Claude / GPT',
             windows: {
               '5h': { available: false },
-              weekly: { available: true, id: 'gemini-argon-wtu-weekly', remaining: 0.25, resetAt: new Date(nowMs + 5 * 86400 * 1000).toISOString() },
+              weekly: { available: true, id: 'claude-weekly', remaining: 0.25, resetAt: new Date(nowMs + 5 * 86400 * 1000).toISOString() },
             },
           },
         ],
@@ -999,12 +999,12 @@ test('v1.0.1 interactive slice hover, >=80% /compact button, 5h+weekly quota for
     assert.equal(taskSplit.hidden, false);
     assert.match(taskSplit.textContent, /Swarm\/Sub\(3\)/);
 
-    // Click sibling Argon pill (remaining: 0.25 <= 0.35) -> switches to Argon weekly window & amber 'tight' health tier (25.0% solid bar)
+    // Click sibling Claude / GPT pill (remaining: 0.25 <= 0.35) -> switches to Claude weekly window & amber 'tight' health tier (25.0% solid bar)
     const qTabs = sr.querySelectorAll('[data-ag-pulse-qgroup]');
     assert.equal(qTabs.length, 2);
     qTabs[1].dispatchEvent({ type: 'click' });
-    assert.equal(sr.querySelector('[data-ag-pulse-quota-title="1"]').textContent, 'Gemini (Argon)');
-    assert.equal(qtSec.querySelectorAll('.pv-qrow').length, 1, 'Argon group renders only its weekly window');
+    assert.equal(sr.querySelector('[data-ag-pulse-quota-title="1"]').textContent, 'Claude / GPT');
+    assert.equal(qtSec.querySelectorAll('.pv-qrow').length, 1, 'Claude group renders only its weekly window');
     assert.equal(sr.querySelector('[data-ag-pulse-pace="1"]').getAttribute('data-pace'), 'tight');
     assert.equal(qtSec.querySelector('[data-ag-pulse-quota-fill="weekly"]')?.style?.width, '25.0%');
     assert.equal(qtSec.querySelector('.pv-qrow')?.getAttribute('data-warn'), '1');
@@ -2903,4 +2903,34 @@ test('Fix 1 regression: pulse-vial-bridge handles non-concat-spreadable NodeList
   assert.equal(dbg.vialMounted, true);
   assert.equal(staleInjected.parentNode, null, 'stale injected node must be removed cleanly');
   assert.equal(udStaleStyle.parentNode, null, 'stale #usage-dashboard style must be removed cleanly');
+});
+
+test('telemetry-popover-layout never renders stray "0" text nodes inside gear button, deck, block, or kpi wrappers', async (t) => {
+  const layoutMod = require(path.join(ROOT_DIR, 'vendor', 'pulse-dashboard', 'telemetry-popover-layout.js'));
+  const env = createPulseMockEnv();
+  const { doc } = env;
+  const sr = env.getPulseHost().shadowRoot;
+  const cd = sr.getElementById('context-card');
+  const hd = doc.createElement('div');
+  hd.className = 'pv-hd';
+  const acts = doc.createElement('div');
+  acts.className = 'pv-acts';
+  const closeBtn = doc.createElement('button');
+  closeBtn.className = 'pv-btn';
+  acts.appendChild(closeBtn);
+  hd.appendChild(acts);
+  cd.appendChild(hd);
+  const bw = doc.createElement('div');
+  const qE = doc.createElement('div');
+
+  const h = layoutMod.attach({ sr, cd, hd, bw, qE, doc, win: env.win, storage: env.storage });
+  t.after(() => layoutMod.detach(sr));
+  assert.ok(h, 'popover layout must attach cleanly');
+
+  const hasDirectZeroText = (el) => el.textContent === '0';
+  assert.equal(hasDirectZeroText(sr.querySelector('.pvl-gear-btn')), false, '.pvl-gear-btn must not contain stray "0" text');
+  assert.equal(hasDirectZeroText(sr.querySelector('.pvl-deck')), false, '.pvl-deck must not contain stray "0" text');
+  for (const el of [...sr.querySelectorAll('.pvl-blk'), ...sr.querySelectorAll('.pvl-kpi'), ...sr.querySelectorAll('.pvl-comp'), ...sr.querySelectorAll('.pvl-m')]) {
+    assert.equal(hasDirectZeroText(el), false, `${el.className} must not contain stray "0" text`);
+  }
 });

@@ -85,7 +85,7 @@ const attach=(c)=>{
   const{sr,cd,hd,bw,qE}=c||{},d=c?.doc||c?.d,sg=c?.storage||c?.sg;
   if(!sr||!cd||!d||qs(sr,'dl.stats-grid,.quota-details,.quota-bar-head,[data-quota-section="1"]')||sr.getElementById?.("five-quota-section")||sr.getElementById?.("week-quota-section"))return null;
   if(stM.has(sr))return stM.get(sr);
-  const E=(t,k,p,x,a)=>{const e=d.createElement(t);k&&(e.className="pvl-"+k);x!=null&&tx(e,x);if(a)for(const u in a)sa(e,u,a[u]);p?.appendChild?.(e);return e},S=(t,a,p)=>{const n=d.createElementNS?d.createElementNS("http://www.w3.org/2000/svg",t):d.createElement(t);for(const k in a)sa(n,k,a[k]);p?.appendChild?.(n);return n};
+  const E=(t,k,p,x,a)=>{const e=d.createElement(t);k&&(e.className="pvl-"+k);iS(x)&&tx(e,x);if(a)for(const u in a)sa(e,u,a[u]);p?.appendChild?.(e);return e},S=(t,a,p)=>{const n=d.createElementNS?d.createElementNS("http://www.w3.org/2000/svg",t):d.createElement(t);for(const k in a)sa(n,k,a[k]);p?.appendChild?.(n);return n};
   sa(E("style","",sr,CSS),SA,1);sa(cd,"data-pvl",1);
   const ac=qs(hd,".pv-acts"),cb=E("button","gear-btn",0,0,{type:"button",[DP+"gear"]:1});
   const gS=S("svg",{viewBox:"0 0 16 16",width:12,height:12,fill:"none",stroke:"currentColor","stroke-width":1.45,"stroke-linecap":"round","stroke-linejoin":"round","aria-hidden":"true"},cb);
