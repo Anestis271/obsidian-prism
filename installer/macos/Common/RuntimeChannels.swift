@@ -51,46 +51,6 @@ enum RuntimeChannelFallback {
         }
         return css
     }
-}
-
-extension CdpHelper {
-    static func getPortFilePath() -> String {
-        let home = FileManager.default.homeDirectoryForCurrentUser.path
-        return ((home as NSString)
-            .appendingPathComponent("Library/Application Support/Antigravity/DevToolsActivePort"))
-    }
-
-    static func readPort(overridePort: Int?) -> Int? {
-        if let p = overridePort, p > 0 { return p }
-        if let envPort = ProcessInfo.processInfo.environment["AG_CDP_PORT"]?.trimmingCharacters(in: .whitespacesAndNewlines),
-           !envPort.isEmpty,
-           let p = Int(envPort), p > 0 {
-            return p
-        }
-        let portFile = getPortFilePath()
-        guard let text = try? String(contentsOfFile: portFile, encoding: .utf8) else { return nil }
-        let firstLine = text.components(separatedBy: CharacterSet.newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        if let p = Int(firstLine), p > 0 {
-            return p
-        }
-        return nil
-    }
-
-    static func escapeAppleScriptString(_ s: String) -> String {
-        return s
-            .replacingOccurrences(of: "\\", with: "\\\\")
-            .replacingOccurrences(of: "\"", with: "\\\"")
-            .replacingOccurrences(of: "\r", with: "\\r")
-            .replacingOccurrences(of: "\n", with: "\\n")
-    }
-
-    static func splitWrap(_ dir: String, _ mainSrc: String, _ ch: String) -> String {
-        RuntimeChannelFallback.splitWrap(dir, mainSrc, ch)
-    }
-
-    static func readCombinedCss(_ baseDir: String) throws -> String {
-        try RuntimeChannelFallback.readCombinedCss(baseDir)
-    }
 
     private static func isOffValue(_ val: JsonValue?) -> Bool {
         guard let v = val else { return false }
@@ -232,5 +192,45 @@ extension CdpHelper {
                 }
             }
         }
+    }
+}
+
+extension CdpHelper {
+    static func getPortFilePath() -> String {
+        let home = FileManager.default.homeDirectoryForCurrentUser.path
+        return ((home as NSString)
+            .appendingPathComponent("Library/Application Support/Antigravity/DevToolsActivePort"))
+    }
+
+    static func readPort(overridePort: Int?) -> Int? {
+        if let p = overridePort, p > 0 { return p }
+        if let envPort = ProcessInfo.processInfo.environment["AG_CDP_PORT"]?.trimmingCharacters(in: .whitespacesAndNewlines),
+           !envPort.isEmpty,
+           let p = Int(envPort), p > 0 {
+            return p
+        }
+        let portFile = getPortFilePath()
+        guard let text = try? String(contentsOfFile: portFile, encoding: .utf8) else { return nil }
+        let firstLine = text.components(separatedBy: CharacterSet.newlines).first?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        if let p = Int(firstLine), p > 0 {
+            return p
+        }
+        return nil
+    }
+
+    static func escapeAppleScriptString(_ s: String) -> String {
+        return s
+            .replacingOccurrences(of: "\\", with: "\\\\")
+            .replacingOccurrences(of: "\"", with: "\\\"")
+            .replacingOccurrences(of: "\r", with: "\\r")
+            .replacingOccurrences(of: "\n", with: "\\n")
+    }
+
+    static func splitWrap(_ dir: String, _ mainSrc: String, _ ch: String) -> String {
+        RuntimeChannelFallback.splitWrap(dir, mainSrc, ch)
+    }
+
+    static func readCombinedCss(_ baseDir: String) throws -> String {
+        try RuntimeChannelFallback.readCombinedCss(baseDir)
     }
 }
