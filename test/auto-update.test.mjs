@@ -1496,6 +1496,8 @@ test('#398: _failedAutoTags uses cooldown recovery, scheduled check logs errors,
     location: { href: 'https://127.0.0.1:36913/' },
     setTimeout: noopTimers.setTimeout,
     clearTimeout: noopTimers.clearTimeout,
+    setInterval: () => 1,
+    clearInterval: () => {},
     __agPrismRepoCall: () => {},
     console,
   };

@@ -294,8 +294,13 @@ export function resolveInlineDiffCandidatePath(rawUri) {
     if (candidatePath.slice(2).includes(':')) {
       return { ok: false, error: 'invalid_uri' };
     }
-  } else if (!candidatePath.startsWith('/')) {
-    return { ok: false, error: 'invalid_uri' };
+  } else {
+    if (hasWindowsShortNameSegment(candidatePath)) {
+      return { ok: false, error: 'blocked_sensitive' };
+    }
+    if (!candidatePath.startsWith('/')) {
+      return { ok: false, error: 'invalid_uri' };
+    }
   }
   let skipShortCheck = false;
   if (process.platform === 'win32' && hasWindowsShortNameSegment(candidatePath)) {

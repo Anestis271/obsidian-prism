@@ -99,6 +99,7 @@ function createInlineEnv() {
     innerWidth: 1280,
     innerHeight: 800,
     navigator: { language: 'zh-CN' },
+    fetch: async () => ({ ok: false }),
     IntersectionObserver: MockIO,
     addEventListener(type, fn) { if (!winListeners.has(type)) winListeners.set(type, []); winListeners.get(type).push(fn); },
     removeEventListener(type, fn) { const a = winListeners.get(type); if (a) winListeners.set(type, a.filter((f) => f !== fn)); },

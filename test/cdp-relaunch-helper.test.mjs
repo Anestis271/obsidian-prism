@@ -821,12 +821,14 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
       [
         "const fs = require('node:fs');",
         `const storage = JSON.parse(fs.readFileSync(${JSON.stringify(appStoragePath)}, 'utf8'));`,
-        `fs.writeFileSync(${JSON.stringify(launchMarker)}, JSON.stringify({`,
+        `const tmpMarker = ${JSON.stringify(launchMarker + '.tmp')};`,
+        `fs.writeFileSync(tmpMarker, JSON.stringify({`,
         "  argv: process.argv.slice(2),",
         "  electronRunAsNode: process.env.ELECTRON_RUN_AS_NODE || null,",
         "  runInBackgroundAtLaunch: storage.runInBackground,",
         "  exitFlushPreserved: Boolean(storage.exitFlush),",
         "}), 'utf8');",
+        `fs.renameSync(tmpMarker, ${JSON.stringify(launchMarker)});`,
       ].join('\n'),
       'utf8'
     );
@@ -868,7 +870,11 @@ test('端到端纯 Node 脱离重启 Helper (cdp.js --run-relaunch-task) + src/p
 
     const markerData = await waitFor(() => {
       if (!fs.existsSync(launchMarker)) return null;
-      return JSON.parse(fs.readFileSync(launchMarker, 'utf8'));
+      try {
+        return JSON.parse(fs.readFileSync(launchMarker, 'utf8'));
+      } catch {
+        return null;
+      }
     }, 8000, 80);
 
     assert.deepEqual(markerData.argv, ['--remote-debugging-port=0']);

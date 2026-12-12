@@ -178,15 +178,24 @@ export class CodexMediaService {
   _resolveAuthorizedRoots({ workspaceRoot = '', workspaceRoots = [], cascadeId = '' } = {}) {
     const roots = [];
     const seen = new Set();
+    const hasCleanChain = (cand, realRoot) => {
+      if (!hasSymlinkInChain(cand)) return true;
+      // On macOS, /var -> /private/var and /tmp -> /private/tmp are OS firmlinks/symlinks.
+      if (process.platform === 'darwin' && /^\/(?:var|tmp|etc)(?:\/|$)/.test(cand)) {
+        return realRoot === `/private${cand}` && !hasSymlinkInChain(realRoot);
+      }
+      return false;
+    };
     const tryAddWorkspaceRoot = (rawWs) => {
       if (typeof rawWs !== 'string' || !rawWs.trim() || isHardBlockedRawPath(rawWs)) return;
       try {
         const cand = path.resolve(rawWs.trim());
         const lst = fs.lstatSync(cand);
-        if (!lst.isSymbolicLink() && lst.isDirectory() && !hasSymlinkInChain(cand)) {
+        if (!lst.isSymbolicLink() && lst.isDirectory()) {
           const realRoot = realpathNativeCleanSync(cand);
+          if (!hasCleanChain(cand, realRoot)) return;
           if (seen.has(realRoot)) return;
-          const candidateMeta = { kind: 'workspace', realRoot };
+          const candidateMeta = { kind: 'workspace', realRoot, rawRoot: cand };
           if (!isUncOrDevicePath(realRoot) && !hasWindowsShortNameSegment(realRoot) &&
             isAuthorizedGeminiPathAllowed(path.join(realRoot, 'probe.png'), candidateMeta)) {
             seen.add(realRoot);
@@ -209,7 +218,7 @@ export class CodexMediaService {
           const realBase = realpathNativeCleanSync(brainBase);
           const realBrain = realpathNativeCleanSync(brainDir);
           if (!isUncOrDevicePath(realBrain) && !hasWindowsShortNameSegment(realBrain) && isStrictlyWithinDir(realBrain, realBase)) {
-            roots.push({ kind: 'brain', realRoot: realBrain });
+            roots.push({ kind: 'brain', realRoot: realBrain, rawRoot: path.resolve(brainDir) });
           }
         }
       } catch {}
@@ -234,7 +243,12 @@ export class CodexMediaService {
 
     const matchedRoot = authorizedRoots.find((r) => isStrictlyWithinDir(realPath, r.realRoot));
     if (!matchedRoot) return { ok: false, code: 'path-outside-root' };
-    if (hasSymlinkInChain(resolved, matchedRoot.realRoot)) return { ok: false, code: 'symlink-not-allowed' };
+    const symlinkStopRoot = isStrictlyWithinDir(resolved, matchedRoot.realRoot)
+      ? matchedRoot.realRoot
+      : (matchedRoot.rawRoot && isStrictlyWithinDir(resolved, matchedRoot.rawRoot) ? matchedRoot.rawRoot : '');
+    if (!symlinkStopRoot || hasSymlinkInChain(resolved, symlinkStopRoot)) {
+      return { ok: false, code: 'symlink-not-allowed' };
+    }
     if (!isAuthorizedGeminiPathAllowed(realPath, matchedRoot)) return { ok: false, code: 'blocked-sensitive-path' };
 
     const ext = path.extname(realPath).toLowerCase();
