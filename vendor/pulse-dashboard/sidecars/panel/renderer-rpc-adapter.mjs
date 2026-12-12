@@ -158,6 +158,10 @@ const ts = (v) => {
     const d = new Date(n > 1e11 ? n : n * 1000);
     return Number.isFinite(d.getTime()) ? d.toISOString() : undefined;
   }
+  if (typeof v === 'object' && typeof v.toISOString === 'function') {
+    const ms = typeof v.getTime === 'function' ? v.getTime() : NaN;
+    return Number.isFinite(ms) ? v.toISOString() : undefined;
+  }
   if (typeof v === 'object' && (v.seconds !== undefined || v.nanos !== undefined)) {
     return { seconds: String(v.seconds ?? 0), nanos: Number(v.nanos ?? 0) };
   }
@@ -216,6 +220,51 @@ const estStrTok = (str) => {
   return Math.ceil((str.length - nonAscii) / 4 + nonAscii / 1.5);
 };
 ${RENDERER_FORK_HELPERS_SRC}
+const isReduxStore = (st) => {
+  if (!st || typeof st.getState !== 'function') return false;
+  try {
+    const s = st.getState();
+    if (!s || typeof s !== 'object') return false;
+    return Boolean(
+      (s.trajectorySummaries && typeof s.trajectorySummaries.summaries === 'object' && !Array.isArray(s.trajectorySummaries.summaries)) ||
+      (s.modelQuotaApi && s.modelQuotaApi.queries && typeof s.modelQuotaApi.queries === 'object')
+    );
+  } catch {}
+  return false;
+};
+const findReduxStore = () => {
+  try {
+    const cached = readCachedRef('__agPrismStoreRef');
+    if (isReduxStore(cached)) return cached;
+    if (g && g.__agPrismStoreRef) clearCachedRef('__agPrismStoreRef');
+  } catch {}
+  const pickStore = (obj) => {
+    if (!obj || typeof obj !== 'object') return null;
+    const st = obj.store || (obj.value && obj.value.store);
+    if (isReduxStore(st)) {
+      saveCachedStore(st);
+      return st;
+    }
+    return null;
+  };
+  try {
+    if (typeof document === 'undefined' || !document || typeof document.querySelectorAll !== 'function') return null;
+    const anchors = document.querySelectorAll('[data-testid="new-conversation-button"], [data-testid="home-greeting"], [data-testid="agent-input-box"], [data-testid="conversation-view"], [data-testid="conversation-row-sidebar"]');
+    for (let i = 0; i < anchors.length; i += 1) {
+      const el = anchors[i];
+      const fk = el && Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
+      for (let f = fk && el[fk], depth = 0; f && depth < 60; f = f.return, depth += 1) {
+        const hit = pickStore(f.memoizedProps);
+        if (hit) return hit;
+        for (let d = f.dependencies && f.dependencies.firstContext; d; d = d.next) {
+          const ctxHit = pickStore(d.memoizedValue);
+          if (ctxHit) return ctxHit;
+        }
+      }
+    }
+  } catch {}
+  return null;
+};
 const extractReduxSums = (st) => {
   if (!st || typeof st.getState !== 'function') return null;
   try {
@@ -225,42 +274,71 @@ const extractReduxSums = (st) => {
   } catch {}
   return null;
 };
-const findReduxSummaries = () => {
+const findReduxSummaries = () => extractReduxSums(findReduxStore());
+const readReduxQuotaSummary = () => {
   try {
-    const cached = readCachedRef('__agPrismStoreRef');
-    const cachedSums = extractReduxSums(cached);
-    if (cachedSums) return cachedSums;
-    if (g && g.__agPrismStoreRef) clearCachedRef('__agPrismStoreRef');
-  } catch {}
-  try {
-    if (typeof document === 'undefined' || !document || typeof document.querySelectorAll !== 'function') return null;
-    const anchors = document.querySelectorAll('[data-testid="new-conversation-button"], [data-testid="home-greeting"], [data-testid="agent-input-box"], [data-testid="conversation-view"], [data-testid="conversation-row-sidebar"]');
-    for (let i = 0; i < anchors.length; i += 1) {
-      const el = anchors[i];
-      const fk = el && Object.keys(el).find((k) => k.startsWith('__reactFiber$'));
-      for (let f = fk && el[fk], depth = 0; f && depth < 60; f = f.return, depth += 1) {
-        const mp = f.memoizedProps;
-        if (mp && mp.store && typeof mp.store.getState === 'function') {
-          const sums = extractReduxSums(mp.store);
-          if (sums) {
-            saveCachedStore(mp.store);
-            return sums;
-          }
-        }
-        for (let d = f.dependencies && f.dependencies.firstContext; d; d = d.next) {
-          const v = d.memoizedValue;
-          if (v && v.store && typeof v.store.getState === 'function') {
-            const sums = extractReduxSums(v.store);
-            if (sums) {
-              saveCachedStore(v.store);
-              return sums;
-            }
-          }
-        }
-      }
+    const st = findReduxStore();
+    const s = st && typeof st.getState === 'function' ? st.getState() : null;
+    const queries = s && s.modelQuotaApi && s.modelQuotaApi.queries;
+    if (!queries || typeof queries !== 'object') return undefined;
+    let best = null;
+    let bestScore = -1;
+    const keys = Object.keys(queries);
+    for (let i = 0; i < keys.length; i += 1) {
+      const k = keys[i];
+      const q = queries[k];
+      if (!q || q.status !== 'fulfilled' || !q.data || !Array.isArray(q.data.groups) || q.data.groups.length === 0) continue;
+      const isExact = q.endpointName === 'getModelQuota' || /getModelQuota/i.test(k);
+      const ft = Number(q.fulfilledTimeStamp || 0);
+      const score = (isExact ? 1e15 : 0) + (Number.isFinite(ft) && ft > 0 ? ft : 0);
+      if (score > bestScore) { bestScore = score; best = q.data.groups; }
     }
+    if (!best) return undefined;
+    const safePrim = (v) => (typeof v === 'bigint' ? String(v) : typeof v === 'number' ? (Number.isFinite(v) ? v : undefined) : typeof v === 'string' ? v : undefined);
+    const safeRem = (r) => {
+      if (!r || typeof r !== 'object') return safePrim(r);
+      const out = {};
+      if (typeof r.case === 'string') out.case = r.case;
+      const val = safePrim(r.value);
+      if (val !== undefined) out.value = val;
+      const rf = safePrim(r.remainingFraction);
+      if (rf !== undefined) out.remainingFraction = rf;
+      const ra = safePrim(r.remainingAmount);
+      if (ra !== undefined) out.remainingAmount = ra;
+      return out;
+    };
+    const groups = best
+      .filter((gr) => gr && typeof gr === 'object')
+      .slice(0, 32)
+      .map((gr) => ({
+        displayName: typeof gr.displayName === 'string' ? gr.displayName : '',
+        description: typeof gr.description === 'string' ? gr.description : '',
+        buckets: Array.isArray(gr.buckets)
+          ? gr.buckets
+              .filter((b) => b && typeof b === 'object')
+              .slice(0, 32)
+              .map((b) => {
+                const rf = safePrim(b.remainingFraction);
+                const ra = safePrim(b.remainingAmount);
+                const rem = b.remaining !== undefined ? safeRem(b.remaining) : undefined;
+                const rt = ts(b.resetTime);
+                return {
+                  bucketId: typeof b.bucketId === 'string' ? b.bucketId : '',
+                  ...(typeof b.window === 'string' && b.window ? { window: b.window } : {}),
+                  ...(typeof b.displayName === 'string' && b.displayName ? { displayName: b.displayName } : {}),
+                  ...(typeof b.description === 'string' && b.description ? { description: b.description } : {}),
+                  disabled: b.disabled === true,
+                  ...(rf !== undefined ? { remainingFraction: rf } : {}),
+                  ...(ra !== undefined ? { remainingAmount: ra } : {}),
+                  ...(rem !== undefined ? { remaining: rem } : {}),
+                  ...(rt !== undefined ? { resetTime: rt } : {}),
+                };
+              })
+          : [],
+      }));
+    return groups.length > 0 ? { groups } : undefined;
   } catch {}
-  return null;
+  return undefined;
 };
 const findAgentMgr = () => {
   try {
@@ -667,6 +745,7 @@ const execWithLs = async (activeLs, retry = false) => {
     const r = await activeLs.getUserStatus({});
     const us = (r && r.userStatus) || {};
     const cfgs = (us.cascadeModelConfigData && us.cascadeModelConfigData.clientModelConfigs) || [];
+    const quotaSummary = readReduxQuotaSummary();
     return {
       ok: true,
       data: {
@@ -687,6 +766,7 @@ const execWithLs = async (activeLs, retry = false) => {
             })),
           },
         },
+        ...(quotaSummary ? { quotaSummary } : {}),
       },
     };
   }

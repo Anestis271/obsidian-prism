@@ -376,7 +376,12 @@ export class MetricsStore {
       if (enums.size > 0) this.knownModelEnums = enums;
       const labels = extractModelLabelMap(userStatus);
       if (labels.size > 0) this.knownModelLabels = labels;
-      const fbQuota = fallbackQuotaFromUserStatus(userStatus, nowTs);
+      const summaryQuota = userStatus?.quotaSummary?.groups?.length ? quotaMetrics(userStatus.quotaSummary, nowTs) : [];
+      const hasValidSummary = summaryQuota.some((g) => ['5h', 'weekly'].some((k) => {
+        const w = g?.windows?.[k];
+        return w && w.available === true && w.disabled !== true && (w.remaining !== null || w.amount !== null);
+      }));
+      const fbQuota = hasValidSummary ? summaryQuota : fallbackQuotaFromUserStatus(userStatus, nowTs);
       if (fbQuota.length >= 1) {
         this.quota = fbQuota;
         this.quotaAt = nowTs;

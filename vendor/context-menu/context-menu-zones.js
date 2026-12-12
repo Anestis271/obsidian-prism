@@ -36,19 +36,35 @@
     return mod?.resolveLang ? mod.resolveLang(doc, win, env?.cfg) : 'en';
   }
 
-  function isBrowserHoleTarget(target, doc) {
-    if (!target || typeof target.closest !== 'function') return false;
-    if (target.closest('[data-ag-prism-ctx-menu="1"], .ag-prism-share-backdrop')) return true;
-    const tag = String(target.tagName || '').toLowerCase();
+  const YIELD_TARGET_SEL = '[data-ag-prism-ctx-menu="1"], .ag-prism-share-backdrop, .ag-pe-root, [data-ag-prism-pe-owned="1"], .ces-ag-effort-row, [data-ces-panel-shell="1"], [data-ag-ext-plugin="1"], iframe, webview, [data-ag-vtabs-hole="1"], [data-browser-hole]:not([data-browser-hole="false"])';
+
+  function isBrowserHoleNode(node, doc) {
+    if (!node || typeof node.closest !== 'function') return false;
+    const tag = String(node.tagName || '').toLowerCase();
     if (tag === 'iframe' || tag === 'webview' || tag === 'object' || tag === 'embed') return true;
-    if (target.closest('iframe, webview, [data-ag-vtabs-hole="1"], [data-browser-hole]:not([data-browser-hole="false"])')) return true;
-    if (doc && target.ownerDocument && target.ownerDocument !== doc) {
-      const fe = target.ownerDocument?.defaultView?.frameElement;
+    if (node.matches?.(YIELD_TARGET_SEL) || node.closest(YIELD_TARGET_SEL)) return true;
+    for (let cur = node; cur; cur = cur.parentElement || cur.parentNode) {
+      if (typeof cur.getAttribute === 'function' && str(cur.getAttribute('data-testid')).startsWith('prism-prompt-enhancer-')) return true;
+    }
+    if (doc && node.ownerDocument && node.ownerDocument !== doc) {
+      const fe = node.ownerDocument?.defaultView?.frameElement;
       const src = str(fe?.getAttribute?.('src'));
       if (!fe || /^plugin:\/\//i.test(src) || /^https?:\/\//i.test(src) || fe.hasAttribute?.('data-cross-origin')) return true;
     }
     const bodyHole = doc?.body?.getAttribute?.('data-has-browser-hole') === 'true';
-    if (bodyHole && target.closest(AUX_BODY) && !target.closest(AUX_STRIP)) return true;
+    if (bodyHole && node.closest(AUX_BODY) && !node.closest(AUX_STRIP)) return true;
+    return false;
+  }
+
+  function isBrowserHoleTarget(target, doc, env) {
+    if (isBrowserHoleNode(target, doc)) return true;
+    const path = env?.composedPath;
+    if (Array.isArray(path)) {
+      for (let i = 0; i < path.length; i++) {
+        const n = path[i];
+        if (n && n !== target && (n.nodeType === 1 || (n.nodeType === undefined && typeof n.tagName === 'string')) && isBrowserHoleNode(n, doc)) return true;
+      }
+    }
     return false;
   }
 
@@ -114,7 +130,7 @@
   function detectContextZone(target, selection, env = {}) {
     const doc = getDoc(target, env);
     const win = getWin(doc, env);
-    if (!target || isBrowserHoleTarget(target, doc)) return null;
+    if (!target || isBrowserHoleTarget(target, doc, env)) return null;
     const selectedText = readSelectionText(selection, target, win, doc);
     const meta = extractBaseMeta(target, doc, win, env);
 

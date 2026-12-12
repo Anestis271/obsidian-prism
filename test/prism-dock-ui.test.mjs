@@ -4248,6 +4248,11 @@ test('34. Track 6C regressions: 14/14 System Modules x 9 Locales, slow proxy-get
         const descText = String(card.querySelector('.ctrl-desc')?.textContent || '').trim();
         assert.ok(nameText.length > 0, `${loc}/${modId} .module-name must be non-empty`);
         assert.ok(descText.length > 0, `${loc}/${modId} .ctrl-desc must be non-empty`);
+        if (modId === 'codexSuite') {
+          assert.equal(/\bCodex\b/i.test(nameText), false, `${loc}/codexSuite .module-name must not mention Codex (got "${nameText}")`);
+          if (loc === 'zh-CN') assert.equal(nameText, '交互与工作流增强');
+          if (loc === 'en') assert.equal(nameText, 'Interaction & Workflow Suite');
+        }
         for (const rawId of RAW_CAMEL_IDS) {
           assert.equal(nameText.includes(rawId), false, `${loc}/${modId} .module-name must never expose raw ID ${rawId} (got "${nameText}")`);
           assert.equal(descText.includes(rawId), false, `${loc}/${modId} .ctrl-desc must never expose raw ID ${rawId} (got "${descText}")`);

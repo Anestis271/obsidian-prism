@@ -278,7 +278,7 @@ lPos = { left, top, width: w, height: h, flipX, flipY }; tOpen(true); safe(() =>
 const onCtx = (ev) => safe(() => {
 if (dead || !enabled || !ev || ev.shiftKey || ev.defaultPrevented) return;
 const el = toEl(ev.target); if (!el) return;
-const s = getSel(), sr = capRng(s, el), zm = zMod(), ctx = zm?.detectContextZone?.(el, s, { doc, win, clientX: ev.clientX, clientY: ev.clientY, savedRange: sr }) || null;
+const s = getSel(), sr = capRng(s, el), zm = zMod(), ctx = zm?.detectContextZone?.(el, s, { doc, win, clientX: ev.clientX, clientY: ev.clientY, savedRange: sr, composedPath: safe(() => ev.composedPath?.()) || null }) || null;
 if (zm?.detectContextZone ? !ctx : (!el.closest?.(CONV) || el.isContentEditable)) return;
 ev.preventDefault?.(); ev.stopImmediatePropagation?.(); ev.stopPropagation?.();
 openAt(ev.clientX, ev.clientY, { target: el, savedRange: sr, ...(ctx ? { ctx, selectedText: ctx.selectedText } : null) });

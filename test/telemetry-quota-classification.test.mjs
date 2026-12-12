@@ -638,3 +638,134 @@ test('PR #411 placeholder skip & isUsingLocalGeminiApiKey 11-locale notice in ca
     globalThis.localStorage = prevLs;
   }
 });
+
+test('Fix 2 regression: passive Redux modelQuotaApi.queries extraction via GetUserStatus, normalizer preservation & MetricsStore fallback', async (t) => {
+  const { MetricsStore } = await import('../vendor/pulse-dashboard/sidecars/panel/store.mjs');
+  const now = Date.parse('2026-12-12T04:00:00.000Z');
+  const future5h = new Date(now + 4 * 3600_000);
+  const futureWeek = new Date(now + 5 * 86400_000);
+
+  // 1) Pure in-memory Redux store read inside GetUserStatus (0 retrieveUserQuotaSummary / 0 network calls, safe Date & BigInt)
+  let getStatusCalls = 0;
+  const reduxStore = {
+    getState: () => ({
+      modelQuotaApi: {
+        queries: {
+          'getOtherStuff(undefined)': {
+            status: 'fulfilled',
+            endpointName: 'getOtherStuff',
+            fulfilledTimeStamp: now + 9999,
+            data: { groups: [{ displayName: 'Wrong Pool', buckets: [{ bucketId: 'other-5h', window: '5h', remainingFraction: 0.1 }] }] },
+          },
+          'getModelQuota(undefined)': {
+            status: 'fulfilled',
+            endpointName: 'getModelQuota',
+            fulfilledTimeStamp: now,
+            data: {
+              groups: [
+                {
+                  displayName: 'Gemini Models',
+                  description: 'Gemini 4 Neon, Gemini 4 Carbon',
+                  buckets: [
+                    { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.78, resetTime: future5h, disabled: false },
+                    { bucketId: 'gemini-weekly', window: 'weekly', remaining: { case: 'remainingFraction', value: 0.41 }, remainingAmount: 250n, resetTime: { seconds: BigInt(Math.floor(futureWeek.getTime() / 1000)), nanos: 0 }, disabled: false },
+                  ],
+                },
+                {
+                  displayName: 'Claude / GPT',
+                  description: 'Claude Sonnet 4.6',
+                  buckets: [
+                    { bucketId: 'claude-5h', window: '5h', remainingFraction: 0.91, resetTime: future5h.toISOString(), disabled: false },
+                    { bucketId: 'claude-weekly', window: 'weekly', remainingFraction: 0.63, resetTime: futureWeek, disabled: false },
+                  ],
+                },
+              ],
+            },
+          },
+        },
+      },
+    }),
+  };
+  const anchorEl = {
+    __reactFiber$anchor: {
+      memoizedProps: {},
+      dependencies: { firstContext: { memoizedValue: { store: reduxStore }, next: null } },
+      return: null,
+    },
+  };
+  const lsMock = {
+    getUserStatus: async () => {
+      getStatusCalls += 1;
+      return {
+        userStatus: {
+          email: 'redux-quota@example.test',
+          cascadeModelConfigData: {
+            clientModelConfigs: [
+              { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-carbon-high', modelOrAlias: { choice: { case: 'model', value: 1427 } }, quotaInfo: { remainingFraction: 0.78, resetTime: future5h.toISOString() } },
+            ],
+          },
+        },
+      };
+    },
+    getCascadeTrajectory: async () => ({}),
+  };
+  const rootEl = { __reactContainer$q: { memoizedProps: { value: lsMock }, child: null, sibling: null } };
+  const sandbox = vm.createContext({
+    document: {
+      getElementById: (id) => (id === 'root' ? rootEl : null),
+      querySelectorAll: () => [anchorEl],
+    },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const rpcRes = await vm.runInContext(buildRendererRpcExpression('GetUserStatus', {}), sandbox);
+  assert.equal(rpcRes.ok, true);
+  assert.equal(getStatusCalls, 1);
+  assert.doesNotThrow(() => JSON.stringify(rpcRes), 'Serialized GetUserStatus payload must contain 0 BigInt / Date errors');
+  assert.equal(rpcRes.data.quotaSummary?.groups?.length, 2);
+
+  // 2) normalizeRendererUserStatus preserves quotaSummary cleanly and omits when absent
+  const normalized = normalizeRendererUserStatus(rpcRes.data);
+  assert.equal(normalized.quotaSummary?.groups?.length, 2);
+  assert.equal(normalized.quotaSummary.groups[0].buckets[1].remainingFraction, 0.41);
+  assert.equal(normalized.quotaSummary.groups[0].buckets[1].remainingAmount, '250');
+  assert.equal(normalized.quotaSummary.groups[0].buckets[1].resetTime, futureWeek.toISOString());
+  assert.equal(normalizeRendererUserStatus({ userStatus: { email: 'plain@example.test' } }).quotaSummary, undefined);
+
+  // 3) MetricsStore.refreshQuota() restores 5h + weekly from quotaSummary & falls back to fallbackQuotaFromUserStatus when absent/invalid
+  let mode = 'withSummary';
+  const store = new MetricsStore({
+    async discover() { return { pid: 1, mode: 'renderer-proxy' }; },
+    async call(method) {
+      if (method !== 'GetUserStatus') return {};
+      if (mode === 'withSummary') return normalized;
+      if (mode === 'invalidSummary') {
+        return {
+          userStatus: normalized.userStatus,
+          quotaSummary: { groups: [{ displayName: 'Empty', buckets: [] }] },
+        };
+      }
+      return { userStatus: normalized.userStatus };
+    },
+  }, { background: null, transcripts: null });
+  t.after(() => store.dispose());
+
+  await store.refreshQuota(true);
+  const gem = store.quota.find((g) => g.id === 'gemini');
+  assert.equal(gem?.windows?.['5h']?.remaining, 0.78);
+  assert.equal(gem?.windows?.weekly?.available, true);
+  assert.equal(gem?.windows?.weekly?.remaining, 0.41);
+
+  mode = 'invalidSummary';
+  await store.refreshQuota(true);
+  assert.equal(store.quota[0]?.windows?.['5h']?.remaining, 0.78, 'Empty-bucket quotaSummary must smoothly fall back to fallbackQuotaFromUserStatus');
+  assert.equal(store.quota[0]?.windows?.weekly?.available, false);
+
+  mode = 'noSummary';
+  await store.refreshQuota(true);
+  assert.equal(store.quota[0]?.windows?.['5h']?.remaining, 0.78);
+  assert.equal(store.quota[0]?.windows?.weekly?.available, false);
+});

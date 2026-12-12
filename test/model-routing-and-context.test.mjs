@@ -58,10 +58,19 @@ test('S109-2: canonicalModelBase & zero-false-positive detectRouteMismatch acros
     detectRouteMismatch({
       selectedModel: 'Gemini 4 Carbon (High)',
       routedModel: 'gemini-4-carbon',
-      modelEnum: 'MODEL_PLACEHOLDER_M530',
+      modelEnum: 'MODEL_GEMINI_4_CARBON_SHADOW',
       knownModelEnums: new Map([['1035', 'MODEL_GEMINI_4_CARBON_HIGH']]),
     }),
     true
+  );
+  assert.equal(
+    detectRouteMismatch({
+      selectedModel: 'Gemini 4 Carbon (High)',
+      routedModel: 'gemini-4-carbon',
+      modelEnum: 'MODEL_PLACEHOLDER_M427',
+      knownModelEnums: new Map([['1035', 'MODEL_GEMINI_4_CARBON_HIGH']]),
+    }),
+    false
   );
   assert.equal(
     detectRouteMismatch({

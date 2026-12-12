@@ -151,7 +151,13 @@ export function detectRouteMismatch({ selectedModel = null, routedModel = null, 
       enumTieredBase &&
       (routedBase ? enumTieredBase === routedBase : (!selBase || enumTieredBase === selBase))
     );
-    if (!secondaryGeminiEnumOk && !adaptiveTieredEnumOk) return true;
+    const placeholderMatchesSelAndRouted = Boolean(
+      /^MODEL_PLACEHOLDER_M\d+$/i.test(enumStr) &&
+      routed &&
+      !GRAY_ROUTE_SUFFIX_RE.test(routed) &&
+      (!sel || normCompareBase(sel) === normCompareBase(routed))
+    );
+    if (!secondaryGeminiEnumOk && !adaptiveTieredEnumOk && !placeholderMatchesSelAndRouted) return true;
   }
   if (routed && GRAY_ROUTE_SUFFIX_RE.test(routed) && !(sel && GRAY_ROUTE_SUFFIX_RE.test(sel))) {
     const tieredAllowedHere = Boolean(

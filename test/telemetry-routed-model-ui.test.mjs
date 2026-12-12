@@ -607,3 +607,39 @@ test('Task B static hygiene: 100% ASCII CSS, 0 innerHTML, 0 :has(), 0 UTF-8 BOM,
   assert.equal(/:has\s*\(/i.test(pvlStyle.textContent), false, 'telemetry-popover-layout CSS must have 0 :has()');
   layoutMod.detach(parts.sr);
 });
+
+test('Fix 3 UI regression: choice.value=1427 + MODEL_PLACEHOLDER_M427 hides #context-route-mm while gray -exp reveals it', async () => {
+  const { extractModelEnums, extractModelLabelMap, normalizeRendererUserStatus } = await import('../vendor/pulse-dashboard/sidecars/panel/renderer-rpc-adapter.mjs');
+  const { trajectoryMetrics } = await import('../vendor/pulse-dashboard/sidecars/panel/metrics.mjs');
+  const normStatus = normalizeRendererUserStatus({
+    userStatus: {
+      cascadeModelConfigData: {
+        clientModelConfigs: [
+          { label: 'Gemini 4 Carbon (High)', modelId: 'gemini-4-carbon-high', modelOrAlias: { choice: { case: 'model', value: 1427 } } },
+        ],
+      },
+    },
+  });
+  const opts = { knownModelEnums: extractModelEnums(normStatus), knownModelLabels: extractModelLabelMap(normStatus) };
+  const okMetrics = trajectoryMetrics({
+    trajectory: {
+      cascadeId: '11111111-aaaa-4111-8111-111111111111',
+      steps: [{ type: 'CORTEX_STEP_TYPE_PLANNER_RESPONSE', metadata: { createdAt: '2026-12-12T04:00:00Z' } }],
+      generatorMetadata: [{
+        stepIndices: [0],
+        chatModel: {
+          model: 1427,
+          responseModel: 'gemini-4-carbon',
+          customMetadata: { model_enum: 'MODEL_PLACEHOLDER_M427' },
+          usage: { model: 1427, inputTokens: '1000', outputTokens: '200', cacheReadTokens: '9000', apiProvider: 24, responseId: 'ui-m427' },
+        },
+      }],
+    },
+  }, null, opts);
+  assert.equal(okMetrics.routeMismatch, false);
+
+  const { win, buildFallbackBar } = createMockUiEnv();
+  const { parts } = buildFallbackBar({ openCard: false });
+  skinMod.paintFallbackDom(parts, { groups: [], speed: okMetrics }, 0, { win, str: skinMod.FB_I18N.en, mSet: null, qm: 'compact', isLe: false, cardOpen: false });
+  assert.equal(parts.sr.getElementById('context-route-mm').hidden, true, 'MODEL_PLACEHOLDER_M427 must not show false gray-route lightning badge');
+});

@@ -902,3 +902,155 @@ test('10. Round 8: Lexical SELECT_ALL+Cut sync delete + cutDone toast, in-place 
   const specOnly = zones.buildMenuSpec(zones.detectContextZone(tOnly, '', { doc, win: fakeWin }), { doc, win: fakeWin });
   assert.deepEqual([...specOnly.items.filter((i) => i.id.startsWith('close')).map((i) => i.id)], ['closeTab'], 'Single native tab must only show closeTab');
 });
+
+test('11. Fix 4: Ch16 yields to Ch23 Prompt Enhancer, Ch14 Effort Slider & 3P [data-ag-ext-plugin="1"] even inside composer/conversation & Shadow DOM', () => {
+  const zones = loadZones();
+  const { doc, root } = makeDoc();
+
+  const compBox = makeNode('div', { 'data-testid': 'agent-input-box' });
+  const compEd = makeNode('div', { contenteditable: 'true' }, 'hello');
+  compBox.appendChild(compEd);
+
+  const peFull = makeNode('div', { class: 'ag-pe-root', 'data-ag-prism-pe-owned': '1', 'data-testid': 'prism-prompt-enhancer-suite' });
+  const peFullInner = makeNode('span', {}, 'Enhance');
+  peFull.appendChild(peFullInner);
+  const peClassOnly = makeNode('div', { class: 'ag-pe-root' });
+  const peOwnedOnly = makeNode('div', { 'data-ag-prism-pe-owned': '1' });
+  const peTidPrefix = makeNode('button', { 'data-testid': 'prism-prompt-enhancer-btn' });
+  const peTidChild = makeNode('span', {}, 'Sparkle');
+  peTidPrefix.appendChild(peTidChild);
+  const effortRow = makeNode('div', { class: 'ces-ag-effort-row' });
+  const effortChild = makeNode('span', {}, 'High');
+  effortRow.appendChild(effortChild);
+  const panelShell = makeNode('div', { 'data-ces-panel-shell': '1' });
+
+  compBox.appendChild(peFull);
+  compBox.appendChild(peClassOnly);
+  compBox.appendChild(peOwnedOnly);
+  compBox.appendChild(peTidPrefix);
+  compBox.appendChild(effortRow);
+  compBox.appendChild(panelShell);
+
+  const convBox = makeNode('div', { 'data-testid': 'conversation-view' });
+  const msgNode = makeNode('div', { 'data-testid': 'assistant-message' }, 'hello world');
+  const extPlugin = makeNode('div', { 'data-ag-ext-plugin': '1' });
+  const extChild = makeNode('button', {}, '3P');
+  extPlugin.appendChild(extChild);
+  convBox.appendChild(msgNode);
+  convBox.appendChild(extPlugin);
+
+  root.appendChild(compBox);
+  root.appendChild(convBox);
+
+  // All exempted controls return null even inside agent-input-box / conversation-view
+  for (const el of [peFull, peFullInner, peClassOnly, peOwnedOnly, peTidPrefix, peTidChild, effortRow, effortChild, panelShell, extPlugin, extChild]) {
+    assert.equal(zones.detectContextZone(el, '', { doc }), null, `Must yield for ${el.tagName} ${el.className || el.getAttribute('data-testid') || ''}`);
+  }
+  // ComposedPath descendant check also yields cleanly
+  const shadowInner = makeNode('span', {}, 'Ear');
+  assert.equal(zones.detectContextZone(shadowInner, '', { doc, composedPath: [shadowInner, peFull, compBox] }), null);
+  // Normal composer & conversation targets remain active
+  assert.equal(zones.detectContextZone(compEd, '', { doc })?.zone, 'composer');
+  assert.equal(zones.detectContextZone(msgNode, '', { doc })?.zone, 'conversation');
+
+  // End-to-end capture-phase Ch16 check on Ch23 fold-ear host: must NOT call preventDefault() or stopImmediatePropagation()
+  const winCapListeners = new Map();
+  const fakeWin = {
+    document: doc,
+    innerWidth: 1280,
+    innerHeight: 800,
+    addEventListener(type, fn, opts) {
+      const cap = Boolean(typeof opts === 'boolean' ? opts : opts?.capture);
+      if (cap) {
+        if (!winCapListeners.has(type)) winCapListeners.set(type, new Set());
+        winCapListeners.get(type).add(fn);
+      }
+    },
+    removeEventListener(type, fn, opts) {
+      const cap = Boolean(typeof opts === 'boolean' ? opts : opts?.capture);
+      if (cap) winCapListeners.get(type)?.delete(fn);
+    },
+    getSelection: () => ({ isCollapsed: true, toString: () => '' }),
+  };
+  const btwSb = { console, setTimeout, clearTimeout, URL, window: fakeWin };
+  btwSb.globalThis = btwSb;
+  const mkBtwEl = (tag) => {
+    const n = makeNode(tag);
+    Object.defineProperty(n, 'className', {
+      get() { return String(this.attrs.class || ''); },
+      set(v) { this.attrs.class = String(v); },
+      configurable: true,
+    });
+    n.style = {};
+    n.isConnected = true;
+    n.addEventListener = () => {};
+    n.removeEventListener = () => {};
+    n.getBoundingClientRect = () => ({ left: 100, top: 100, width: 200, height: 150 });
+    return n;
+  };
+  doc.body.style = {};
+  doc.body.isConnected = true;
+  doc.createElement = (t) => { const n = mkBtwEl(t); n.ownerDocument = doc; return n; };
+  doc.createElementNS = (_ns, t) => { const n = mkBtwEl(t); n.ownerDocument = doc; return n; };
+  doc.addEventListener = () => {};
+  doc.removeEventListener = () => {};
+  vm.runInNewContext(fs.readFileSync(I18N_PATH, 'utf8'), btwSb);
+  vm.runInNewContext(fs.readFileSync(SHARE_PATH, 'utf8'), btwSb);
+  vm.runInNewContext(fs.readFileSync(ACTIONS_PATH, 'utf8'), btwSb);
+  vm.runInNewContext(fs.readFileSync(ZONES_PATH, 'utf8'), btwSb);
+  vm.runInNewContext(fs.readFileSync(path.join(ROOT, 'context-menu-btw.js'), 'utf8'), btwSb);
+  btwSb.__agPrismContextMenu.destroy();
+
+  const ctl = btwSb.__agPrismContextMenu.createContextMenuController({
+    doc,
+    win: fakeWin,
+    zones: btwSb.__agPrismContextMenuZones,
+    i18n: btwSb.__agPrismContextMenuI18n,
+    stepDelayMs: 0,
+  });
+  try {
+    let ch23ShadowCtxCalls = 0;
+    const earBtn = makeNode('button', { class: 'ag-pe-ear', 'data-testid': 'prism-prompt-enhancer-btn' });
+    let stopImmCount = 0;
+    let stopPropCount = 0;
+    const peEv = {
+      type: 'contextmenu',
+      target: peFull, // Shadow DOM retargeted host as seen by window capture listener
+      clientX: 120,
+      clientY: 200,
+      shiftKey: false,
+      defaultPrevented: false,
+      composedPath: () => [earBtn, peFull, compBox, root, doc.body, fakeWin],
+      preventDefault() { this.defaultPrevented = true; },
+      stopImmediatePropagation() { stopImmCount += 1; },
+      stopPropagation() { stopPropCount += 1; },
+    };
+    for (const fn of winCapListeners.get('contextmenu') || []) fn(peEv);
+    if (!stopImmCount && !stopPropCount) ch23ShadowCtxCalls += 1;
+
+    assert.equal(peEv.defaultPrevented, false, 'Ch16 capture handler must not preventDefault() on Ch23 host');
+    assert.equal(stopImmCount, 0, 'Ch16 capture handler must not stopImmediatePropagation() on Ch23 host');
+    assert.equal(stopPropCount, 0, 'Ch16 capture handler must not stopPropagation() on Ch23 host');
+    assert.equal(ch23ShadowCtxCalls, 1, 'Ch23 shadowRoot bubble contextmenu handler must remain reachable');
+    assert.equal(ctl.isOpen(), false);
+
+    // Sanity: right-clicking normal message in conversation-view still triggers Ch16
+    const msgEv = {
+      type: 'contextmenu',
+      target: msgNode,
+      clientX: 140,
+      clientY: 220,
+      shiftKey: false,
+      defaultPrevented: false,
+      composedPath: () => [msgNode, convBox, root, doc.body, fakeWin],
+      preventDefault() { this.defaultPrevented = true; },
+      stopImmediatePropagation() { stopImmCount += 1; },
+      stopPropagation() { stopPropCount += 1; },
+    };
+    for (const fn of winCapListeners.get('contextmenu') || []) fn(msgEv);
+    assert.equal(msgEv.defaultPrevented, true);
+    assert.equal(ctl.isOpen(), true);
+  } finally {
+    ctl.destroy();
+  }
+});

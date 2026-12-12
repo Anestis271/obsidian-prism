@@ -2841,3 +2841,66 @@ test('P1-7 regression: inline-fallback fitC prevents left overflow when narrow p
     ctl.destroy();
   }
 });
+
+test('Fix 1 regression: pulse-vial-bridge handles non-concat-spreadable NodeList from ShadowRoot.querySelectorAll without TypeError', async (t) => {
+  const { win, doc, getPulseHost } = createPulseMockEnv();
+  const host = getPulseHost();
+  const sr = host.shadowRoot;
+
+  // Inject legacy style/injected elements AND a nested #usage-dashboard ShadowRoot so C0(r) exercises both sides of concat()
+  const staleStyle = doc.createElement('style');
+  staleStyle.setAttribute('data-ag-cs-pulse-style', '1');
+  sr.appendChild(staleStyle);
+  const staleInjected = doc.createElement('span');
+  staleInjected.setAttribute('data-ag-cs-pulse-injected', '1');
+  sr.appendChild(staleInjected);
+
+  const udHost = doc.createElement('div');
+  udHost.setAttribute('id', 'usage-dashboard');
+  const udInner = doc.createElement('div');
+  const udSr = udInner.attachShadow({ mode: 'open' });
+  const udStaleStyle = doc.createElement('style');
+  udStaleStyle.setAttribute('data-ag-cs-pulse-style', '1');
+  udSr.appendChild(udStaleStyle);
+  udHost.appendChild(udInner);
+  sr.appendChild(udHost);
+
+  const toFakeNodeList = (items) => {
+    const nl = {
+      length: items.length,
+      item: (i) => items[i] || null,
+      forEach: (cb, thisArg) => items.forEach((v, i) => cb.call(thisArg, v, i, nl)),
+      [Symbol.iterator]: () => items[Symbol.iterator](),
+    };
+    for (let i = 0; i < items.length; i += 1) nl[i] = items[i];
+    return nl;
+  };
+  for (const rootObj of [sr, udSr]) {
+    const origQsa = rootObj.querySelectorAll.bind(rootObj);
+    rootObj.querySelectorAll = (sel) => toFakeNodeList(origQsa(sel));
+  }
+
+  // Confirm mock accurately reproduces Chromium NodeList ([].concat(nl) === [nl], no .remove())
+  const sampleNl = sr.querySelectorAll('[data-ag-cs-pulse-style="1"]');
+  assert.equal(sampleNl[Symbol.isConcatSpreadable], undefined);
+  assert.equal(typeof sampleNl.remove, 'undefined');
+  assert.equal([].concat(sampleNl)[0], sampleNl);
+
+  win.agPulseHost = {
+    getMetrics: async () => ({
+      connection: 'live',
+      quotaContext: 'nl-test',
+      groups: [],
+      speed: { tps: 88, latestTps: 88, ttftSeconds: 0.4, context: { usedFraction: 0.25, usedTokens: 128000, maxTokens: 512000, model: 'Gemini 4 Carbon (High)', sampledAt: Date.now() } },
+    }),
+  };
+
+  const inst = bridgeMod.mountPulseVialBridge({ win, doc, vialCore, autoPoll: false, allowMultiple: true });
+  t.after(() => inst.destroy());
+
+  const dbg = await inst.sync();
+  assert.equal(dbg.attached, true, 'pulse-vial-bridge must attach cleanly when ShadowRoot.querySelectorAll returns native NodeList');
+  assert.equal(dbg.vialMounted, true);
+  assert.equal(staleInjected.parentNode, null, 'stale injected node must be removed cleanly');
+  assert.equal(udStaleStyle.parentNode, null, 'stale #usage-dashboard style must be removed cleanly');
+});

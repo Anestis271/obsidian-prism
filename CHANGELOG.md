@@ -7,14 +7,14 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ## [1.1.0-beta.1] - 2026-12-12
 
-> **Obsidian Prism `v1.1.0-beta.1` (Preview)** opens the `v1.1.0` cycle with the **UX Enhancement Beta Suite (`Ch27 codexFlow` + `Ch28 sideStage`)**, **full-chain telemetry risk eradication (`#406` Risk #0 — pure in-renderer `renderer-proxy`, zero bare Node HTTP / `RetrieveUserQuotaSummary`)**, **root-cause render pipeline & `PR #409` V8 compile-cache cold-start optimizations (zero visual degradation)**, **double-channel prompt workflows (`Ch11` + `Ch23`)**, **11-locale full parity (`vi` + `pt-BR`)**, **33-plugin isolated coexistence**, and **all 5-dimension `README` disclaimers**.
+> **Obsidian Prism `v1.1.0-beta.1` (Preview)** opens the `v1.1.0` cycle with the **Interaction & Workflow Suite (`Ch27 codexFlow` + `Ch28 sideStage`)**, **full-chain telemetry risk eradication (`#406` Risk #0 — pure in-renderer `renderer-proxy`, zero bare Node HTTP / `RetrieveUserQuotaSummary`, plus pure in-memory Redux `5h + weekly` quota sync and `MODEL_PLACEHOLDER_M*` false gray-route elimination)**, **root-cause render pipeline & `PR #409` V8 compile-cache cold-start optimizations (zero visual degradation)**, **double-channel prompt workflows (`Ch11` + `Ch23`)**, **11-locale full parity (`vi` + `pt-BR`)**, **33-plugin isolated coexistence**, and **all 5-dimension `README` disclaimers**.
 >
-> **Obsidian Prism `v1.1.0-beta.1`（预览版）**正式开启 `v1.1.0` 迭代周期，核心聚焦：**体验提升 Beta 套件（`Ch27 codexFlow` + `Ch28 sideStage`）与工作流重塑**、**遥测系统全链路重构与 `#406` 零风险加固（100% 回归宿主内 `renderer-proxy`，废除外部 Node HTTP 直连与已废弃配额接口）**、**根源级渲染管线与 `PR #409` V8 编译缓存冷启动提速（零视觉降级）**、**提示词双通道重塑（`Ch11` + `Ch23`）**、**11 语全覆盖（新增越南语 `vi` 与巴西葡语 `pt-BR`）**、**33 款第三方插件生态隔离共存**，以及 **全语种 `README` 5 大维度免责声明补全**。
+> **Obsidian Prism `v1.1.0-beta.1`（预览版）**正式开启 `v1.1.0` 迭代周期，核心聚焦：**交互与工作流增强（`Ch27 codexFlow` + `Ch28 sideStage`）**、**遥测系统全链路重构与 `#406` 零风险加固（100% 回归宿主内 `renderer-proxy`，废除外部 Node HTTP 直连与已废弃配额接口，并接入纯内存 Redux `5h + weekly` 双配额直读与 `MODEL_PLACEHOLDER_M*` 假灰测清零）**、**根源级渲染管线与 `PR #409` V8 编译缓存冷启动提速（零视觉降级）**、**提示词双通道重塑（`Ch11` + `Ch23`）**、**11 语全覆盖（新增越南语 `vi` 与巴西葡语 `pt-BR`）**、**33 款第三方插件生态隔离共存**，以及 **全语种 `README` 5 大维度免责声明补全**。
 
 ### Upgrade & Installation Notes / 升级与安装温馨提示
 
-- **Beta Upgrade Safety**: Upgrading from `v1.0.9` or `v1.0.9-beta.*` preserves `config.json`, `custom.css`, `wallpapers/`, `project-partitions.json`, `composer-drafts`, DLC packs, and telemetry ledgers losslessly. Modules still under active iteration (`codexFlow` / `sideStage`, `contextGuard`, and `mascot`) are clearly marked with **`Beta`** badges in Prism Dock.
-  - **Beta 升级保护**：从 `v1.0.9` 覆盖升级至 `v1.1.0-beta.1` 时，现有配置、自定义样式、壁纸、项目分区、草稿箱、DLC 扩展与遥测账本 100% 无损保留；Prism Dock 已为仍在快速打磨中的三大模块（体验提升套件、上下文守卫、Clawd 桌宠）统一标识 **`Beta`** 徽标。
+- **Beta Upgrade Safety**: Upgrading from `v1.0.9` or `v1.0.9-beta.*` preserves `config.json`, `custom.css`, `wallpapers/`, `project-partitions.json`, `composer-drafts`, DLC packs, and telemetry ledgers losslessly. Modules still under active iteration (`Interaction & Workflow Suite`, `Context Guard`, and `Mascot`) are clearly marked with **`Beta`** badges in Prism Dock.
+  - **Beta 升级保护**：从 `v1.0.9` 覆盖升级至 `v1.1.0-beta.1` 时，现有配置、自定义样式、壁纸、项目分区、草稿箱、DLC 扩展与遥测账本 100% 无损保留；Prism Dock 已为仍在快速打磨中的三大模块（交互与工作流增强、上下文守卫、Clawd 桌宠）统一标识 **`Beta`** 徽标。
 - **Git Source / CLI**: Run `git pull --ff-only` (or **Prism Dock → System → Sync**) and restart Antigravity once, or deploy binary-free via `npm run install:plugin` (Node.js >= 22).
   - **Git 源码 / CLI 安装**：执行 `git pull --ff-only`（或在 **Prism Dock → 系统 → 同步**）后重启一次 Antigravity，或使用 `npm run install:plugin` 免二进制部署（需 Node.js >= 22）。
 
@@ -22,13 +22,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### English Summary
 
-#### UX Enhancement Beta Suite (`Ch27 codexFlow` + `Ch28 sideStage`) & Workflow Upgrades
-- **Codex-Style Experience Enhancement Suite (`Ch27 codexFlow` + `Ch28 sideStage`, marked `Beta`)**:
-  - Added `Ch27 codexFlow` dynamic stream turn aggregation and visual noise reduction with zero-path-leak local inline image galleries (`40px` step thumbnails, `160ms` hover preview, `IntersectionObserver` offload, and tracked `blob:` / `httpUrl` A/B lightbox) plus guarded `post-render` / scroll-loop breakers.
-  - Added `Ch28 sideStage` full-screen split stage with equal main-conversation tabs, top-pinned fullscreen tab strip, semantic `sidebarPanel` / `editorCode` flat file actions, active `aux` tab path resolution, and visual box-select annotation basket (`#ag-prism-side-stage`).
+#### Interaction & Workflow Suite (`Ch27 codexFlow` + `Ch28 sideStage`) & Workflow Upgrades
+- **Interaction & Workflow Suite (`Ch27 codexFlow` + `Ch28 sideStage`, marked `Beta`)**:
+  - Added `Ch27 codexFlow` step folding aggregation and visual noise reduction with zero-path-leak local inline image galleries (`40px` step thumbnails, `160ms` hover preview, `IntersectionObserver` offload, and tracked `blob:` / `httpUrl` A/B lightbox) plus guarded `post-render` / scroll-loop breakers.
+  - Added `Ch28 sideStage` fullscreen split view with equal main-conversation tabs, top-pinned fullscreen tab strip, semantic `sidebarPanel` / `editorCode` flat file actions, active `aux` tab path resolution, and visual box-select annotation basket (`#ag-prism-side-stage`).
 - **Inline Diff, Context Menus, Partitions & Reading Ergonomics (`Ch6`, `Ch16`, `Ch2`, `Ch17`)**:
   - Upgraded `Ch6` inline diff (`Vitesse` paper-extended theme, zero-Git 100% fallback availability, word-level pills, left hunk-expand rail without full-screen green fills on newly created files, and multi-hunk inline `+` annotation integration).
-  - Unified `Ch16` four-zone refined context menus (`#ag-prism-overlay-portal`) with per-turn bottom `[...]` actions and long-image screenshot sharing; polished `Ch2` right-hand Omni Viewer preview stage (translucent lightbox, file-card polish, and `browser-hole` cutout isolation); added fiber-free pointer drag categorization and nested collapsible groups in `Ch17 projectPartitions` ([PR #395](https://github.com/RMvdesi/obsidian-prism/pull/395) / `#322`); added Home Studio model-chart click focus highlighting ([PR #367](https://github.com/RMvdesi/obsidian-prism/pull/367)); eliminated streaming scroll-stealing with remembered reading positions and switch-to-top guard (`#266–#270`); restored in-pane Back navigation inside the Extension Marketplace (`#225`); and applied unified **`Beta`** badges across the Experience Suite, Context Guard, and Mascot sections.
+  - Unified `Ch16` four-zone refined context menus (`#ag-prism-overlay-portal`) with per-turn bottom `[...]` actions and long-image screenshot sharing while cleanly yielding to self-owned/third-party menus (`Ch23`, `Ch14`, `[data-ag-ext-plugin="1"]`); polished `Ch2` right-hand Omni Viewer preview pane (translucent lightbox, file-card polish, and `browser-hole` cutout isolation); added fiber-free pointer drag categorization and nested collapsible groups in `Ch17 projectPartitions` ([PR #395](https://github.com/RMvdesi/obsidian-prism/pull/395) / `#322`); added Home Studio model-chart click focus highlighting ([PR #367](https://github.com/RMvdesi/obsidian-prism/pull/367)); eliminated streaming scroll-stealing with remembered reading positions and switch-to-top guard (`#266–#270`); restored in-pane Back navigation inside the Extension Marketplace (`#225`); and applied unified **`Beta`** badges across the Interaction & Workflow Suite, Context Guard, and Mascot sections.
 
 #### Full-Chain Telemetry Refactor & Risk Hardening (`#406` Risk #0 Eradication)
 - **Strict Pure In-Renderer Telemetry (`renderer-proxy` only)**:
@@ -58,13 +58,13 @@ This project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.htm
 
 ### 中文更新摘要
 
-#### 体验提升 Beta 套件（`Ch27 codexFlow` + `Ch28 sideStage`）与工作流升级
-- **体验提升 Beta 套件（`Ch27 codexFlow` + `Ch28 sideStage`，统一标明 `Beta`）**：
-  - 上线 `Ch27 codexFlow` Codex 式动态对话流聚合与视觉降噪、零本机路径泄露的内联本地图像画廊（`40px` 步骤缩略图、`160ms` 悬停预览、`IntersectionObserver` 按需加载、受控 `blob:` / `httpUrl` A/B 灯箱）与流式防顶插死循环守卫。
-  - 上线 `Ch28 sideStage` 侧栏全屏分屏舞台（支持主对话平权 Tab、全屏置顶页签栏、文件菜单语义化平面图标、精准活动 `aux` 页签路径解析与视觉框选批注篮）。
+#### 交互与工作流增强（`Ch27 codexFlow` + `Ch28 sideStage`）与工作流升级
+- **交互与工作流增强（`Ch27 codexFlow` + `Ch28 sideStage`，统一标明 `Beta`）**：
+  - 上线 `Ch27 codexFlow` 对话步骤聚合折叠与视觉降噪、零本机路径泄露的内联本地图像画廊（`40px` 步骤缩略图、`160ms` 悬停预览、`IntersectionObserver` 按需加载、受控 `blob:` / `httpUrl` 双图对照灯箱）与流式防顶插死循环守卫。
+  - 上线 `Ch28 sideStage` 全屏分屏协作（支持主对话平权 Tab、全屏置顶页签栏、文件菜单语义化平面图标、精准活动 `aux` 页签路径解析与视觉框选批注篮）。
 - **行内审计、统一右键菜单、项目分区与防抢滚人体工学（`Ch6` / `Ch16` / `Ch2` / `Ch17`）**：
   - 升级 `Ch6` 非 Git 环境 100% 可用行内代码审计（`Vitesse` 暖纸扩展主题、去除新建文件满屏刺眼绿底、词级增量胶囊与左侧 Hunk 展开轨联动行内多处 `+` 批注）。
-  - 统一 `Ch16` 全局四区高定右键菜单（`#ag-prism-overlay-portal`）及每轮底栏 `[⋯]` 快捷动作与长图分享；精修 `Ch2` 右侧预览台（半透灯箱、无框卡片、`browser-hole` 透空隔离）；实现 `Ch17` 侧栏项目分区无 Fiber 指针拖拽归类与多级折叠（[PR #395](https://github.com/RMvdesi/obsidian-prism/pull/395) / `#322`）、Home Studio 模型统计点击聚焦高亮（[PR #367](https://github.com/RMvdesi/obsidian-prism/pull/367)）、流式防抢滚与阅读位置记忆 + 切会话防拉顶（`#266–#270`）、扩展市场页内返回（`#225`），并在 Prism Dock 为体验提升套件、上下文守卫与 Clawd 桌宠三大仍在持续完善中的模块统一标注 **`Beta`** 徽标。
+  - 统一 `Ch16` 全局四区高定右键菜单（`#ag-prism-overlay-portal`）及每轮底栏 `[⋯]` 快捷动作与长图分享，并放行 `Ch23` 提示词折耳便签、`Ch14` 推理滑块与 `[data-ag-ext-plugin="1"]` 自有右键菜单；精修 `Ch2` 右侧预览区（半透灯箱、无框卡片、`browser-hole` 透空隔离）；实现 `Ch17` 侧栏项目分区无 Fiber 指针拖拽归类与多级折叠（[PR #395](https://github.com/RMvdesi/obsidian-prism/pull/395) / `#322`）、Home Studio 模型统计点击聚焦高亮（[PR #367](https://github.com/RMvdesi/obsidian-prism/pull/367)）、流式防抢滚与阅读位置记忆 + 切会话防拉顶（`#266–#270`）、扩展市场页内返回（`#225`），并在 Prism Dock 为交互与工作流增强、上下文守卫与 Clawd 桌宠三大仍在持续完善中的模块统一标注 **`Beta`** 徽标。
 
 #### 遥测系统全链路重构与风控安全加固（`#406` 零风险根治）
 - **100% 回归宿主同源 `renderer-proxy`（废除外部 Node HTTP 直连）**：

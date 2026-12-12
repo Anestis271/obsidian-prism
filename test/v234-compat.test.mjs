@@ -2690,3 +2690,71 @@ test('Issue #374: AntigravityClient env LS discovery (loopback-only + stale fall
     fs.rmSync(tmpHome, { recursive: true, force: true });
   }
 });
+
+test('v2.39.0 Fix 2 compat: GetUserStatus passive Redux modelQuotaApi.queries read restores 5h + weekly windows end-to-end', async () => {
+  const future5h = { seconds: String(Math.floor((Date.now() + 3 * 3600_000) / 1000)), nanos: 0 };
+  const futureWeek = { seconds: String(Math.floor((Date.now() + 6 * 86400_000) / 1000)), nanos: 0 };
+  const ls239 = {
+    getUserStatus: async () => ({
+      userStatus: {
+        email: 'v239-weekly@example.test',
+        cascadeModelConfigData: {
+          clientModelConfigs: [
+            { label: 'Gemini 4 Neon (XHigh)', modelId: 'gemini-4-neon-xhigh', modelOrAlias: { choice: { case: 'model', value: 1535 } }, quotaInfo: { remainingFraction: 0.8, resetTime: future5h } },
+          ],
+        },
+      },
+    }),
+    getCascadeTrajectory: async () => ({ trajectory: { steps: [], generatorMetadata: [] } }),
+  };
+  const reduxStore = {
+    getState: () => ({
+      modelQuotaApi: {
+        queries: {
+          'getModelQuota({})': {
+            status: 'fulfilled',
+            endpointName: 'getModelQuota',
+            data: {
+              groups: [{
+                displayName: 'Gemini Models',
+                buckets: [
+                  { bucketId: 'gemini-5h', window: '5h', remainingFraction: 0.8, resetTime: future5h },
+                  { bucketId: 'gemini-weekly', window: 'weekly', remainingFraction: 0.52, resetTime: futureWeek },
+                ],
+              }],
+            },
+          },
+        },
+      },
+    }),
+  };
+  const anchorEl = { '__reactFiber$239': { memoizedProps: { store: reduxStore }, return: null } };
+  const domRoot = { '__reactContainer$239': { child: { memoizedProps: { value: ls239 }, child: null, sibling: null }, sibling: null } };
+  const sandbox = vm.createContext({
+    document: { getElementById: (id) => (id === 'root' ? domRoot : null), querySelectorAll: () => [anchorEl] },
+    WeakRef: globalThis.WeakRef,
+    Promise,
+  });
+  sandbox.window = sandbox;
+  sandbox.globalThis = sandbox;
+
+  const client = new AntigravityClient({
+    rendererRpc: async (method, body) => {
+      const res = await vm.runInContext(buildRendererRpcExpression(method, body), sandbox);
+      if (!res?.ok) throw new Error(res?.error || 'rpc_failed');
+      return method === 'GetUserStatus' ? normalizeRendererUserStatus(res.data) : res.data;
+    },
+  });
+  const tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'prism-v239-weekly-'));
+  const store = new MetricsStore(client, { dataDir: tmpDir, background: null, transcripts: null });
+  try {
+    await store.refreshQuota(true);
+    assert.equal(store.quota[0].windows['5h'].remaining, 0.8);
+    assert.equal(store.quota[0].windows.weekly.available, true);
+    assert.equal(store.quota[0].windows.weekly.remaining, 0.52);
+  } finally {
+    store.dispose();
+    client.dispose();
+    fs.rmSync(tmpDir, { recursive: true, force: true });
+  }
+});
